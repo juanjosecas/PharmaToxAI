@@ -32,7 +32,6 @@ def generate_morgan_fingerprints(
         fp = AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=n_bits)
         
         # Convert to numpy array
-        arr = np.zeros((1,), dtype=np.int8)
         fp_array = np.array([int(b) for b in fp.ToBitString()], dtype=np.int8)
         
         return fp_array

@@ -150,13 +150,8 @@ def applicability_domain(
         cov_inv = np.linalg.pinv(cov_matrix)
     
     # Calculate leverage for test samples
-    leverages = []
-    for i in range(len(X_test)):
-        x = X_test_centered.iloc[i].values
-        leverage = x @ cov_inv @ x.T
-        leverages.append(leverage)
-    
-    leverages = np.array(leverages)
+    # Vectorized calculation for efficiency
+    leverages = np.sum((X_test_centered @ cov_inv) * X_test_centered.values, axis=1)
     
     # Calculate critical leverage (h*)
     n_train = len(X_train)
@@ -182,8 +177,8 @@ def calculate_prediction_intervals(
     """
     Calculate prediction intervals for test samples.
     
-    Note: This is a simplified approach. For more accurate intervals,
-    consider using conformal prediction or ensemble methods.
+    Note: This is a simplified approach for ensemble models with get_booster().
+    For more accurate intervals, consider using conformal prediction.
     
     Args:
         model: Trained model
@@ -195,23 +190,28 @@ def calculate_prediction_intervals(
     """
     predictions = model.predict(X_test)
     
-    # For tree-based models, use predictions from individual trees
-    if hasattr(model, "estimators_"):
-        # Get predictions from all estimators
-        all_predictions = np.array([est.predict(X_test) for est in model.estimators_])
-        
-        # Calculate standard deviation
-        std_predictions = np.std(all_predictions, axis=0)
-        
-        # Calculate z-score for confidence level
-        z_score = stats.norm.ppf((1 + confidence) / 2)
-        
-        # Calculate intervals
-        lower_bound = predictions - z_score * std_predictions
-        upper_bound = predictions + z_score * std_predictions
-        
-        return lower_bound, upper_bound
-    else:
-        # For other models, return predictions (no intervals)
-        print("Warning: Prediction intervals not available for this model type")
-        return predictions, predictions
+    # For ensemble models, try to get individual predictions
+    # Note: This is a simplified approach and may not work for all model types
+    try:
+        # For models that support prediction variance (e.g., some sklearn ensembles)
+        if hasattr(model, 'estimators_') and len(model.estimators_) > 0:
+            # Get predictions from all estimators
+            all_predictions = np.array([est.predict(X_test) for est in model.estimators_])
+            
+            # Calculate standard deviation
+            std_predictions = np.std(all_predictions, axis=0)
+            
+            # Calculate z-score for confidence level
+            z_score = stats.norm.ppf((1 + confidence) / 2)
+            
+            # Calculate intervals
+            lower_bound = predictions - z_score * std_predictions
+            upper_bound = predictions + z_score * std_predictions
+            
+            return lower_bound, upper_bound
+    except Exception:
+        pass
+    
+    # For other models, return predictions (no intervals available)
+    print("Warning: Prediction intervals not available for this model type")
+    return predictions, predictions

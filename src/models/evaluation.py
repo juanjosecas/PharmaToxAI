@@ -151,7 +151,7 @@ def applicability_domain(
     
     # Calculate leverage for test samples
     # Vectorized calculation for efficiency
-    leverages = np.sum((X_test_centered @ cov_inv) * X_test_centered.values, axis=1)
+    leverages = np.sum((X_test_centered.values @ cov_inv) * X_test_centered.values, axis=1)
     
     # Calculate critical leverage (h*)
     n_train = len(X_train)

@@ -1,0 +1,104 @@
+"""
+Molecular fingerprint generation using RDKit.
+"""
+
+from typing import Optional, List
+import numpy as np
+import pandas as pd
+from rdkit import Chem
+from rdkit.Chem import AllChem
+
+
+def generate_morgan_fingerprints(
+    smiles: str, radius: int = 2, n_bits: int = 2048
+) -> Optional[np.ndarray]:
+    """
+    Generate Morgan (circular) fingerprints for a SMILES string.
+    
+    Args:
+        smiles: Input SMILES string
+        radius: Radius of the Morgan fingerprint (default: 2)
+        n_bits: Number of bits in the fingerprint (default: 2048)
+        
+    Returns:
+        Numpy array of fingerprint bits or None if invalid
+    """
+    try:
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return None
+        
+        # Generate Morgan fingerprint
+        fp = AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=n_bits)
+        
+        # Convert to numpy array
+        fp_array = np.array([int(b) for b in fp.ToBitString()], dtype=np.int8)
+        
+        return fp_array
+    except Exception as e:
+        print(f"Error generating fingerprint for SMILES {smiles}: {e}")
+        return None
+
+
+def generate_fingerprints_dataframe(
+    df: pd.DataFrame,
+    smiles_column: str = "SMILES",
+    radius: int = 2,
+    n_bits: int = 2048,
+) -> pd.DataFrame:
+    """
+    Generate Morgan fingerprints for all SMILES in a dataframe.
+    
+    Args:
+        df: Input dataframe with SMILES column
+        smiles_column: Name of the column containing SMILES strings
+        radius: Radius of the Morgan fingerprint (default: 2)
+        n_bits: Number of bits in the fingerprint (default: 2048)
+        
+    Returns:
+        Dataframe with fingerprint features as columns
+    """
+    fingerprints = []
+    valid_indices = []
+    
+    for idx, smiles in enumerate(df[smiles_column]):
+        fp = generate_morgan_fingerprints(smiles, radius, n_bits)
+        if fp is not None:
+            fingerprints.append(fp)
+            valid_indices.append(idx)
+    
+    # Create dataframe with fingerprint columns
+    fp_df = pd.DataFrame(
+        fingerprints,
+        columns=[f"MorganFP_{i}" for i in range(n_bits)],
+        index=valid_indices,
+    )
+    
+    # Merge with original dataframe
+    result_df = df.iloc[valid_indices].copy()
+    result_df = pd.concat([result_df.reset_index(drop=True), fp_df.reset_index(drop=True)], axis=1)
+    
+    print(f"Generated fingerprints for {len(result_df)} molecules")
+    
+    return result_df
+
+
+def calculate_jaccard_distance(fp1: np.ndarray, fp2: np.ndarray) -> float:
+    """
+    Calculate Jaccard distance between two fingerprints.
+    
+    Args:
+        fp1: First fingerprint
+        fp2: Second fingerprint
+        
+    Returns:
+        Jaccard distance (1 - Jaccard similarity)
+    """
+    intersection = np.sum(np.logical_and(fp1, fp2))
+    union = np.sum(np.logical_or(fp1, fp2))
+    
+    if union == 0:
+        return 1.0
+    
+    jaccard_similarity = intersection / union
+    return 1.0 - jaccard_similarity

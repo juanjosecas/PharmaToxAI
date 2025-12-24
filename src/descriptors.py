@@ -121,7 +121,7 @@ def compute_descriptors(
             try:
                 descriptor_keys = list(desc_func(mol).keys())
                 break
-            except:
+            except Exception:
                 pass
     
     # Apply descriptor function to each row
@@ -129,7 +129,7 @@ def compute_descriptors(
     for mol in df[mol_col]:
         try:
             descriptors_list.append(desc_func(mol))
-        except (ValueError, Exception):
+        except Exception:
             descriptors_list.append({key: float('nan') for key in descriptor_keys})
     
     desc_df = pd.DataFrame(descriptors_list, index=df.index)

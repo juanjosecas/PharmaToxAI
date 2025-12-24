@@ -5,9 +5,9 @@ This module provides robust dataset loading functionality for common file format
 Returns pandas DataFrames without silent failures or automatic type conversions.
 """
 
+from io import StringIO
 from pathlib import Path
 from typing import Optional
-import warnings
 import pandas as pd
 
 
@@ -38,7 +38,7 @@ def detect_separator(path: str, encoding: Optional[str] = None) -> str:
     
     for sep in separators:
         try:
-            df = pd.read_csv(pd.io.common.StringIO(sample), sep=sep, nrows=5)
+            df = pd.read_csv(StringIO(sample), sep=sep, nrows=5)
             n_cols = len(df.columns)
             if n_cols > max_cols:
                 max_cols = n_cols

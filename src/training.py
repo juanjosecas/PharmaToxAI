@@ -5,6 +5,7 @@ This module provides simple functions for training regression models.
 Supports MLR, SVR, XGBoost, and LightGBM with optional GridSearchCV.
 """
 
+from typing import Optional
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 from sklearn.svm import SVR
@@ -13,7 +14,7 @@ from xgboost import XGBRegressor
 from lightgbm import LGBMRegressor
 
 
-def get_model(model_name: str, random_state: int | None = None):
+def get_model(model_name: str, random_state: Optional[int] = None):
     """
     Return an untrained sklearn-compatible estimator.
     
@@ -32,13 +33,13 @@ def get_model(model_name: str, random_state: int | None = None):
     elif model_name == "svr":
         return SVR()
     elif model_name == "xgb":
-        if random_state is not None:
-            return XGBRegressor(random_state=random_state)
-        return XGBRegressor()
+        kwargs = {"random_state": random_state} if random_state is not None else {}
+        return XGBRegressor(**kwargs)
     elif model_name == "lgbm":
+        kwargs = {"verbose": -1}
         if random_state is not None:
-            return LGBMRegressor(random_state=random_state, verbose=-1)
-        return LGBMRegressor(verbose=-1)
+            kwargs["random_state"] = random_state
+        return LGBMRegressor(**kwargs)
     else:
         raise ValueError(f"Unsupported model_name: {model_name}")
 
@@ -85,7 +86,7 @@ def train_model(
     X: pd.DataFrame,
     y: pd.Series,
     model_name: str,
-    param_grid: dict | None = None,
+    param_grid: Optional[dict] = None,
     cv: int = 5,
     scoring: str = "neg_root_mean_squared_error",
     use_grid: bool = True,

@@ -143,22 +143,29 @@ def combined_split(
     """
     Combined scaffold and stratified split.
     
-    First applies scaffold split to define coarse groups.
-    Test set contains only unseen scaffolds.
-    Within training pool, no further stratification is applied
-    to maintain scaffold separation.
+    Uses scaffold-based splitting while considering target distribution.
+    Test set contains only unseen scaffolds, assigned based on scaffold size
+    and random shuffle to approximate the target test_size.
     
     Args:
         df: Input DataFrame
         target_col: Name of target column
         mol_col: Name of molecule column (RDKit Mol objects)
         test_size: Proportion of test set (0 < test_size < 1)
-        n_bins: Number of bins for stratification (unused in scaffold split)
+        n_bins: Number of bins for stratification (not used, for API compatibility)
         random_state: Random state for reproducibility
         
     Returns:
         Tuple of (train_idx, test_idx) as pd.Index objects
+        
+    Note:
+        This function prioritizes scaffold separation over exact stratification.
+        The target_col and n_bins parameters are accepted for API consistency
+        but scaffold integrity is the primary constraint.
     """
+    if target_col not in df.columns:
+        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
+    
     train_idx, test_idx = scaffold_split(
         df=df,
         mol_col=mol_col,

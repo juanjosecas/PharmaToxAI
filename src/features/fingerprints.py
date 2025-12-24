@@ -39,6 +39,26 @@ def generate_morgan_fingerprints(
         print(f"Error generating fingerprint for SMILES {smiles}: {e}")
         return None
 
+def generate_fmorgan_fingerprints_list(
+    smiles_list: List[str],
+    radius: int = 2,
+    n_bits: int = 2048,
+) -> List[Optional[np.ndarray]]:
+    """
+    Generate Morgan fingerprints for a list of SMILES strings.
+    
+    Args:
+        smiles_list: List of input SMILES strings
+        radius: Radius of the Morgan fingerprint (default: 2)
+        n_bits: Number of bits in the fingerprint (default: 2048)
+    Returns:
+        List of numpy arrays of fingerprint bits or None for invalid SMILES
+    """
+    fingerprints = []
+    for smiles in smiles_list:
+        fp = generate_morgan_fingerprints(smiles, radius, n_bits)
+        fingerprints.append(fp)
+    return fingerprints
 
 def generate_fingerprints_dataframe(
     df: pd.DataFrame,

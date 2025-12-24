@@ -87,7 +87,7 @@ def standardize_smiles(
         Chem.SanitizeMol(mol)
         
         return Chem.MolToSmiles(mol, canonical=True, isomericSmiles=keep_stereo)
-    except:
+    except Exception:
         return None
 
 

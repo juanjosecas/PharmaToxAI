@@ -9,6 +9,7 @@ This module provides reproducible train/test splitting functions:
 All functions preserve original DataFrame indices and are deterministic.
 """
 
+from typing import Tuple
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
@@ -22,7 +23,7 @@ def stratified_split(
     test_size: float = 0.2,
     n_bins: int = 10,
     random_state: int = 42
-) -> tuple[pd.Index, pd.Index]:
+) -> Tuple[pd.Index, pd.Index]:
     """
     Stratified train-test split for regression tasks.
     
@@ -75,7 +76,7 @@ def scaffold_split(
     mol_col: str = "mol",
     test_size: float = 0.2,
     random_state: int = 42
-) -> tuple[pd.Index, pd.Index]:
+) -> Tuple[pd.Index, pd.Index]:
     """
     Scaffold-based train-test split using Bemis-Murcko scaffolds.
     
@@ -139,7 +140,7 @@ def combined_split(
     test_size: float = 0.2,
     n_bins: int = 10,
     random_state: int = 42
-) -> tuple[pd.Index, pd.Index]:
+) -> Tuple[pd.Index, pd.Index]:
     """
     Combined scaffold and stratified split.
     

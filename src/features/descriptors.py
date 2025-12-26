@@ -6,7 +6,47 @@ from typing import Optional, List
 import numpy as np
 import pandas as pd
 from rdkit import Chem
-from rdkit.Chem import Descriptors, Lipinski, Crippen, MolSurf
+from rdkit.Chem import Descriptors, Lipinski, Crippen, MolSurf, rdMolDescriptors, FilterCatalog
+
+
+# cachear lista una sola vez
+_RDKit_DESC_LIST = Descriptors.descList  # list of (name, func)
+
+
+def calculate_custom_descriptors(mol: Chem.Mol) -> dict:
+    """
+    Custom 2D descriptors NOT provided directly by RDKit.
+    Assumes sanitized 2D molecule.
+    """
+    if mol is None:
+        raise ValueError("mol is None")
+
+    # conteos básicos
+    n_atoms = mol.GetNumAtoms()
+    n_aromatic = sum(1 for a in mol.GetAtoms() if a.GetIsAromatic())
+
+    # carga formal total
+    total_charge = sum(a.GetFormalCharge() for a in mol.GetAtoms())
+
+    # quaternary ammonium
+    has_nr4 = any(
+        a.GetAtomicNum() == 7 and a.GetFormalCharge() == 1 and a.GetDegree() == 4
+        for a in mol.GetAtoms()
+    )
+
+    # Lipinski / Veber derivados
+    hbd = Lipinski.NumHDonors(mol)
+    hba = Lipinski.NumHAcceptors(mol)
+    tpsa = rdMolDescriptors.CalcTPSA(mol)
+    rot = Lipinski.NumRotatableBonds(mol)
+
+    return {
+        "AromaticAtomFraction": n_aromatic / n_atoms if n_atoms > 0 else np.nan,
+        "FormalChargeTotal": total_charge,
+        "HasQuaternaryAmmonium": int(has_nr4),
+        "HBA_HBD_Ratio": hba / hbd if hbd > 0 else np.nan,
+        "VeberViolation": int(rot > 10 or tpsa > 140),
+    }
 
 
 def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
@@ -23,7 +63,7 @@ def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
         mol = Chem.MolFromSmiles(smiles)
         if mol is None:
             return None
-        
+
         descriptors = {
             # Basic molecular properties
             "MolWt": Descriptors.MolWt(mol),
@@ -59,15 +99,46 @@ def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
             "MolMR": Crippen.MolMR(mol),  # Molar refractivity
             "ExactMolWt": Descriptors.ExactMolWt(mol),
         }
-        
+
+    # =========================
+    # Custom descriptors (NOT in RDKit by default)
+    # =========================
+    custom_desc = calculate_custom_descriptors(mol)
+    descriptors.update(custom_desc)
+
+
         return descriptors
+    
     except Exception as e:
         print(f"Error calculating descriptors for SMILES {smiles}: {e}")
         return None
 
 
+def calculate_all_rdkit_2d_descriptors(smiles: str) -> Optional[dict]:
+    """
+    Calculate ALL RDKit 2D descriptors for a SMILES string.
+
+    Returns:
+        dict {descriptor_name: value} or None if SMILES is invalid
+    """
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        return None
+
+    values = {}
+    for name, func in _RDKit_DESC_LIST:
+        try:
+            values[name] = func(mol)
+        except Exception:
+            # descriptor falla -> NaN, no rompemos el pipeline
+            values[name] = np.nan
+
+    return values
+
+
 def calculate_descriptors_dataframe(
-    df: pd.DataFrame, smiles_column: str = "SMILES"
+    df: pd.DataFrame, smiles_column: str = "SMILES",
+    use_all_rdkit_descriptors: bool = False
 ) -> pd.DataFrame:
     """
     Calculate 2D molecular descriptors for all SMILES in a dataframe.
@@ -82,12 +153,19 @@ def calculate_descriptors_dataframe(
     descriptors_list = []
     valid_indices = []
     
-    for idx, smiles in enumerate(df[smiles_column]):
-        desc = calculate_2d_descriptors(smiles)
-        if desc is not None:
-            descriptors_list.append(desc)
-            valid_indices.append(idx)
-    
+    if use_all_rdkit_descriptors:
+        for idx, smiles in enumerate(df[smiles_column]):
+            desc = calculate_all_rdkit_2d_descriptors(smiles)
+            if desc is not None:
+                descriptors_list.append(desc)
+                valid_indices.append(idx)
+    else:
+        for idx, smiles in enumerate(df[smiles_column]):
+            desc = calculate_2d_descriptors(smiles)
+            if desc is not None:
+                descriptors_list.append(desc)
+                valid_indices.append(idx)
+        
     # Create dataframe with descriptor columns
     desc_df = pd.DataFrame(descriptors_list, index=valid_indices)
     
@@ -136,3 +214,4 @@ def get_lipinski_violations(smiles: str) -> int:
         return violations
     except Exception:
         return -1
+

@@ -8,6 +8,9 @@ import pandas as pd
 from rdkit import Chem
 from rdkit.Chem import AllChem
 
+# available fingerprint types can be expanded as needed: https://www.rdkit.org/docs/source/rdkit.Chem.AllChem.html
+# the complete list is: features.MorganFP, features.RDKFingerprint, features.AtomPairs, features.Torsions, etc.
+# the most commonly used is Morgan (circular) fingerprints or ECFP (Extended Connectivity Fingerprints)
 
 def generate_morgan_fingerprints(
     smiles: str, radius: int = 2, n_bits: int = 2048
@@ -60,11 +63,39 @@ def generate_fmorgan_fingerprints_list(
         fingerprints.append(fp)
     return fingerprints
 
+def generate_maccs_fingerprints(
+    smiles: str,
+) -> Optional[np.ndarray]:
+    """
+    Generate MACCS keys fingerprints for a SMILES string.
+    
+    Args:
+        smiles: Input SMILES string
+    Returns:
+        Numpy array of fingerprint bits or None if invalid
+    """    
+    try:
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return None
+        
+        # Generate MACCS keys fingerprint
+        fp = AllChem.GetMACCSKeysFingerprint(mol)
+        
+        # Convert to numpy array
+        fp_array = np.array([int(b) for b in fp.ToBitString()], dtype=np.int8)
+        
+        return fp_array
+    except Exception as e:
+        print(f"Error generating MACCS fingerprint for SMILES {smiles}: {e}")
+        return None
+
 def generate_fingerprints_dataframe(
     df: pd.DataFrame,
     smiles_column: str = "SMILES",
     radius: int = 2,
     n_bits: int = 2048,
+    type: str = "morgan",
 ) -> pd.DataFrame:
     """
     Generate Morgan fingerprints for all SMILES in a dataframe.
@@ -82,17 +113,32 @@ def generate_fingerprints_dataframe(
     valid_indices = []
     
     for idx, smiles in enumerate(df[smiles_column]):
-        fp = generate_morgan_fingerprints(smiles, radius, n_bits)
-        if fp is not None:
-            fingerprints.append(fp)
-            valid_indices.append(idx)
+        if type == "morgan":
+            fp = generate_morgan_fingerprints(smiles, radius, n_bits)
+            if fp is not None:
+                fingerprints.append(fp)
+                valid_indices.append(idx)
+        elif type == "maccs":
+            fp = generate_maccs_fingerprints(smiles)
+            if fp is not None:
+                fingerprints.append(fp)
+                valid_indices.append(idx)
+        else:
+            raise ValueError(f"Unsupported fingerprint type: {type}")
     
     # Create dataframe with fingerprint columns
-    fp_df = pd.DataFrame(
-        fingerprints,
-        columns=[f"MorganFP_{i}" for i in range(n_bits)],
-        index=valid_indices,
-    )
+    if type == "morgan":
+        fp_df = pd.DataFrame(
+            fingerprints,
+            columns=[f"MorganFP_{i}" for i in range(n_bits)],
+            index=valid_indices,
+        )
+    elif type == "maccs":
+        fp_df = pd.DataFrame(
+            fingerprints,
+            columns=[f"MACCS_{i}" for i in range(167)],
+            index=valid_indices,
+        )
     
     # Merge with original dataframe
     result_df = df.iloc[valid_indices].copy()

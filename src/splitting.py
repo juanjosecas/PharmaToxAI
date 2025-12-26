@@ -175,3 +175,104 @@ def combined_split(
     )
     
     return train_idx, test_idx
+
+def mixed_split(
+    df: pd.DataFrame,
+    target_col: str,
+    mol_col: str = "mol",
+    test_size: float = 0.2,
+    n_bins: int = 10,
+    random_state: int = 42
+) -> Tuple[pd.Index, pd.Index]:
+    """
+    Mixed scaffold and stratified split.
+    
+    First performs scaffold-based splitting to ensure scaffold separation.
+    Then applies stratified sampling within the remaining data to refine
+    the train/test split based on target distribution.
+    
+    Args:
+        df: Input DataFrame
+        target_col: Name of target column
+        mol_col: Name of molecule column (RDKit Mol objects)
+        test_size: Proportion of test set (0 < test_size < 1)
+        n_bins: Number of bins for stratification
+        random_state: Random state for reproducibility
+    Returns:
+        Tuple of (train_idx, test_idx) as pd.Index objects
+    """
+
+    if target_col not in df.columns:
+        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
+    
+    scaffold_train_idx, scaffold_test_idx = scaffold_split(
+        df=df,
+        mol_col=mol_col,
+        test_size=test_size,
+        random_state=random_state
+    )
+    
+    df_remaining = df.drop(index=scaffold_test_idx)
+    
+    strat_train_idx, strat_test_idx = stratified_split(
+        df=df_remaining,
+        target_col=target_col,
+        test_size=test_size,
+        n_bins=n_bins,
+        random_state=random_state
+    )
+    
+    final_train_idx = pd.Index(scaffold_train_idx).union(strat_train_idx)
+    final_test_idx = pd.Index(scaffold_test_idx).union(strat_test_idx)
+    
+    return final_train_idx, final_test_idx
+
+
+
+# the complete function
+
+def split_dataset(
+    df: pd.DataFrame,
+    target_col: str,
+    mol_col: str = "mol",
+    method: str = "stratified",
+    test_size: float = 0.2,
+    n_bins: int = 10,
+    random_state: int = 42
+) -> Tuple[pd.Index, pd.Index]:
+    """
+    General dataset splitting function.
+    
+    Selects splitting strategy based on method parameter.
+    
+    Args:
+        df: Input DataFrame
+        target_col: Name of target column
+        mol_col: Name of molecule column (RDKit Mol objects)
+        method: Splitting method ('stratified', 'scaffold', 'combined', 'mixed')
+        test_size: Proportion of test set (0 < test_size < 1)
+        n_bins: Number of bins for stratification
+        random_state: Random state for reproducibility
+        
+    Returns:
+        Tuple of (train_idx, test_idx) as pd.Index objects
+    """
+    if method == "stratified":
+        return stratified_split(
+            df, target_col, test_size, n_bins, random_state
+        )
+    elif method == "scaffold":
+        return scaffold_split(
+            df, mol_col, test_size, random_state
+        )
+    elif method == "combined":
+        return combined_split(
+            df, target_col, mol_col, test_size, n_bins, random_state
+        )
+    elif method == "mixed":
+        return mixed_split(
+            df, target_col, mol_col, test_size, n_bins, random_state
+        )
+    else:
+        raise ValueError(f"Unsupported splitting method: {method}"
+)

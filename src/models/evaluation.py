@@ -215,3 +215,47 @@ def calculate_prediction_intervals(
     # For other models, return predictions (no intervals available)
     print("Warning: Prediction intervals not available for this model type")
     return predictions, predictions
+
+
+# for classification tasks, one might implement additional evaluation metrics
+# such as accuracy, precision, recall, F1-score, ROC-AUC, etc.
+
+def classification_metrics(y_true: np.ndarray, y_pred: np.ndarray, proba: np.ndarray = None) -> Dict[str, float]:
+    """
+    Calculate classification metrics including accuracy, precision, recall, and F1-score.
+    
+    Args:
+        y_true: True target values
+        y_pred: Predicted target values
+        proba: Predicted probabilities for positive class (optional)
+    Returns:
+        Dictionary of metric names and values
+    from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+    """
+    from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
+
+    accuracy = accuracy_score(y_true, y_pred)
+    precision = precision_score(y_true, y_pred, zero_division=0)
+    recall = recall_score(y_true, y_pred, zero_division=0)
+    f1 = f1_score(y_true, y_pred, zero_division=0)
+    # You can add more metrics as needed
+    # Area Under Curve (AUC) for ROC could be added if probabilities are available
+    if proba is not None:
+        from sklearn.metrics import roc_auc_score
+        auc = roc_auc_score(y_true, proba)
+        metrics["AUC"] = auc
+
+        # and a list to create ROC curve plots later
+
+
+    # we can 
+
+    metrics = {
+        "Accuracy": accuracy,
+        "Precision": precision,
+        "Recall": recall,
+        "F1_Score": f1,
+
+    }
+
+    return metrics

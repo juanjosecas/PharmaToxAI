@@ -27,6 +27,11 @@ def test_file_structure():
         'src/models/splitting.py',
         'src/models/training.py',
         'src/models/evaluation.py',
+        'src/utils/__init__.py',
+        'src/utils/dataset_info.py',
+        'src/utils/load_data.py',
+        'src/utils/preprocessing.py',
+        'src/utils/splitting.py',
     ]
     
     required_dirs = [
@@ -34,7 +39,10 @@ def test_file_structure():
         'src/curation',
         'src/features',
         'src/models',
+        'src/utils',
         'notebooks',
+        'tests',
+        'examples',
     ]
     
     missing_files = []
@@ -76,8 +84,13 @@ def test_python_syntax():
         'src/models/splitting.py',
         'src/models/training.py',
         'src/models/evaluation.py',
+        'src/utils/__init__.py',
+        'src/utils/dataset_info.py',
+        'src/utils/load_data.py',
+        'src/utils/preprocessing.py',
+        'src/utils/splitting.py',
         'setup.py',
-        'example.py',
+        'examples/example.py',
     ]
     
     errors = []
@@ -107,6 +120,7 @@ def test_module_structure():
         'src/curation/__init__.py',
         'src/features/__init__.py',
         'src/models/__init__.py',
+        'src/utils/__init__.py',
     ]
     
     for init_file in init_files:

@@ -9,7 +9,7 @@ sys.path.insert(0, '.')
 
 import pandas as pd
 import numpy as np
-from src.dataset_info import configure_columns, basic_counts, target_summary
+from src.utils.dataset_info import configure_columns, basic_counts, target_summary
 
 
 def test_configure_columns_valid():

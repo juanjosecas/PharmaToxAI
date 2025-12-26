@@ -10,7 +10,7 @@ sys.path.insert(0, '.')
 import pandas as pd
 import numpy as np
 from rdkit import Chem
-from src.splitting import stratified_split, scaffold_split, combined_split
+from src.utils.splitting import stratified_split, scaffold_split, combined_split
 
 
 def create_test_molecules(smiles_list):

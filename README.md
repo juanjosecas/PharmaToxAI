@@ -132,7 +132,7 @@ jupyter notebook notebooks/
 
 ```
 PharmaToxAI/
-├── src/
+├── src/                            # Main package code
 │   ├── __init__.py
 │   ├── curation/
 │   │   ├── __init__.py
@@ -141,16 +141,31 @@ PharmaToxAI/
 │   │   ├── __init__.py
 │   │   ├── fingerprints.py         # Morgan fingerprint generation
 │   │   └── descriptors.py          # 2D molecular descriptors
-│   └── models/
+│   ├── models/
+│   │   ├── __init__.py
+│   │   ├── cleaning.py             # Variance filter & outlier detection
+│   │   ├── splitting.py            # Stratified & scaffold splitting
+│   │   ├── training.py             # Model training & GridSearch
+│   │   └── evaluation.py           # Metrics & applicability domain
+│   └── utils/                      # Utility functions
 │       ├── __init__.py
-│       ├── cleaning.py             # Variance filter & outlier detection
-│       ├── splitting.py            # Stratified & scaffold splitting
-│       ├── training.py             # Model training & GridSearch
-│       └── evaluation.py           # Metrics & applicability domain
-├── notebooks/
+│       ├── dataset_info.py         # Dataset inspection utilities
+│       ├── load_data.py            # Data loading utilities
+│       ├── preprocessing.py        # Descriptor preprocessing
+│       └── splitting.py            # Alternative splitting utilities
+├── tests/                          # Test files
+│   ├── test_dataset_info.py
+│   ├── test_preprocessing.py
+│   ├── test_splitting.py
+│   └── test_validation.py
+├── examples/                       # Example scripts
+│   └── example.py                  # Basic usage example
+├── notebooks/                      # Jupyter notebooks
 │   ├── 01_eda_chemical_space.ipynb
 │   └── 02_complete_workflow.ipynb
+├── datasets/                       # Example datasets
 ├── requirements.txt
+├── setup.py
 └── README.md
 ```
 

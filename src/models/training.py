@@ -82,11 +82,12 @@ def get_default_params(model_type: str) -> Dict[str, list]:
     else:
         raise ValueError(f"Unknown model type: {model_type}")
 
+# we can use a model_list instead a model_type string, but is this more user-friendly?
 
 def train_model(
     X_train: pd.DataFrame,
     y_train: pd.Series,
-    model_type: str = "xgboost",
+    model_type: str = "random_forest",
     **kwargs,
 ) -> Any:
     """
@@ -136,7 +137,7 @@ def train_model(
 def grid_search_cv(
     X_train: pd.DataFrame,
     y_train: pd.Series,
-    model_type: str = "xgboost",
+    model_type: str = "random_forest",
     param_grid: Dict[str, list] = None,
     cv: int = 5,
     scoring: str = "neg_mean_squared_error",

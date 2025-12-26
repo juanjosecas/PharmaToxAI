@@ -45,6 +45,7 @@ def outlier_detection(
     y: pd.Series = None,
     contamination: float = 0.1,
     random_state: int = 42,
+    n_jobs: int = -1,
 ) -> Tuple[pd.DataFrame, pd.Series, np.ndarray]:
     """
     Detect outliers using Isolation Forest.
@@ -60,7 +61,7 @@ def outlier_detection(
     """
     # Initialize Isolation Forest
     iso_forest = IsolationForest(
-        contamination=contamination, random_state=random_state, n_jobs=-1
+        contamination=contamination, random_state=random_state, n_jobs=n_jobs
     )
     
     # Fit and predict
@@ -84,7 +85,7 @@ def outlier_detection(
 
 
 def remove_missing_values(
-    X: pd.DataFrame, y: pd.Series = None, threshold: float = 0.1
+    X: pd.DataFrame, y: pd.Series = None, threshold: float = 0.1, fill_value=None
 ) -> Tuple[pd.DataFrame, pd.Series]:
     """
     Remove features and samples with too many missing values.
@@ -93,6 +94,15 @@ def remove_missing_values(
         X: Input feature dataframe
         y: Target values (optional)
         threshold: Maximum allowed fraction of missing values (default: 0.1)
+        fill_value: Value to fill missing values (if None, rows with missing values are removed). The options are:
+            - None: Remove rows with any missing values
+            - scalar value: Fill missing values with this value
+            - 'mean': Fill missing values with the mean of the column
+            - 'median': Fill missing values with the median of the column
+            - 'mode': Fill missing values with the mode of the column
+            - 'ffill': Forward fill missing values
+            - 'bfill': Backward fill missing values
+
         
     Returns:
         Tuple of (cleaned X, cleaned y if provided)

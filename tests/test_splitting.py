@@ -1,5 +1,5 @@
 """
-Tests for src/splitting.py module.
+Tests for src/utils/splitting.py module.
 
 Validates dataset splitting strategies for QSAR/QSPR modeling.
 """
@@ -362,7 +362,7 @@ def test_no_overlap():
 def main():
     """Run all tests."""
     print("=" * 60)
-    print("Testing src/splitting.py")
+    print("Testing src/utils/splitting.py")
     print("=" * 60)
     print()
     

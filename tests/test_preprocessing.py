@@ -1,5 +1,5 @@
 """
-Tests for src/preprocessing.py module.
+Tests for src/utils/preprocessing.py module.
 
 Validates descriptor cleaning and preprocessing functionality.
 """
@@ -301,7 +301,7 @@ def test_variance_calculation():
 def main():
     """Run all tests."""
     print("=" * 60)
-    print("Testing src/preprocessing.py")
+    print("Testing src/utils/preprocessing.py")
     print("=" * 60)
     print()
     

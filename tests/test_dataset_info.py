@@ -1,5 +1,5 @@
 """
-Tests for src/dataset_info.py module.
+Tests for src/utils/dataset_info.py module.
 
 Validates the basic dataset inspection functionality.
 """
@@ -229,7 +229,7 @@ def test_return_types():
 def main():
     """Run all tests."""
     print("=" * 60)
-    print("Testing src/dataset_info.py")
+    print("Testing src/utils/dataset_info.py")
     print("=" * 60)
     print()
     

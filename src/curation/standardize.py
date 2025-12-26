@@ -34,6 +34,32 @@ def standardize_smiles(smiles: str) -> Optional[str]:
         print(f"Error standardizing SMILES {smiles}: {e}")
         return None
 
+def tautomer_standardize_smiles(smiles: str) -> Optional[str]:
+    """
+    Standardize tautomers in a SMILES string using RDKit.
+    
+    Args:
+        smiles: Input SMILES string
+    Returns:
+        Tautomer-standardized SMILES string or None if invalid
+    """
+    try:
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return None
+        
+        # Use RDKit's tautomer enumeration and select the canonical form
+        from rdkit.Chem import rdMolStandardize
+        enumerator = rdMolStandardize.TautomerEnumerator()
+        tautomer = enumerator.Canonicalize(mol)
+        
+        # Generate SMILES
+        tautomer_smiles = Chem.MolToSmiles(tautomer, canonical=True)
+        
+        return tautomer_smiles
+    except Exception as e:
+        print(f"Error standardizing tautomers for SMILES {smiles}: {e}")
+        return None
 
 def remove_salts(smiles: str) -> Optional[str]:
     """
@@ -65,7 +91,7 @@ def remove_salts(smiles: str) -> Optional[str]:
         return None
 
 
-def curate_smiles_dataframe(df: pd.DataFrame, smiles_column: str = "SMILES") -> pd.DataFrame:
+def curate_smiles_dataframe(df: pd.DataFrame, smiles_column: str = "SMILES", tautomer_standardize=True) -> pd.DataFrame:
     """
     Curate a dataframe containing SMILES strings.
     
@@ -93,6 +119,12 @@ def curate_smiles_dataframe(df: pd.DataFrame, smiles_column: str = "SMILES") -> 
     
     # Replace original SMILES with curated version
     df_curated[smiles_column] = df_curated[f"{smiles_column}_standardized"]
+
+    if tautomer_standardize:
+        # Apply tautomer standardization
+        df_curated[smiles_column] = df_curated[smiles_column].apply(tautomer_standardize_smiles)
+        # Remove any entries that became invalid after tautomer standardization
+        df_curated = df_curated[df_curated[smiles_column].notna()].copy()
     
     # Drop intermediate columns
     df_curated = df_curated.drop(

@@ -110,7 +110,13 @@ metrics = evaluate_model(model, X_test, y_test)
 
 ### Using Jupyter Notebooks
 
-Two comprehensive notebooks are provided:
+Three comprehensive notebooks are provided:
+
+0. **`notebooks/00_basic_framework_test.ipynb`**: Basic framework testing
+   - Simple demonstration of all core capabilities
+   - Classification task (Blood-Brain Barrier permeability)
+   - Regression task (water solubility prediction)
+   - Step-by-step explanations for beginners
 
 1. **`notebooks/01_eda_chemical_space.ipynb`**: Exploratory data analysis
    - Chemical space visualization with UMAP

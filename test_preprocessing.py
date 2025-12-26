@@ -9,7 +9,7 @@ sys.path.insert(0, '.')
 
 import pandas as pd
 import numpy as np
-from src.preprocessing import (
+from pharmatoxai.preprocessing import (
     remove_nan_inf,
     remove_low_variance,
     remove_correlated,

@@ -100,12 +100,11 @@ def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
             "ExactMolWt": Descriptors.ExactMolWt(mol),
         }
 
-    # =========================
-    # Custom descriptors (NOT in RDKit by default)
-    # =========================
-    custom_desc = calculate_custom_descriptors(mol)
-    descriptors.update(custom_desc)
-
+        # =========================
+        # Custom descriptors (NOT in RDKit by default)
+        # =========================
+        custom_desc = calculate_custom_descriptors(mol)
+        descriptors.update(custom_desc)
 
         return descriptors
     

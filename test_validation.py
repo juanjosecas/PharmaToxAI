@@ -16,24 +16,18 @@ def test_file_structure():
         'README.md',
         'requirements.txt',
         'setup.py',
-        'src/__init__.py',
-        'src/curation/__init__.py',
-        'src/curation/standardize.py',
-        'src/features/__init__.py',
-        'src/features/fingerprints.py',
-        'src/features/descriptors.py',
-        'src/models/__init__.py',
-        'src/models/cleaning.py',
-        'src/models/splitting.py',
-        'src/models/training.py',
-        'src/models/evaluation.py',
+        'pharmatoxai/__init__.py',
+        'pharmatoxai/standardize.py',
+        'pharmatoxai/fingerprints.py',
+        'pharmatoxai/descriptors.py',
+        'pharmatoxai/cleaning.py',
+        'pharmatoxai/splitting.py',
+        'pharmatoxai/training.py',
+        'pharmatoxai/evaluation.py',
     ]
     
     required_dirs = [
-        'src',
-        'src/curation',
-        'src/features',
-        'src/models',
+        'pharmatoxai',
         'notebooks',
     ]
     
@@ -65,17 +59,14 @@ def test_python_syntax():
     print("\nTesting Python syntax...")
     
     python_files = [
-        'src/__init__.py',
-        'src/curation/__init__.py',
-        'src/curation/standardize.py',
-        'src/features/__init__.py',
-        'src/features/fingerprints.py',
-        'src/features/descriptors.py',
-        'src/models/__init__.py',
-        'src/models/cleaning.py',
-        'src/models/splitting.py',
-        'src/models/training.py',
-        'src/models/evaluation.py',
+        'pharmatoxai/__init__.py',
+        'pharmatoxai/standardize.py',
+        'pharmatoxai/fingerprints.py',
+        'pharmatoxai/descriptors.py',
+        'pharmatoxai/cleaning.py',
+        'pharmatoxai/splitting.py',
+        'pharmatoxai/training.py',
+        'pharmatoxai/evaluation.py',
         'setup.py',
         'example.py',
     ]
@@ -102,21 +93,16 @@ def test_module_structure():
     """Test that modules have proper structure."""
     print("\nTesting module structure...")
     
-    # Check that __init__.py files have __all__ or imports
-    init_files = [
-        'src/curation/__init__.py',
-        'src/features/__init__.py',
-        'src/models/__init__.py',
-    ]
+    # Check that __init__.py has __all__ or imports
+    init_file = 'pharmatoxai/__init__.py'
     
-    for init_file in init_files:
-        with open(init_file, 'r') as f:
-            content = f.read()
-            if '__all__' not in content and 'import' not in content:
-                print(f"  ✗ {init_file} should define __all__ or have imports")
-                return False
+    with open(init_file, 'r') as f:
+        content = f.read()
+        if '__all__' not in content and 'import' not in content:
+            print(f"  ✗ {init_file} should define __all__ or have imports")
+            return False
     
-    print("  ✓ All __init__.py files have proper structure")
+    print("  ✓ __init__.py file has proper structure")
     return True
 
 

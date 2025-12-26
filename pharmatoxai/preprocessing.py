@@ -5,6 +5,7 @@ This module provides simple functions for cleaning numeric descriptor data.
 No modeling, no feature engineering, no chemistry decisions.
 """
 
+from typing import List
 import numpy as np
 import pandas as pd
 

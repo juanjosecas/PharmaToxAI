@@ -10,12 +10,12 @@ sys.path.insert(0, '.')
 import pandas as pd
 import numpy as np
 
-from src.curation.standardize import curate_smiles_dataframe
-from src.features.fingerprints import generate_fingerprints_dataframe
-from src.features.descriptors import calculate_descriptors_dataframe
-from src.models.splitting import stratified_split
-from src.models.training import train_model
-from src.models.evaluation import evaluate_model
+from pharmatoxai.standardize import curate_smiles_dataframe
+from pharmatoxai.fingerprints import generate_fingerprints_dataframe
+from pharmatoxai.descriptors import calculate_descriptors_dataframe
+from pharmatoxai.splitting import stratified_split
+from pharmatoxai.training import train_model
+from pharmatoxai.evaluation import evaluate_model
 
 def main():
     """Run a basic QSAR workflow example."""

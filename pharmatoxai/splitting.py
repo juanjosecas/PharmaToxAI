@@ -303,7 +303,7 @@ def split_dataset(
         return mixed_split(
             df, target_col, mol_col, test_size, n_bins, random_state
         )
-    elif: method == "random":
+    elif method == "random":
         return random_split(
             df, target_col, test_size, random_state
         )

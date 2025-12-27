@@ -57,7 +57,6 @@ from .cleaning import (
 from .dataset_info import (
     configure_columns,
     basic_counts as dataset_basic_counts,
-    plots,
     target_summary,
 )
 
@@ -172,7 +171,6 @@ __all__ = [
     # Dataset info
     "configure_columns",
     "dataset_basic_counts",
-    "plots",
     "target_summary",
     # Descriptors
     "calculate_custom_descriptors",

@@ -162,7 +162,7 @@ def load_data(
 
     if suffix in [".csv", ".tsv"]:
         df = load_csv_tsv(path, sep=sep, encoding=encoding, **kwargs)
-        return 
+        return df
     elif suffix == ".parquet":
         df = _load_parquet(path, **kwargs)
         return df

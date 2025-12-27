@@ -96,7 +96,7 @@ def generate_maccs_fingerprints(
 
 def generate_fingerprints_dataframe(
     df: pd.DataFrame,
-    smiles_column: str = "SMILES",
+    smiles_col: str = "SMILES",
     radius: int = 2,
     n_bits: int = 2048,
     type: str = "morgan",
@@ -116,7 +116,7 @@ def generate_fingerprints_dataframe(
     fingerprints = []
     valid_indices = []
 
-    for idx, smiles in enumerate(df[smiles_column]):
+    for idx, smiles in enumerate(df[smiles_col]):
         if type == "morgan":
             fp = generate_morgan_fingerprints(smiles, radius, n_bits)
             if fp is not None:

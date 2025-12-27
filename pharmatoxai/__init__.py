@@ -9,6 +9,27 @@ exploratory data analysis, model training, evaluation, and applicability domain 
 PharmaToxAI is designed to be flexible and extensible, allowing users to build
 custom QSAR/ADMET modeling pipelines with ease.
 
+Example usage:
+
+Checking if PharmaToxAI is installed:
+    import pharmatoxai
+    print(pharmatoxai.__version__)
+
+Loading a dataset:
+    from pharmatoxai.load_data import load_csv_tsv
+    df = load_csv_tsv("data.csv")
+
+Calculating descriptors:
+    from pharmatoxai.descriptors import calculate_descriptors_dataframe
+    desc_df = calculate_descriptors_dataframe(df, smiles_column="SMILES")
+
+Performing train-test split:
+    from pharmatoxai.splitting import stratified_split
+    train_idx, test_idx = stratified_split(df, target_col="Activity")
+
+
+
+
 """
 
 # Alerts
@@ -121,10 +142,7 @@ from .splitting import (
 
 # Standardize
 from .standardize import (
-    standardize_smiles,
-    tautomer_standardize_smiles,
-    remove_salts,
-    curate_smiles_dataframe,
+    curator,
 )
 
 # Training
@@ -216,10 +234,7 @@ __all__ = [
     "random_split",
     "split_dataset",
     # Standardize
-    "standardize_smiles",
-    "tautomer_standardize_smiles",
-    "remove_salts",
-    "curate_smiles_dataframe",
+    "curator",
     # Training
     "get_default_params",
     "train_model",

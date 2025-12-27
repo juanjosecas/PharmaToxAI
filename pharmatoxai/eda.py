@@ -260,7 +260,7 @@ def run_kmeans(
     scaler="standar",
     random_state=42,
     n_init=10,
-    max_clusters=5,
+    automatic_cluster_number: bool = False,
 ) -> pd.Series:
     """
     Perform KMeans clustering on the dataset.
@@ -280,6 +280,12 @@ def run_kmeans(
     Returns:
         Series with cluster labels for each data point.
 
+    Example:
+        clusters = run_kmeans(df_numeric, n_clusters=3, scaler='standar')
+        print(clusters.head())
+
+
+
 
     """
 
@@ -297,11 +303,37 @@ def run_kmeans(
         raise ValueError("scaler must be 'standar', 'minmax', or 'robust'")
     Xs = scaler.fit_transform(X.values)
 
-    km = KMeans(n_clusters=n_clusters, random_state=random_state, n_init=10)
+    if automatic_cluster_number:
+        # Elbow method to determine optimal number of clusters
+        from sklearn.metrics import silhouette_score
+
+        max_k = min(10, X.shape[0] - 1)  # avoid having more clusters than samples
+        best_k = 2
+        best_score = -1
+        for k in range(2, max_k + 1):
+            km = KMeans(n_clusters=k, random_state=random_state, n_init=n_init, max_iter=300)
+            labels = km.fit_predict(Xs)
+            score = silhouette_score(Xs, labels)
+            if score > best_score:
+                best_k = k
+                best_score = score
+        n_clusters = best_k
+        print(f"Optimal number of clusters determined: {n_clusters}")
+    elif n_clusters <= 1:
+        raise ValueError("n_clusters must be greater than 1")
+    elif n_clusters >= X.shape[0]:
+        raise ValueError("n_clusters must be less than number of samples")
+    else:
+        pass
+
+    km = KMeans(n_clusters=n_clusters, random_state=random_state, n_init=n_init, max_iter=300)
     labels = km.fit_predict(Xs)
 
-    return pd.Series(labels, index=X.index, name="cluster")
+    # let's return a pandas Series for easier handling
+    series = pd.Series(labels, index=X.index, name="cluster")
 
+
+    return series
 
 def run_tsne(
     X: pd.DataFrame, n_components: int = 2, perplexity: float = 30.0

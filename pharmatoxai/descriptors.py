@@ -64,6 +64,38 @@ def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
 
     Returns:
         Dictionary of descriptor names and values or None if invalid
+
+    Example:
+
+        desc = calculate_2d_descriptors("CCO")
+        print(desc)
+
+    For an list of SMILES:
+        smiles_list = ["CCO", "c1ccccc1", "CC(=O)O"]
+        descriptors_list = [calculate_2d_descriptors(smi) for smi in smiles_list]
+        for smi, desc in zip(smiles_list, descriptors_list):
+            print(f"SMILES: {smi}, Descriptors: {desc}")
+    
+    To create a DataFrame of descriptors:
+        import pandas as pd
+        smiles_list = ["CCO", "c1ccccc1", "CC(=O)O"]
+        descriptors_list = [calculate_2d_descriptors(smi) for smi in smiles_list]
+        df = pd.DataFrame(descriptors_list, index=smiles_list)
+        print(df)
+    
+    To apply to a DataFrame column:
+        import pandas as pd
+        df = pd.DataFrame({"SMILES": ["CCO", "c1ccccc1", "CC(=O)O"]})
+        df_with_desc = calculate_descriptors_dataframe(df, smiles_column="SMILES")
+        print(df_with_desc)
+
+    Or, using the calculate_descriptors_dataframe() function for bulk processing, example:
+        import pandas as pd
+        df = pd.DataFrame({"SMILES": ["CCO", "c1ccccc1", "CC(=O)O"]})
+        df_with_desc = calculate_descriptors_dataframe(df, smiles_column="SMILES")
+        print(df_with_desc)
+    
+
     """
     try:
         mol = Chem.MolFromSmiles(smiles)

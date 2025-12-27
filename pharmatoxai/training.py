@@ -9,16 +9,21 @@ from sklearn.model_selection import GridSearchCV, cross_val_score
 from sklearn.svm import SVR
 from xgboost import XGBRegressor
 from lightgbm import LGBMRegressor
-from sklearn.metrics import mean_squared_error, r2_score, mean_absolute_error, explained_variance_score
+from sklearn.metrics import (
+    mean_squared_error,
+    r2_score,
+    mean_absolute_error,
+    explained_variance_score,
+)
 
 
 def get_default_params(model_type: str) -> Dict[str, list]:
     """
     Get default hyperparameter grids for different models.
-    
+
     Args:
         model_type: Type of model ('xgboost', 'svr', or 'lgbm')
-        
+
     Returns:
         Dictionary of hyperparameter grids
     """
@@ -82,7 +87,9 @@ def get_default_params(model_type: str) -> Dict[str, list]:
     else:
         raise ValueError(f"Unknown model type: {model_type}")
 
+
 # we can use a model_list instead a model_type string, but is this more user-friendly?
+
 
 def train_model(
     X_train: pd.DataFrame,
@@ -92,13 +99,13 @@ def train_model(
 ) -> Any:
     """
     Train a regression model.
-    
+
     Args:
         X_train: Training features
         y_train: Training target
         model_type: Type of model ('xgboost', 'svr', or 'lgbm')
         **kwargs: Additional model parameters
-        
+
     Returns:
         Trained model
     """
@@ -110,27 +117,32 @@ def train_model(
         model = LGBMRegressor(random_state=42, n_jobs=-1, verbose=-1, **kwargs)
     elif model_type.lower() == "random_forest":
         from sklearn.ensemble import RandomForestRegressor
+
         model = RandomForestRegressor(random_state=42, n_jobs=-1, **kwargs)
     elif model_type.lower() == "catboost":
         from catboost import CatBoostRegressor
+
         model = CatBoostRegressor(random_seed=42, verbose=0, **kwargs)
     elif model_type.lower() == "ridge":
         from sklearn.linear_model import Ridge
+
         model = Ridge(**kwargs)
     elif model_type.lower() == "lasso":
         from sklearn.linear_model import Lasso
+
         model = Lasso(**kwargs)
     elif model_type.lower() == "linear_regression":
         from sklearn.linear_model import LinearRegression
+
         model = LinearRegression(**kwargs)
     else:
         raise ValueError(f"Unknown model type: {model_type}")
-    
+
     # Train model
     model.fit(X_train, y_train)
-    
+
     print(f"Trained {model_type} model")
-    
+
     return model
 
 
@@ -145,7 +157,7 @@ def grid_search_cv(
 ) -> Tuple[Any, Dict[str, Any]]:
     """
     Perform grid search with cross-validation.
-    
+
     Args:
         X_train: Training features
         y_train: Training target
@@ -154,7 +166,7 @@ def grid_search_cv(
         cv: Number of cross-validation folds
         scoring: Scoring metric
         n_jobs: Number of parallel jobs
-        
+
     Returns:
         Tuple of (best model, best parameters)
     """
@@ -167,39 +179,47 @@ def grid_search_cv(
         base_model = LGBMRegressor(random_state=42, verbose=-1)
     elif model_type.lower() == "random_forest":
         from sklearn.ensemble import RandomForestRegressor
+
         base_model = RandomForestRegressor(random_state=42)
     elif model_type.lower() == "catboost":
         from catboost import CatBoostRegressor
+
         base_model = CatBoostRegressor(random_seed=42, verbose=0)
     elif model_type.lower() == "ridge":
         from sklearn.linear_model import Ridge
+
         base_model = Ridge()
     elif model_type.lower() == "lasso":
         from sklearn.linear_model import Lasso
+
         base_model = Lasso()
     elif model_type.lower() == "linear_regression":
         from sklearn.linear_model import LinearRegression
+
         base_model = LinearRegression()
     else:
         raise ValueError(f"Unknown model type: {model_type}")
-    
+
     # Use default param grid if not provided
     if param_grid is None:
         param_grid = get_default_params(model_type)
-    
+
     # what if param_grid is empty?
     if not param_grid:
-        raise ValueError("Parameter grid is empty. Please provide valid hyperparameters for grid search.")
-    
+        raise ValueError(
+            "Parameter grid is empty. Please provide valid hyperparameters for grid search."
+        )
+
     # what if MLR? no hyperparameters to tune and no need for grid search, but
     # i can make an LOO CV instead
     if model_type.lower() == "linear_regression":
         from sklearn.model_selection import LeaveOneOut
+
         loo = LeaveOneOut()
         scores = cross_val_score(
             base_model, X_train, y_train, cv=loo, scoring=scoring, n_jobs=n_jobs
         )
-        
+
         base_model.fit(X_train, y_train)
 
         print(f"\nLOO CV scores for {model_type}:")
@@ -217,14 +237,14 @@ def grid_search_cv(
             n_jobs=n_jobs,
             verbose=1,
         )
-        
+
         grid_search.fit(X_train, y_train)
-        
+
         print(f"\nBest parameters for {model_type}:")
         for param, value in grid_search.best_params_.items():
             print(f"  {param}: {value}")
         print(f"Best CV score: {-grid_search.best_score_:.4f}")
-        
+
     return grid_search.best_estimator_, grid_search.best_params_
 
 
@@ -237,21 +257,21 @@ def cross_validate_model(
 ) -> np.ndarray:
     """
     Perform cross-validation on a model.
-    
+
     Args:
         model: Model to validate
         X: Feature dataframe
         y: Target series
         cv: Number of cross-validation folds
         scoring: Scoring metric
-        
+
     Returns:
         Array of cross-validation scores
     """
     scores = cross_val_score(model, X, y, cv=cv, scoring=scoring, n_jobs=-1)
-    
+
     print(f"Cross-validation scores ({cv}-fold):")
     print(f"  Mean: {-scores.mean():.4f}")
     print(f"  Std: {scores.std():.4f}")
-    
+
     return scores

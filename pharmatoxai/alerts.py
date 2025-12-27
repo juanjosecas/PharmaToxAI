@@ -193,6 +193,7 @@ def covalent_warhead_alerts(mol: Chem.Mol) -> dict:
 
     return alerts
 
+
 # -------------------------
 # Structural core / scaffold alerts
 # -------------------------

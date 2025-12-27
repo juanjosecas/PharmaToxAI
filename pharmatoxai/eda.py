@@ -17,6 +17,27 @@ from sklearn.manifold import TSNE
 
 import umap
 
+"""
+EDA utilities for QSAR/QSPR datasets.
+
+EDA means Exploratory Data Analysis, which involves
+summarizing the main characteristics of datasets, often with visual methods.
+
+This module provides functions for:
+- Variable inspection and summarization
+- Correlation analysis
+- Dimensionality reduction and clustering
+- Chemical space embedding using molecular fingerprints
+
+We could expand this module further with additional EDA techniques as needed. Like:
+- Advanced visualization methods
+- Statistical tests
+- Interactive plots
+
+
+
+"""
+
 
 # ============================================================
 # Variable inspection
@@ -28,34 +49,60 @@ def detect_variable_type(series: pd.Series) -> str:
         return "continuous"
     return "categorical"
 
-def basic_counts(
-    df: pd.DataFrame,
-    smiles_col: str,
-    target_col: str
-) -> Dict[str, int]:
+
+def basic_counts(df: pd.DataFrame, smiles_col: str, target_col: str) -> Dict[str, int]:
     """
     Compute basic counts for the dataset.
-    
+
     Args:
         df: Input DataFrame
         smiles_col: Name of the SMILES column
         target_col: Name of the target column
+
+    Returns:
+        Dictionary with counts:
+            - n_molecules
+            - n_smiles_unique
+            - n_targets_unique
+            - n_missing_smiles
+            - n_missing_targets
+
+    Example:
+        counts = basic_counts(df, 'SMILES', 'Activity')
+        print(counts)
+
     """
     n_molecules = df.shape[0]
     n_smiles_unique = df[smiles_col].nunique() if smiles_col in df.columns else 0
     n_targets_unique = df[target_col].nunique() if target_col in df.columns else 0
     n_missing_smiles = df[smiles_col].isna().sum() if smiles_col in df.columns else 0
     n_missing_targets = df[target_col].isna().sum() if target_col in df.columns else 0
-    
+
     return {
         "n_molecules": n_molecules,
         "n_smiles_unique": n_smiles_unique,
         "n_targets_unique": n_targets_unique,
         "n_missing_smiles": n_missing_smiles,
-        "n_missing_targets": n_missing_targets
+        "n_missing_targets": n_missing_targets,
     }
 
+
 def summarize_continuous(series: pd.Series) -> Dict[str, float]:
+    """
+    Summarize a continuous variable.
+
+    Args:
+        series: Input pandas Series
+
+    Example:
+        summary = summarize_continuous(df['Activity'])
+        print(summary)
+
+    """
+
+    # count NA values
+    nan_count = series.isna().sum()
+
     s = series.dropna()
     if s.empty:
         raise ValueError("Series is empty after dropping NA")
@@ -72,10 +119,14 @@ def summarize_continuous(series: pd.Series) -> Dict[str, float]:
         "min": float(s.min()),
         "max": float(s.max()),
         "skewness": float(s.skew()),
+        "kurtosis": float(s.kurtosis()),
+        "nan_count": int(nan_count),
     }
 
 
 def summarize_categorical(series: pd.Series) -> Dict:
+    nan_count = series.isna().sum()
+
     s = series.dropna()
     if s.empty:
         raise ValueError("Series is empty after dropping NA")
@@ -86,6 +137,11 @@ def summarize_categorical(series: pd.Series) -> Dict:
         "count": int(s.count()),
         "n_categories": int(vc.shape[0]),
         "categories": vc.to_dict(),
+        "most_frequent": vc.idxmax(),
+        "most_frequent_count": int(vc.max()),
+        "least_frequent": vc.idxmin(),
+        "least_frequent_count": int(vc.min()),
+        "nan_count": int(nan_count),
     }
 
 
@@ -95,14 +151,36 @@ def summarize_categorical(series: pd.Series) -> Dict:
 
 
 def correlation_matrix(df: pd.DataFrame, method: str = "pearson") -> pd.DataFrame:
+    """
+    Compute the correlation matrix for numeric variables in the DataFrame.
+
+    Args:
+        df: Input DataFrame
+        method: Correlation method ('pearson', 'spearman', 'kendall')
+
+    Methods:
+        - 'pearson': Standard correlation coefficient. Measures linear correlation.
+        - 'spearman': Spearman rank correlation. Measures monotonic relationships (it means it assesses how well the relationship between two variables can be described using a monotonic function).
+        - 'kendall': Kendall Tau correlation. Measures ordinal association between two variables.
+
+    Advice:
+        - Use 'pearson' for linear relationships.
+        - Use 'spearman' or 'kendall' for non-linear but monotonic relationships
+        - 'kendall' is more robust to outliers but computationally intensive for large datasets.
+
+    Returns:
+        Correlation matrix as a DataFrame.
+
+
+    """
     num = df.select_dtypes(include=[np.number])
     if num.shape[1] == 0:
         raise ValueError("No numeric columns found")
     return num.corr(method=method)
 
 
-def plot_correlation_matrix(corr: pd.DataFrame) -> None:
-    plt.figure(figsize=(8, 6))
+def plot_correlation_matrix(corr: pd.DataFrame, figsize=(8, 7), *kwargs) -> None:
+    plt.figure(figsize=figsize)
     sns.heatmap(corr, cmap="coolwarm", center=0, square=True)
     plt.tight_layout()
     plt.show()
@@ -113,22 +191,113 @@ def plot_correlation_matrix(corr: pd.DataFrame) -> None:
 # ============================================================
 
 
-def run_pca(X: pd.DataFrame, n_components: int = 2) -> pd.DataFrame:
-    scaler = StandardScaler()
+def run_pca(X: pd.DataFrame, n_components: int = 3, scaler="standar") -> pd.DataFrame:
+    """
+    Perform PCA on the dataset.
+
+    Principal Component Analysis (PCA) is a dimensionality reduction technique
+    that transforms the data into a new coordinate system such that the greatest
+    variance by any projection of the data comes to lie on the first coordinate
+    (called the first principal component), the second greatest variance on the
+    second coordinate, and so on.
+
+    Args:
+        X: Input DataFrame with numeric features
+        n_components: Number of principal components to compute
+        scaler: Type of scaler to use ('standar', 'minmax', 'robust')
+
+    Returns:
+        DataFrame with principal components as columns.
+        Also returns explained variance ratio and eigenvalues.
+
+    Example:
+        pca_df, explained_variance, eigenvalues = run_pca(df_numeric, n_components=2, scaler='standar')
+        print(pca_df.head())
+        print("Explained Variance:", explained_variance)
+        print("Eigenvalues:", eigenvalues)
+
+        Basic plotting:
+        plt.scatter(pca_df['PC1'], pca_df['PC2'])
+        plt.xlabel('PC1')
+        plt.ylabel('PC2')
+        plt.show()
+
+
+    """
+
+    if scaler == "standar":
+        scaler = StandardScaler()
+    elif scaler == "minmax":
+        from sklearn.preprocessing import MinMaxScaler
+
+        scaler = MinMaxScaler()
+    elif scaler == "robust":
+        from sklearn.preprocessing import RobustScaler
+
+        scaler = RobustScaler()
+    else:
+        raise ValueError("scaler must be 'standar', 'minmax', or 'robust'")
+
     Xs = scaler.fit_transform(X.values)
 
     pca = PCA(n_components=n_components, random_state=42)
     Z = pca.fit_transform(Xs)
 
-    cols = [f"PC{i+1}" for i in range(n_components)]
-    return pd.DataFrame(Z, index=X.index, columns=cols)
+    cols = [f"PC{i + 1}" for i in range(n_components)]
+
+    # Explained variance ratio can be useful for analysis
+    explained_variance = pca.explained_variance_ratio_
+
+    # eigenvalues can also be informative
+    eigenvalues = pca.singular_values_
+
+    return pd.DataFrame(Z, index=X.index, columns=cols), explained_variance, eigenvalues
 
 
-def run_kmeans(X: pd.DataFrame, n_clusters: int) -> pd.Series:
-    scaler = StandardScaler()
+def run_kmeans(
+    X: pd.DataFrame,
+    n_clusters: int,
+    scaler="standar",
+    random_state=42,
+    n_init=10,
+    max_clusters=5,
+) -> pd.Series:
+    """
+    Perform KMeans clustering on the dataset.
+
+    KMeans is an unsupervised machine learning algorithm used for clustering data points
+    into a predefined number of clusters (n_clusters). The algorithm partitions the data
+    into clusters such that the sum of squared distances between data points and their
+    respective cluster centroids is minimized.
+
+    Args:
+        X: Input DataFrame with numeric features
+        n_clusters: Number of clusters to form
+        scaler: Type of scaler to use ('standar', 'minmax', 'robust')
+        random_state: Random seed for reproducibility
+        n_init: Number of time the k-means algorithm will be run with different centroid seeds
+
+    Returns:
+        Series with cluster labels for each data point.
+
+
+    """
+
+    if scaler == "standar":
+        scaler = StandardScaler()
+    elif scaler == "minmax":
+        from sklearn.preprocessing import MinMaxScaler
+
+        scaler = MinMaxScaler()
+    elif scaler == "robust":
+        from sklearn.preprocessing import RobustScaler
+
+        scaler = RobustScaler()
+    else:
+        raise ValueError("scaler must be 'standar', 'minmax', or 'robust'")
     Xs = scaler.fit_transform(X.values)
 
-    km = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
+    km = KMeans(n_clusters=n_clusters, random_state=random_state, n_init=10)
     labels = km.fit_predict(Xs)
 
     return pd.Series(labels, index=X.index, name="cluster")
@@ -148,7 +317,7 @@ def run_tsne(
     )
     Z = tsne.fit_transform(Xs)
 
-    cols = [f"tSNE{i+1}" for i in range(n_components)]
+    cols = [f"tSNE{i + 1}" for i in range(n_components)]
     return pd.DataFrame(Z, index=X.index, columns=cols)
 
 
@@ -165,7 +334,7 @@ def run_umap(
     )
     Z = reducer.fit_transform(Xs)
 
-    cols = [f"UMAP{i+1}" for i in range(n_components)]
+    cols = [f"UMAP{i + 1}" for i in range(n_components)]
     return pd.DataFrame(Z, index=X.index, columns=cols)
 
 
@@ -243,40 +412,3 @@ def plot_3d(
     ax.set_zlabel(cols[2])
     plt.tight_layout()
     plt.show()
-
-def full_eda_report(
-    df: pd.DataFrame,
-    smiles_col: str,
-    target_col: str
-) -> None:
-    """
-    Generate a full EDA report including variable summaries,
-    correlation matrix, and basic plots.
-    
-    Args:
-        df: Input DataFrame
-        smiles_col: Name of the SMILES column
-        target_col: Name of the target column
-    """
-
-    
-    print("\n=== Target Summary ===")
-    target_sum = target_summary(df, target_col, plot=True)
-    print(target_sum)
-    
-    print("\n=== Correlation Matrix ===")
-    corr = correlation_matrix(df.select_dtypes(include=[np.number]))
-    print(corr)
-    plot_correlation_matrix(corr)
-
-    # the dimensionality reduction and clustering can be added here as needed
-    print("\n=== Dimensionality Reduction & Clustering ===")
-    num_df = df.select_dtypes(include=[np.number]).dropna()
-    if num_df.shape[1] >= 2:
-        pca_df = run_pca(num_df)
-        print("PCA Result:")
-        print(pca_df.head())
-        plot_scatter(pca_df["PC1"], pca_df["PC2"], color=df.loc[pca_df.index, target_col])
-
-# ============================================================
-

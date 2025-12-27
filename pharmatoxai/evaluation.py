@@ -30,9 +30,9 @@ ad["OOD"] = ad["AD_violations"] >= 2
 # Regression metrics
 # ============================================================
 
+
 def concordance_correlation_coefficient(
-    y_true: np.ndarray,
-    y_pred: np.ndarray
+    y_true: np.ndarray, y_pred: np.ndarray
 ) -> float:
     mean_true = np.mean(y_true)
     mean_pred = np.mean(y_pred)
@@ -49,10 +49,7 @@ def concordance_correlation_coefficient(
     return 2 * cov / denom
 
 
-def calculate_metrics(
-    y_true: np.ndarray,
-    y_pred: np.ndarray
-) -> Dict[str, float]:
+def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, float]:
     pearson_r, _ = stats.pearsonr(y_true, y_pred)
     spearman_r, _ = stats.spearmanr(y_true, y_pred)
 
@@ -78,6 +75,7 @@ def evaluate_model(
 # ============================================================
 # Applicability Domain — core distances
 # ============================================================
+
 
 def scale_train_test(
     X_train: pd.DataFrame,
@@ -120,6 +118,7 @@ def knn_mean_distance(
 # Applicability Domain — calibration & flags
 # ============================================================
 
+
 def calibrate_ad_thresholds(
     Z_train: np.ndarray,
     alpha: float = 0.975,
@@ -149,19 +148,22 @@ def applicability_domain_flags(
     MD2 = mahalanobis2_robust(Z_train, Z_test)
     KNN = knn_mean_distance(Z_train, Z_test, k=k)
 
-    return pd.DataFrame({
-        "T2": T2,
-        "T2_flag": T2 > max(thresholds["T2_emp"], thresholds["T2_theory"]),
-        "MD2": MD2,
-        "MD2_flag": MD2 > thresholds["MD2"],
-        "kNN": KNN,
-        "kNN_flag": KNN > thresholds["KNN"],
-    })
+    return pd.DataFrame(
+        {
+            "T2": T2,
+            "T2_flag": T2 > max(thresholds["T2_emp"], thresholds["T2_theory"]),
+            "MD2": MD2,
+            "MD2_flag": MD2 > thresholds["MD2"],
+            "kNN": KNN,
+            "kNN_flag": KNN > thresholds["KNN"],
+        }
+    )
 
 
 # ============================================================
 # Prediction uncertainty (simple, optional)
 # ============================================================
+
 
 def prediction_interval_from_ensemble(
     predictions: np.ndarray,
@@ -182,15 +184,13 @@ def prediction_interval_from_ensemble(
 # Classification metrics (optional)
 # ============================================================
 
+
 def classification_metrics(
     y_true: np.ndarray,
     y_pred: np.ndarray,
     proba: np.ndarray | None = None,
 ) -> Dict[str, float]:
-    from sklearn.metrics import (
-        accuracy_score, precision_score,
-        recall_score, f1_score
-    )
+    from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 
     metrics = {
         "Accuracy": accuracy_score(y_true, y_pred),
@@ -201,6 +201,7 @@ def classification_metrics(
 
     if proba is not None:
         from sklearn.metrics import roc_auc_score
+
         metrics["AUC"] = roc_auc_score(y_true, proba)
 
     return metrics

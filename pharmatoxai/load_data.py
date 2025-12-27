@@ -115,8 +115,29 @@ def _load_hdf(path: str, **kwargs) -> pd.DataFrame:
         raise ValueError(f"Failed to load HDF5 file {path}: {e}")
 
 
+def validate_dataframe(df: pd.DataFrame) -> None:
+    """
+    Validate that a DataFrame meets basic requirements.
+
+    Checks:
+    - DataFrame is not empty (has at least 1 row)
+    - DataFrame has at least 1 column
+
+    Args:
+        df: DataFrame to validate
+
+    Raises:
+        ValueError: If validation fails
+    """
+    if len(df.columns) == 0:
+        raise ValueError("DataFrame has no columns")
+
+    if df.empty:
+        raise ValueError("DataFrame is empty (0 rows)")
+
+
 def load_data(
-    path: str, sep: Optional[str] = None, encoding: Optional[str] = None, **kwargs
+    path: str, sep: Optional[str] = None, encoding: Optional[str] = None, validate=True, **kwargs
 ) -> pd.DataFrame:
     """
     Load a dataset from various file formats into a pandas DataFrame.
@@ -140,35 +161,25 @@ def load_data(
     suffix = file_path.suffix.lower()
 
     if suffix in [".csv", ".tsv"]:
-        return load_csv_tsv(path, sep=sep, encoding=encoding, **kwargs)
+        df = load_csv_tsv(path, sep=sep, encoding=encoding, **kwargs)
+        return 
     elif suffix == ".parquet":
-        return _load_parquet(path, **kwargs)
+        df = _load_parquet(path, **kwargs)
+        return df
     elif suffix in [".xlsx", ".xls"]:
-        return _load_excel(path, **kwargs)
+        df = _load_excel(path, **kwargs)
+        return df
     elif suffix == ".pkl":
-        return _load_pickle(path, **kwargs)
+        df = _load_pickle(path, **kwargs)
+        return df
     elif suffix in [".h5", ".hdf5"]:
-        return _load_hdf(path, **kwargs)
+        df = _load_hdf(path, **kwargs)
+        return df
     else:
         raise ValueError(f"Unsupported file format: {suffix}")
+    
+    if validate:
+        validate_dataframe(df)
+    
+    return df
 
-
-def validate_dataframe(df: pd.DataFrame) -> None:
-    """
-    Validate that a DataFrame meets basic requirements.
-
-    Checks:
-    - DataFrame is not empty (has at least 1 row)
-    - DataFrame has at least 1 column
-
-    Args:
-        df: DataFrame to validate
-
-    Raises:
-        ValueError: If validation fails
-    """
-    if len(df.columns) == 0:
-        raise ValueError("DataFrame has no columns")
-
-    if df.empty:
-        raise ValueError("DataFrame is empty (0 rows)")

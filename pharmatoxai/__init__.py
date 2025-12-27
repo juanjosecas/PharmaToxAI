@@ -95,7 +95,7 @@ from .fingerprints import (
 from .load_data import (
     detect_separator,
     load_csv_tsv,
-    load_dataframe,
+    load_data,
     validate_dataframe,
 )
 
@@ -199,7 +199,7 @@ __all__ = [
     # Load data
     "detect_separator",
     "load_csv_tsv",
-    "load_dataframe",
+    "load_data",
     "validate_dataframe",
     # Preprocessing
     "remove_columns",

@@ -9,12 +9,6 @@ from sklearn.model_selection import GridSearchCV, cross_val_score
 from sklearn.svm import SVR
 from xgboost import XGBRegressor
 from lightgbm import LGBMRegressor
-from sklearn.metrics import (
-    mean_squared_error,
-    r2_score,
-    mean_absolute_error,
-    explained_variance_score,
-)
 
 
 def get_default_params(model_type: str) -> Dict[str, list]:

@@ -2,7 +2,7 @@
 2D molecular descriptor calculation using RDKit.
 """
 
-from typing import Optional, List
+from typing import Optional
 import numpy as np
 import pandas as pd
 from rdkit import Chem
@@ -11,8 +11,7 @@ from rdkit.Chem import (
     Lipinski,
     Crippen,
     MolSurf,
-    rdMolDescriptors,
-    FilterCatalog,
+    rdMolDescriptors
 )
 
 

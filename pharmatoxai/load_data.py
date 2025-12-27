@@ -115,7 +115,7 @@ def _load_hdf(path: str, **kwargs) -> pd.DataFrame:
         raise ValueError(f"Failed to load HDF5 file {path}: {e}")
 
 
-def load_dataframe(
+def load_data(
     path: str, sep: Optional[str] = None, encoding: Optional[str] = None, **kwargs
 ) -> pd.DataFrame:
     """

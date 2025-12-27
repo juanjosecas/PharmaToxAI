@@ -65,7 +65,6 @@ from .eda import (
     plot_histogram,
     plot_scatter,
     plot_3d,
-    full_eda_report,
 )
 
 # Evaluation

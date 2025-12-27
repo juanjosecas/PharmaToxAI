@@ -2,7 +2,7 @@
 SMILES standardization and salt removal using RDKit.
 """
 
-from typing import Optional, List
+from typing import Optional
 import pandas as pd
 from rdkit import Chem
 from rdkit.Chem import SaltRemover

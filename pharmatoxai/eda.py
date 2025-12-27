@@ -366,13 +366,16 @@ def chemical_space_embedding(
 
 
 # ============================================================
-# Plotting utilities
+# Simple Plotting utilities
 # ============================================================
 
 
-def plot_histogram(series: pd.Series) -> None:
-    plt.figure()
-    sns.histplot(series.dropna(), bins=40)
+def plot_histogram(
+    series: pd.Series, bins=30, title=None, kde=True, figsize=(8, 7)
+) -> None:
+    plt.figure(figsize=figsize)
+    sns.histplot(series.dropna(), bins=bins, kde=kde)
+    plt.title(title if title else series.name)
     plt.tight_layout()
     plt.show()
 

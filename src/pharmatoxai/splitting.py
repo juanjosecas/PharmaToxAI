@@ -62,7 +62,11 @@ def stratified_split(
         random_state=random_state,
     )
 
-    return train_idx, test_idx
+        # also, get the splits as full pandas dataframes
+    test_df = df.loc[test_idx]
+    train_df = df.loc[train_idx]
+
+    return train_idx, test_idx, train_df, test_df
 
 
 def scaffold_split(
@@ -124,7 +128,11 @@ def scaffold_split(
     train_idx = pd.Index(train_indices)
     test_idx = pd.Index(test_indices)
 
-    return train_idx, test_idx
+        # also, get the splits as full pandas dataframes
+    test_df = df.loc[test_idx]
+    train_df = df.loc[train_idx]
+
+    return train_idx, test_idx, train_df, test_df
 
 
 def combined_split(
@@ -165,7 +173,11 @@ def combined_split(
         df=df, mol_col=mol_col, test_size=test_size, random_state=random_state
     )
 
-    return train_idx, test_idx
+        # also, get the splits as full pandas dataframes
+    test_df = df.loc[test_idx]
+    train_df = df.loc[train_idx]
+
+    return train_idx, test_idx, train_df, test_df
 
 
 def mixed_split(
@@ -214,7 +226,11 @@ def mixed_split(
     final_train_idx = pd.Index(scaffold_train_idx).union(strat_train_idx)
     final_test_idx = pd.Index(scaffold_test_idx).union(strat_test_idx)
 
-    return final_train_idx, final_test_idx
+    # also, get the splits as full pandas dataframes
+    final_test_df = df.loc[final_test_idx]
+    final_train_df = df.loc[final_train_idx]
+
+    return final_train_idx, final_test_idx, final_train_df, final_test_df
 
 
 def random_split(
@@ -239,7 +255,11 @@ def random_split(
         df.index, test_size=test_size, random_state=random_state
     )
 
-    return pd.Index(train_idx), pd.Index(test_idx)
+        # also, get the splits as full pandas dataframes
+    test_df = df.loc[test_idx]
+    train_df = df.loc[train_idx]
+
+    return pd.Index(train_idx), pd.Index(test_idx), train_df, test_df
 
 
 # the complete function

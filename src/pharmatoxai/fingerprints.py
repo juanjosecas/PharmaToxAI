@@ -93,6 +93,24 @@ def generate_maccs_fingerprints(
         print(f"Error generating MACCS fingerprint for SMILES {smiles}: {e}")
         return None
 
+def generate_fmaccs_fingerprints_list(
+    smiles_list: List[str],
+) -> List[Optional[np.ndarray]]:
+    """
+    Generate MACCS keys fingerprints for a list of SMILES strings.
+
+    Args:
+        smiles_list: List of input SMILES strings
+    Returns:
+        List of numpy arrays of fingerprint bits or None for invalid SMILES
+    """
+    fingerprints = []
+    for smiles in smiles_list:
+        fp = generate_maccs_fingerprints(smiles)
+        fingerprints.append(fp)
+    return fingerprints
+
+
 
 def generate_fingerprints_dataframe(
     df: pd.DataFrame,
@@ -141,6 +159,27 @@ def generate_fingerprints_dataframe(
         fp_df = pd.DataFrame(
             fingerprints,
             columns=[f"MACCS_{i}" for i in range(167)],
+            index=valid_indices,
+        )
+
+    # ====== NOT IMPLEMENTED YET!!!!!!!!!! ======
+    elif type == "fmorgan":
+        fp_df = pd.DataFrame(
+            fingerprints,
+            columns=[f"FMorganFP_{i}" for i in range(n_bits)],
+            index=valid_indices,
+        )
+    elif type == "fmaccs":
+        fp_df = pd.DataFrame(
+            fingerprints,
+            columns=[f"FMACCS_{i}" for i in range(167)],
+            index=valid_indices,
+        )
+    else:
+        print(f"Unsupported fingerprint type: {type}. Using 'morgan' instead.")
+        fp_df = pd.DataFrame(
+            fingerprints,
+            columns=[f"MorganFP_{i}" for i in range(n_bits)],
             index=valid_indices,
         )
 

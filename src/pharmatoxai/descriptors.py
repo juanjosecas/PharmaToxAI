@@ -169,7 +169,7 @@ def calculate_all_rdkit_2d_descriptors(smiles: str) -> Optional[dict]:
 
 def calculate_descriptors_dataframe(
     df: pd.DataFrame,
-    smiles_column: str = "SMILES",
+    smiles_col: str = "SMILES",
     use_all_rdkit_descriptors: bool = False,
 ) -> pd.DataFrame:
     """
@@ -186,13 +186,13 @@ def calculate_descriptors_dataframe(
     valid_indices = []
 
     if use_all_rdkit_descriptors:
-        for idx, smiles in enumerate(df[smiles_column]):
+        for idx, smiles in enumerate(df[smiles_col]):
             desc = calculate_all_rdkit_2d_descriptors(smiles)
             if desc is not None:
                 descriptors_list.append(desc)
                 valid_indices.append(idx)
     else:
-        for idx, smiles in enumerate(df[smiles_column]):
+        for idx, smiles in enumerate(df[smiles_col]):
             desc = calculate_2d_descriptors(smiles)
             if desc is not None:
                 descriptors_list.append(desc)

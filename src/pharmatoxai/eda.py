@@ -261,6 +261,7 @@ def run_kmeans(
     random_state=42,
     n_init=10,
     automatic_cluster_number: bool = False,
+    return_model: bool = False,
 ) -> pd.Series:
     """
     Perform KMeans clustering on the dataset.
@@ -326,11 +327,18 @@ def run_kmeans(
     else:
         pass
 
-    km = KMeans(n_clusters=n_clusters, random_state=random_state, n_init=n_init, max_iter=300)
-    labels = km.fit_predict(Xs)
+    km = KMeans(
+        n_clusters=n_clusters,
+        random_state=random_state,
+        n_init=n_init,
+        max_iter=300
+    )
 
-    # let's return a pandas Series for easier handling
+    labels = km.fit_predict(Xs)
     series = pd.Series(labels, index=X.index, name="cluster")
+
+    if return_model:
+        return series, km
 
 
     return series

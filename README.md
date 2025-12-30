@@ -5,52 +5,79 @@ A modular, reproducible framework for building Quantitative Structure-Activity R
 ## Overview
 
 PharmaToxAI provides a comprehensive toolkit for computational drug discovery, enabling researchers to:
+- **Load** datasets from multiple file formats (CSV, TSV, Parquet, Excel)
 - **Curate** chemical data with RDKit-based SMILES standardization and salt stripping
-- **Generate** molecular features including Morgan fingerprints and 2D descriptors
-- **Clean** datasets using variance filtering and Isolation Forest outlier detection
-- **Split** data using stratified or scaffold-based methods
-- **Train** models with XGBoost, SVR, and LightGBM with automated hyperparameter tuning
+- **Generate** molecular features including Morgan fingerprints, MACCS keys, and 2D descriptors
+- **Clean** datasets using variance filtering, correlation analysis, and Isolation Forest outlier detection
+- **Split** data using stratified, scaffold-based, or combined methods
+- **Train** models with XGBoost, LightGBM, Random Forest, SVR, Ridge, Lasso, and CatBoost
 - **Evaluate** predictions with R², RMSE, CCC, and applicability domain analysis
-- **Visualize** chemical space using UMAP with Jaccard distance
+- **Analyze** chemical space using PCA, t-SNE, UMAP, and k-means clustering
+- **Detect** structural alerts, reactive warheads, and drug-likeness violations
 
 ## Features
 
-### 1. Data Curation (`src/curation`)
-- **SMILES Standardization**: Canonicalize molecular structures
-- **Salt Stripping**: Remove counter-ions and salts
-- **Validation**: Automatic removal of invalid structures
+### 1. Data Loading (`load_data`)
+- **Multi-format Support**: CSV, TSV, Parquet, Excel, Pickle, HDF5
+- **Auto-detection**: Automatic separator detection for delimited files
+- **Validation**: Built-in DataFrame validation
 
-### 2. Feature Generation (`src/features`)
-- **Morgan Fingerprints**: Circular fingerprints with configurable radius and size
-- **2D Descriptors**: 20+ molecular descriptors including:
+### 2. SMILES Standardization (`standardize`)
+- **Chemical Curation**: Metal disconnection, fragment selection, normalization
+- **Tautomer Canonicalization**: Canonical tautomer selection
+- **Deduplication**: Handle duplicate SMILES with multiple aggregation strategies
+- **Stereochemistry**: Configurable stereochemistry preservation
+
+### 3. Feature Generation
+- **Fingerprints** (`fingerprints`): Morgan fingerprints and MACCS keys
+- **2D Descriptors** (`descriptors`): 20+ molecular descriptors including:
   - Lipinski's Rule of Five parameters
   - Physicochemical properties (MW, LogP, TPSA)
-  - Structural features (rings, rotatable bonds)
+  - Structural features (rings, rotatable bonds, aromatic fraction)
+  - Custom descriptors (HBA/HBD ratio, Veber violations)
 
-### 3. Data Cleaning (`src/models`)
-- **Variance Filtering**: Remove low-variance features
+### 4. Chemical Alerts (`alerts`)
+- **Drug-likeness Rules**: Lipinski and Veber violations
+- **Structural Alerts**: PAINS-like substructures, reactive groups
+- **Covalent Warheads**: Michael acceptors, epoxides, alkyl halides, etc.
+- **Scaffold Detection**: Common aromatic and heterocyclic cores
+
+### 5. Data Preprocessing (`preprocessing`, `cleaning`)
+- **Descriptor Cleaning**: Remove NaN, inf, low-variance, and correlated features
 - **Outlier Detection**: Isolation Forest for anomaly detection
-- **Missing Value Handling**: Automated cleanup
+- **Missing Value Handling**: Flexible strategies for incomplete data
+- **VIF Analysis**: Variance Inflation Factor for multicollinearity detection
 
-### 4. Data Splitting
-- **Stratified Split**: Ensures balanced target distributions
-- **Scaffold Split**: Groups by molecular scaffold for rigorous validation
-- **Temporal Split**: Time-based splitting for retrospective studies
+### 6. Dataset Splitting (`splitting`)
+- **Stratified Split**: Ensures balanced target distributions via quantile binning
+- **Scaffold Split**: Bemis-Murcko scaffold-based splitting for rigorous validation
+- **Combined Split**: Scaffold separation with stratification
+- **Random Split**: Standard random train-test split
 
-### 5. Model Training
-- **Algorithms**: XGBoost, Support Vector Regression (SVR), LightGBM
+### 7. Model Training (`training`)
+- **Algorithms**: XGBoost, LightGBM, Random Forest, SVR, Ridge, Lasso, CatBoost, Linear Regression
 - **Hyperparameter Tuning**: GridSearchCV with cross-validation
+- **Cross-Validation**: K-fold and Leave-One-Out cross-validation
 - **Reproducibility**: Fixed random seeds throughout
 
-### 6. Model Evaluation
-- **Metrics**: R², RMSE, MAE, CCC, Pearson/Spearman correlations
-- **Applicability Domain**: Leverage-based domain assessment
-- **Visualizations**: Prediction plots, feature importance
+### 8. Model Evaluation (`evaluation`)
+- **Regression Metrics**: R², RMSE, MAE, CCC, Pearson/Spearman correlations
+- **Applicability Domain**: Hotelling T², Mahalanobis distance, k-NN distance
+- **Classification Metrics**: Accuracy, Precision, Recall, F1, AUC
+- **Prediction Intervals**: Ensemble-based uncertainty estimation
 
-### 7. Exploratory Data Analysis
-- **UMAP**: Chemical space visualization with Jaccard distance
-- **Distribution Analysis**: Target and descriptor distributions
-- **Structure-Activity Relationships**: Interactive exploration
+### 9. Exploratory Data Analysis (`eda`)
+- **Variable Inspection**: Automatic detection and summarization of continuous/categorical variables
+- **Correlation Analysis**: Pearson, Spearman, and Kendall correlation matrices
+- **Dimensionality Reduction**: PCA, t-SNE, UMAP
+- **Clustering**: K-means with automatic cluster number selection
+- **Chemical Space**: Fingerprint-based embeddings with Jaccard distance
+
+### 10. Structure Visualization (`structure_plots`)
+- **Molecule Drawing**: Grid layouts for multiple structures
+- **Scaffold Analysis**: Bemis-Murcko scaffold extraction and visualization
+- **Diversity Metrics**: Scaffold-to-molecule ratio, intra-scaffold similarity
+- **Frequency Plots**: Most common scaffolds in datasets
 
 ## Installation
 
@@ -78,34 +105,51 @@ pip install -r requirements.txt
 
 ```python
 import pandas as pd
-from src.curation.standardize import curate_smiles_dataframe
-from src.features.fingerprints import generate_fingerprints_dataframe
-from src.models.splitting import stratified_split
-from src.models.training import train_model
-from src.models.evaluation import evaluate_model
+from pharmatoxai.load_data import load_data
+from pharmatoxai.standardize import stdsmi
+from pharmatoxai.fingerprints import generate_fingerprints_dataframe
+from pharmatoxai.splitting import stratified_split
+from pharmatoxai.training import train_model
+from pharmatoxai.evaluation import evaluate_model
 
 # 1. Load data
-df = pd.read_csv('your_data.csv')
+df = load_data('your_data.csv')
 
-# 2. Curate SMILES
-df_curated = curate_smiles_dataframe(df, smiles_column='SMILES')
+# 2. Curate SMILES (standardize and deduplicate)
+df_curated = stdsmi(df, smiles_col='SMILES', keep_stereo=True, tautomers=True)
 
 # 3. Generate features
-df_features = generate_fingerprints_dataframe(df_curated, radius=2, n_bits=2048)
+df_features = generate_fingerprints_dataframe(
+    df_curated, 
+    smiles_col='SMILES_clean',
+    radius=2, 
+    n_bits=2048,
+    type='morgan'
+)
 
 # 4. Prepare data
 feature_cols = [col for col in df_features.columns if col.startswith('MorganFP_')]
 X = df_features[feature_cols]
 y = df_features['Activity']
 
-# 5. Split data
-X_train, X_test, y_train, y_test = stratified_split(X, y, test_size=0.2)
+# 5. Split data (stratified)
+train_idx, test_idx, train_df, test_df = stratified_split(
+    df_features, 
+    target_col='Activity',
+    test_size=0.2,
+    n_bins=10
+)
 
 # 6. Train model
-model = train_model(X_train, y_train, model_type='xgboost')
+model = train_model(
+    train_df[feature_cols], 
+    train_df['Activity'],
+    model_type='xgboost'
+)
 
 # 7. Evaluate
-metrics = evaluate_model(model, X_test, y_test)
+metrics = evaluate_model(model, test_df[feature_cols], test_df['Activity'])
+print(metrics)
 ```
 
 ### Using Jupyter Notebooks
@@ -139,24 +183,28 @@ jupyter notebook notebooks/
 ```
 PharmaToxAI/
 ├── src/
-│   ├── __init__.py
-│   ├── curation/
-│   │   ├── __init__.py
-│   │   └── standardize.py          # SMILES standardization & salt removal
-│   ├── features/
-│   │   ├── __init__.py
-│   │   ├── fingerprints.py         # Morgan fingerprint generation
-│   │   └── descriptors.py          # 2D molecular descriptors
-│   └── models/
+│   └── pharmatoxai/
 │       ├── __init__.py
-│       ├── cleaning.py             # Variance filter & outlier detection
-│       ├── splitting.py            # Stratified & scaffold splitting
-│       ├── training.py             # Model training & GridSearch
-│       └── evaluation.py           # Metrics & applicability domain
+│       ├── load_data.py              # Multi-format data loading
+│       ├── standardize.py            # SMILES standardization & curation
+│       ├── dataset_info.py           # Dataset inspection utilities
+│       ├── fingerprints.py           # Morgan & MACCS fingerprints
+│       ├── descriptors.py            # 2D molecular descriptors
+│       ├── alerts.py                 # Chemical alerts & structural flags
+│       ├── preprocessing.py          # Descriptor preprocessing
+│       ├── cleaning.py               # Variance filter & outlier detection
+│       ├── splitting.py              # Train-test splitting strategies
+│       ├── training.py               # Model training & GridSearch
+│       ├── evaluation.py             # Metrics & applicability domain
+│       ├── eda.py                    # Exploratory data analysis
+│       └── structure_plots.py        # Molecule & scaffold visualization
 ├── notebooks/
+│   ├── 00_basic_framework_test.ipynb
 │   ├── 01_eda_chemical_space.ipynb
 │   └── 02_complete_workflow.ipynb
+├── datasets/                         # Example datasets
 ├── requirements.txt
+├── setup.py
 └── README.md
 ```
 
@@ -165,7 +213,7 @@ PharmaToxAI/
 ### Hyperparameter Tuning with GridSearch
 
 ```python
-from src.models.training import grid_search_cv
+from pharmatoxai.training import grid_search_cv
 
 # Define parameter grid
 param_grid = {
@@ -186,54 +234,100 @@ best_model, best_params = grid_search_cv(
 ### Scaffold-Based Splitting
 
 ```python
-from src.models.splitting import scaffold_split
+from pharmatoxai.splitting import scaffold_split
+from pharmatoxai.structure_plots import smiles_to_mols
+
+# Add molecule column
+df['mol'] = smiles_to_mols(df['SMILES_clean'])
 
 # Split by molecular scaffold
-train_idx, test_idx = scaffold_split(
-    df_curated['SMILES'].tolist(),
-    y,
+train_idx, test_idx, train_df, test_df = scaffold_split(
+    df,
+    mol_col='mol',
     test_size=0.2
 )
-
-X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
-y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
 ```
 
 ### Applicability Domain Assessment
 
 ```python
-from src.models.evaluation import applicability_domain
+from pharmatoxai.evaluation import scale_train_test, calibrate_ad_thresholds, applicability_domain_flags
 
-# Assess applicability domain
-leverages, inside_domain = applicability_domain(
-    X_train, X_test, threshold=3.0
-)
+# Scale features
+Z_train, Z_test, scaler = scale_train_test(X_train, X_test)
+
+# Calibrate thresholds on training set
+thresholds = calibrate_ad_thresholds(Z_train, alpha=0.975, k=5)
+
+# Assess applicability domain for test set
+ad_flags = applicability_domain_flags(Z_train, Z_test, thresholds, k=5)
+
+# Flag out-of-domain predictions
+ad_flags['AD_violations'] = ad_flags[['T2_flag', 'MD2_flag', 'kNN_flag']].sum(axis=1)
+ad_flags['OOD'] = ad_flags['AD_violations'] >= 2
 
 # Filter predictions within domain
-reliable_predictions = y_pred[inside_domain]
+reliable_predictions = y_pred[~ad_flags['OOD']]
 ```
 
 ### Data Cleaning Pipeline
 
 ```python
-from src.models.cleaning import variance_filter, outlier_detection
+from pharmatoxai.preprocessing import clean_descriptors
+from pharmatoxai.cleaning import outlier_detection
 
-# Remove low-variance features
-X_filtered, selected_features = variance_filter(X, threshold=0.01)
+# Clean descriptors
+X_clean = clean_descriptors(
+    X,
+    var_threshold=0.01,
+    corr_threshold=0.95,
+    vif_threshold=10.0
+)
 
 # Detect and remove outliers
-X_clean, y_clean, inlier_mask = outlier_detection(
-    X_filtered, y, contamination=0.1
+X_filtered, y_filtered, inlier_mask = outlier_detection(
+    X_clean, y, contamination=0.1
 )
+```
+
+### Chemical Space Exploration
+
+```python
+from pharmatoxai.eda import chemical_space_embedding, run_kmeans, plot_scatter
+
+# Generate UMAP embedding
+embedding = chemical_space_embedding(X_fingerprints, method='umap', metric='jaccard')
+
+# Cluster molecules
+clusters = run_kmeans(embedding, n_clusters=5)
+
+# Visualize
+plot_scatter(embedding['Dim1'], embedding['Dim2'], color=clusters)
+```
+
+### Structural Alerts
+
+```python
+from pharmatoxai.alerts import calculate_alerts
+
+# Calculate all alerts for a molecule
+alerts = calculate_alerts('CC(=O)Oc1ccccc1C(=O)O')  # Aspirin
+
+# Check specific alerts
+print(f"Lipinski violations: {alerts['LipinskiViolations']}")
+print(f"Contains Michael acceptor: {alerts['MichaelAcceptor']}")
+print(f"Contains benzene: {alerts['Benzene']}")
 ```
 
 ## Best Practices
 
-1. **Always curate your data** before feature generation
-2. **Use scaffold splitting** for rigorous model validation
-3. **Check applicability domain** before trusting predictions
-4. **Perform cross-validation** to assess model stability
-5. **Document your workflow** for reproducibility
+1. **Always curate your data** using `stdsmi()` before feature generation
+2. **Use scaffold splitting** for rigorous model validation (avoids data leakage)
+3. **Check applicability domain** before trusting predictions on new molecules
+4. **Perform cross-validation** to assess model stability and generalization
+5. **Clean descriptors** to remove low-variance, correlated, and multicollinear features
+6. **Evaluate structural alerts** to identify potentially reactive or problematic compounds
+7. **Document your workflow** for reproducibility and transparency
 
 ## Citation
 

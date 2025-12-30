@@ -10,7 +10,7 @@ sys.path.insert(0, '.')
 import pandas as pd
 import numpy as np
 
-from pharmatoxai.standardize import curate_smiles_dataframe
+from pharmatoxai.standardize import stdsmi
 from pharmatoxai.fingerprints import generate_fingerprints_dataframe
 from pharmatoxai.descriptors import calculate_descriptors_dataframe
 from pharmatoxai.splitting import stratified_split
@@ -51,15 +51,16 @@ def main():
     
     # Curate SMILES
     print("\n2. Curating SMILES...")
-    df_curated = curate_smiles_dataframe(df, smiles_column='SMILES')
+    df_curated = stdsmi(df, smiles_col='SMILES', verbose=True)
     
     # Generate fingerprints
     print("\n3. Generating Morgan fingerprints...")
     df_features = generate_fingerprints_dataframe(
         df_curated,
-        smiles_column='SMILES',
+        smiles_col='SMILES_clean',
         radius=2,
-        n_bits=2048
+        n_bits=2048,
+        type='morgan'
     )
     
     # Prepare features and target
@@ -72,9 +73,16 @@ def main():
     
     # Split data
     print("\n5. Splitting data (stratified)...")
-    X_train, X_test, y_train, y_test = stratified_split(
-        X, y, test_size=0.2, n_bins=3, random_state=42
+    train_idx, test_idx, train_df, test_df = stratified_split(
+        df_features, target_col='Activity', test_size=0.2, n_bins=3, random_state=42
     )
+    
+    # Extract features and target for train/test
+    feature_columns = [col for col in df_features.columns if col.startswith('MorganFP_')]
+    X_train = train_df[feature_columns]
+    y_train = train_df['Activity']
+    X_test = test_df[feature_columns]
+    y_test = test_df['Activity']
     
     # Train model
     print("\n6. Training XGBoost model...")
@@ -88,7 +96,11 @@ def main():
     
     # Evaluate model
     print("\n7. Evaluating model on test set...")
-    metrics = evaluate_model(model, X_test, y_test, verbose=True)
+    metrics = evaluate_model(model, X_test, y_test)
+    
+    print("\nMetrics:")
+    for metric, value in metrics.items():
+        print(f"  {metric}: {value:.4f}")
     
     print("\n" + "=" * 60)
     print("Example completed successfully!")

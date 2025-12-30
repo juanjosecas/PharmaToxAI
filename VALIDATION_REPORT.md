@@ -1,6 +1,6 @@
 # PharmaToxAI Repository Validation Report
 
-Generated: $(date -u +"%Y-%m-%d %H:%M:%S UTC")
+Generated: 2025-12-30
 
 ## Summary
 

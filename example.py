@@ -78,7 +78,6 @@ def main():
     )
     
     # Extract features and target for train/test
-    feature_columns = [col for col in df_features.columns if col.startswith('MorganFP_')]
     X_train = train_df[feature_columns]
     y_train = train_df['Activity']
     X_test = test_df[feature_columns]

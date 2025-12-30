@@ -285,6 +285,21 @@ def run_kmeans(
         clusters = run_kmeans(df_numeric, n_clusters=3, scaler='standar')
         print(clusters.head())
 
+        We can plot the clusters after dimensionality reduction:
+        pca_df, _, _ = run_pca(df_numeric, n_components=2, scaler='standar')
+        plt.scatter(pca_df['PC1'], pca_df['PC2'], c=clusters, cmap='viridis')
+        plt.xlabel('PC1')
+        plt.ylabel('PC2')
+        plt.colorbar(label='Cluster')
+        plt.show()
+
+        if we have already a pca_df:
+        plt.scatter(pca_df['PC1'], pca_df['PC2'], c=clusters, cmap='viridis')
+        plt.xlabel('PC1')
+        plt.ylabel('PC2')
+        plt.colorbar(label='Cluster')
+        plt.show()
+
 
 
 

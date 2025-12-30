@@ -5,6 +5,7 @@ Model evaluation utilities including regression metrics and Applicability Domain
 from typing import Dict, Tuple, Any
 import numpy as np
 import pandas as pd
+import time
 from scipy import stats
 from scipy.stats import chi2
 
@@ -158,6 +159,71 @@ def applicability_domain_flags(
             "kNN_flag": KNN > thresholds["KNN"],
         }
     )
+
+# === the pipelines for AD ====
+def applicability_domain(
+    X_train: pd.DataFrame,
+    X_test: pd.DataFrame,
+    alpha: float = 0.975,
+    k: int = 5,
+    scaler: Any | None = None,
+    verbose: bool = True,
+) -> Tuple[pd.DataFrame, Dict[str, float], Any]:
+    """
+    Full pipeline for Applicability Domain assessment.
+    Returns:
+        - AD flags for X_test
+        - thresholds used
+        - scaler used
+
+    example:
+    ad_flags, thresholds, scaler = applicability_domain(X_train, X_test, alpha=0.975, k=5)
+
+    We can plot the results:
+    import matplotlib.pyplot as plt
+    plt.figure(figsize=(12,4))
+    plt.subplot(1,3,1)
+    plt.hist(ad_flags['T2'], bins=30, alpha=0.7, label='T2')
+    plt.axvline(thresholds['T2_emp'], color='r', linestyle='--', label='T2 threshold')
+    plt.legend()
+    plt.subplot(1,3,2)
+    plt.hist(ad_flags['MD2'], bins=30, alpha=0.7, label='MD2')
+    plt.axvline(thresholds['MD2'], color='r', linestyle='--', label='MD2 threshold')
+    plt.legend()
+    plt.subplot(1,3,3)
+    plt.hist(ad_flags['kNN'], bins=30, alpha=0.7, label='kNN')
+    plt.axvline(thresholds['KNN'], color='r', linestyle='--', label='kNN threshold')
+    plt.legend()
+    plt.show()
+    
+    """
+
+    if verbose:
+        print("Scaling data...")
+
+    Z_train, Z_test, scaler = scale_train_test(X_train, X_test, scaler)
+
+    if verbose:
+        print("Calibrating AD thresholds...")
+
+    thresholds = calibrate_ad_thresholds(Z_train, alpha=alpha, k=k)
+    if verbose:
+        print("Calculating AD flags...")
+
+    ad_flags = applicability_domain_flags(Z_train, Z_test, thresholds, k=k)
+
+    if verbose:
+        print("AD thresholds:")
+        for key, val in thresholds.items():
+            print(f"  {key}: {val:.4f}")
+        
+        print("AD summary for test set:")
+        print(ad_flags[["T2_flag", "MD2_flag", "kNN_flag"]].sum())
+    
+
+
+    return ad_flags, thresholds, scaler
+        
 
 
 # ============================================================

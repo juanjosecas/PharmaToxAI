@@ -16,18 +16,18 @@ def test_file_structure():
         'README.md',
         'requirements.txt',
         'setup.py',
-        'pharmatoxai/__init__.py',
-        'pharmatoxai/standardize.py',
-        'pharmatoxai/fingerprints.py',
-        'pharmatoxai/descriptors.py',
-        'pharmatoxai/cleaning.py',
-        'pharmatoxai/splitting.py',
-        'pharmatoxai/training.py',
-        'pharmatoxai/evaluation.py',
+        'src/pharmatoxai/__init__.py',
+        'src/pharmatoxai/standardize.py',
+        'src/pharmatoxai/fingerprints.py',
+        'src/pharmatoxai/descriptors.py',
+        'src/pharmatoxai/cleaning.py',
+        'src/pharmatoxai/splitting.py',
+        'src/pharmatoxai/training.py',
+        'src/pharmatoxai/evaluation.py',
     ]
     
     required_dirs = [
-        'pharmatoxai',
+        'src/pharmatoxai',
         'notebooks',
     ]
     
@@ -59,14 +59,14 @@ def test_python_syntax():
     print("\nTesting Python syntax...")
     
     python_files = [
-        'pharmatoxai/__init__.py',
-        'pharmatoxai/standardize.py',
-        'pharmatoxai/fingerprints.py',
-        'pharmatoxai/descriptors.py',
-        'pharmatoxai/cleaning.py',
-        'pharmatoxai/splitting.py',
-        'pharmatoxai/training.py',
-        'pharmatoxai/evaluation.py',
+        'src/pharmatoxai/__init__.py',
+        'src/pharmatoxai/standardize.py',
+        'src/pharmatoxai/fingerprints.py',
+        'src/pharmatoxai/descriptors.py',
+        'src/pharmatoxai/cleaning.py',
+        'src/pharmatoxai/splitting.py',
+        'src/pharmatoxai/training.py',
+        'src/pharmatoxai/evaluation.py',
         'setup.py',
         'example.py',
     ]
@@ -94,7 +94,7 @@ def test_module_structure():
     print("\nTesting module structure...")
     
     # Check that __init__.py has __all__ or imports
-    init_file = 'pharmatoxai/__init__.py'
+    init_file = 'src/pharmatoxai/__init__.py'
     
     with open(init_file, 'r') as f:
         content = f.read()

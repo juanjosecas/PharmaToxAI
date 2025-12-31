@@ -5,21 +5,32 @@ Model training utilities with GridSearch and cross-validation.
 from typing import Dict, Any, Tuple
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import GridSearchCV, cross_val_score
-from sklearn.model_selection import cross_validate
-from sklearn.metrics import make_scorer
-from sklearn.metrics import (r2_score, mean_squared_error, mean_absolute_error,
-                            mean_absolute_percentage_error, max_error,
-                            explained_variance_score)
-from sklearn.svm import SVR
-from xgboost import XGBRegressor
-from lightgbm import LGBMRegressor
 import time
-
 import pickle
 import joblib
 import os
 from datetime import datetime
+
+from sklearn.model_selection import GridSearchCV, cross_val_score
+from sklearn.model_selection import cross_validate
+from sklearn.metrics import make_scorer
+from sklearn.metrics import (
+    r2_score,
+    mean_squared_error,
+    mean_absolute_error,
+    mean_absolute_percentage_error,
+    max_error,
+    explained_variance_score,
+)
+from sklearn.svm import SVR
+from xgboost import XGBRegressor
+from lightgbm import LGBMRegressor
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.linear_model import Ridge, Lasso, LinearRegression
+from catboost import CatBoostRegressor
+
 
 
 def get_default_params(model_type: str) -> Dict[str, list]:
@@ -102,71 +113,98 @@ def train_model(
     model_type: str = "random_forest",
     **kwargs,
 ) -> Any:
-    """
-    Train a regression model.
+    model_type = model_type.lower()
 
-    Args:
-        X_train: Training features
-        y_train: Training target
-        model_type: Type of model ('xgboost', 'svr', or 'lgbm')
-        **kwargs: Additional model parameters
+    # 1. Definición de modelos con parámetros de eficiencia por defecto
+    # Estos se combinan con **kwargs (los kwargs del usuario tienen prioridad)
+    configs = {
+        "xgboost": {
+            "cls": XGBRegressor,
+            "params": {
+                "n_jobs": -1,
+                "random_state": 42,
+                "tree_method": "hist",
+                "device": "cpu",
+            },
+            "needs_scaling": False,
+        },
+        "lgbm": {
+            "cls": LGBMRegressor,
+            "params": {
+                "n_jobs": -1,
+                "random_state": 42,
+                "verbose": -1,
+                "boost_from_average": True,
+            },
+            "needs_scaling": False,
+        },
+        "catboost": {
+            "cls": CatBoostRegressor,
+            "params": {"random_seed": 42, "verbose": 0, "allow_writing_files": False},
+            "needs_scaling": False,
+        },
+        "random_forest": {
+            "cls": RandomForestRegressor,
+            "params": {"n_jobs": -1, "random_state": 42},
+            "needs_scaling": False,
+        },
+        "svr": {"cls": SVR, "params": {"cache_size": 1000}, "needs_scaling": True},
+        "ridge": {"cls": Ridge, "params": {"random_state": 42}, "needs_scaling": True},
+        "lasso": {"cls": Lasso, "params": {"random_state": 42}, "needs_scaling": True},
+        "linear_regression": {
+            "cls": LinearRegression,
+            "params": {"n_jobs": -1},
+            "needs_scaling": True,
+        },
+    }
 
-    Returns:
-        Trained model
-    """
-    if model_type.lower() == "xgboost":
-        model = XGBRegressor(random_state=42, n_jobs=-1, **kwargs)
-    elif model_type.lower() == "svr":
-        model = SVR(**kwargs)
-    elif model_type.lower() == "lgbm":
-        model = LGBMRegressor(random_state=42, n_jobs=-1, verbose=-1, **kwargs)
-    elif model_type.lower() == "random_forest":
-        from sklearn.ensemble import RandomForestRegressor
-
-        model = RandomForestRegressor(random_state=42, n_jobs=-1, **kwargs)
-    elif model_type.lower() == "catboost":
-        from catboost import CatBoostRegressor
-
-        model = CatBoostRegressor(random_seed=42, verbose=0, **kwargs)
-    elif model_type.lower() == "ridge":
-        from sklearn.linear_model import Ridge
-
-        model = Ridge(**kwargs)
-    elif model_type.lower() == "lasso":
-        from sklearn.linear_model import Lasso
-
-        model = Lasso(**kwargs)
-    elif model_type.lower() == "linear_regression":
-        from sklearn.linear_model import LinearRegression
-
-        model = LinearRegression(**kwargs)
-    else:
+    if model_type not in configs:
         raise ValueError(f"Unknown model type: {model_type}")
-    
-    start_time = time.time()
 
-    # Train model
+    selected = configs[model_type]
+    # Merge de parámetros default con los del usuario
+    final_params = {**selected["params"], **kwargs}
+    estimator = selected["cls"](**final_params)
+
+    # 2. Construcción del Pipeline si requiere escalado
+    if selected["needs_scaling"]:
+        model = Pipeline([("scaler", StandardScaler()), ("regressor", estimator)])
+    else:
+        model = estimator
+
+    # 3. Entrenamiento y Timing
+    start_time = time.perf_counter()
     model.fit(X_train, y_train)
+    elapsed = time.perf_counter() - start_time
 
-    print(f"Trained {model_type} model")
-    print(f"Training time: {time.time() - start_time:.2f} seconds")
+    print(f"--- {model_type.upper()} trained in {elapsed:.4f}s ---")
 
-    print(model)
+    # 4. Inspección de Importancia/Coeficientes
+    # Extraer el estimador si está dentro de un Pipeline
+    actual_estimator = (
+        model.named_steps["regressor"] if isinstance(model, Pipeline) else model
+    )
 
-    print("Model properties:")
-    if hasattr(model, "feature_importances_"):
-        print("First 10 more important Feature importances:")
-        importances = model.feature_importances_
-        indices = np.argsort(importances)[::-1][:10]
-        for idx in indices:
-            print(f"  Feature {idx}: {importances[idx]}")
-    elif hasattr(model, "coef_"):
-        print("Model coefficients:")
-        for idx, coef in enumerate(model.coef_):
-            print(f"  Coefficient {idx}: {coef}")
-
+    _print_interpretability(actual_estimator, X_train.columns)
 
     return model
+
+
+def _print_interpretability(model: Any, feature_names: pd.Index):
+    """Función auxiliar para extraer métricas de importancia."""
+    if hasattr(model, "feature_importances_"):
+        importances = model.feature_importances_
+        indices = np.argsort(importances)[::-1][:10]
+        print("Top 10 Feature Importances:")
+        for idx in indices:
+            print(f"  {feature_names[idx]}: {importances[idx]:.4f}")
+
+    elif hasattr(model, "coef_"):
+        coefs = np.ravel(model.coef_)
+        indices = np.argsort(np.abs(coefs))[::-1][:10]
+        print("Top 10 Coefficients (Absolute):")
+        for idx in indices:
+            print(f"  {feature_names[idx]}: {coefs[idx]:.4f}")
 
 
 def grid_search_cv(
@@ -276,18 +314,18 @@ def cross_validate_model(
     X: pd.DataFrame,
     y: pd.Series,
     cv: int = 5,
-    return_train_score: bool = True
+    return_train_score: bool = True,
 ) -> Dict[str, pd.DataFrame]:
     """
     Cross-validation COMPLETA con todas las métricas QSAR.
-    
+
     Métricas incluidas:
     - R², RMSE, MAE, MAPE, Max Error, Explained Variance
     - Train/Test scores, std, min/max
-    
+
     Returns:
         Dict con DataFrame por métrica (test/train scores por fold)
-    
+
     Example:
         results = cross_validate_model(model, X, y, cv=5)
         print(results['r2'])  # DataFrame con R² por fold
@@ -305,119 +343,149 @@ def cross_validate_model(
     """
     # Todas las métricas QSAR estándar
     scoring = {
-        'r2': 'r2',
-        'neg_rmse': 'neg_root_mean_squared_error',
-        'neg_mae': 'neg_mean_absolute_error',
-        'neg_mape': 'neg_mean_absolute_percentage_error',
-        'neg_max_error': 'neg_max_error',
-        'explained_variance': 'explained_variance'
+        "r2": "r2",
+        "neg_rmse": "neg_root_mean_squared_error",
+        "neg_mae": "neg_mean_absolute_error",
+        "neg_mape": "neg_mean_absolute_percentage_error",
+        "neg_max_error": "neg_max_error",
+        "explained_variance": "explained_variance",
     }
-    
+
     # Ejecutar cross_validate (más completo que cross_val_score)
     cv_results = cross_validate(
-        model, X, y, 
+        model,
+        X,
+        y,
         cv=cv,
         scoring=scoring,
         n_jobs=-1,
         return_train_score=return_train_score,
-        return_estimator=True  # Guarda modelos por fold
+        return_estimator=True,  # Guarda modelos por fold
     )
-    
+
     # Convertir a DataFrame legible
     results = {}
     metrics = list(scoring.keys())
-    
+
     for metric in metrics:
-        test_scores = -cv_results[f'test_{metric}'] if 'neg_' in metric else cv_results[f'test_{metric}']
-        train_scores = -cv_results[f'train_{metric}'] if 'neg_' in metric else cv_results[f'train_{metric}']
-        
-        df_metric = pd.DataFrame({
-            'fold': range(1, cv+1),
-            'train_score': train_scores,
-            'test_score': test_scores
-        })
-        results[metric.replace('neg_', '')] = df_metric
-    
+        test_scores = (
+            -cv_results[f"test_{metric}"]
+            if "neg_" in metric
+            else cv_results[f"test_{metric}"]
+        )
+        train_scores = (
+            -cv_results[f"train_{metric}"]
+            if "neg_" in metric
+            else cv_results[f"train_{metric}"]
+        )
+
+        df_metric = pd.DataFrame(
+            {
+                "fold": range(1, cv + 1),
+                "train_score": train_scores,
+                "test_score": test_scores,
+            }
+        )
+        results[metric.replace("neg_", "")] = df_metric
+
     # RESUMEN COMPLETO
-    print(f"{'='*60}")
+    print(f"{'=' * 60}")
     print(f"CV COMPLETO ({cv}-fold) - {type(model).__name__}")
-    print(f"{'='*60}")
-    
-    summary = pd.DataFrame({
-        'Metric': ['R²', 'RMSE', 'MAE', 'MAPE(%)', 'MaxError', 'Expl.Var'],
-        'Test_Mean': [
-            results['r2']['test_score'].mean(),
-            results['rmse']['test_score'].mean(),
-            results['mae']['test_score'].mean(),
-            results['mape']['test_score'].mean()*100,
-            results['max_error']['test_score'].mean(),
-            results['explained_variance']['test_score'].mean()
-        ],
-        'Test_Std': [
-            results['r2']['test_score'].std(),
-            results['rmse']['test_score'].std(),
-            results['mae']['test_score'].std(),
-            results['mape']['test_score'].std()*100,
-            results['max_error']['test_score'].std(),
-            results['explained_variance']['test_score'].std()
-        ],
-        'Train_Mean': [
-            results['r2']['train_score'].mean(),
-            results['rmse']['train_score'].mean(),
-            results['mae']['train_score'].mean(),
-            results['mape']['train_score'].mean()*100,
-            results['max_error']['train_score'].mean(),
-            results['explained_variance']['train_score'].mean()
-        ],
-        'Overfitting(Gap)': [
-            results['r2']['train_score'].mean() - results['r2']['test_score'].mean(),
-            '-', '-', '-', '-', '-'
-        ]
-    }).round(4)
-    
+    print(f"{'=' * 60}")
+
+    summary = pd.DataFrame(
+        {
+            "Metric": ["R²", "RMSE", "MAE", "MAPE(%)", "MaxError", "Expl.Var"],
+            "Test_Mean": [
+                results["r2"]["test_score"].mean(),
+                results["rmse"]["test_score"].mean(),
+                results["mae"]["test_score"].mean(),
+                results["mape"]["test_score"].mean() * 100,
+                results["max_error"]["test_score"].mean(),
+                results["explained_variance"]["test_score"].mean(),
+            ],
+            "Test_Std": [
+                results["r2"]["test_score"].std(),
+                results["rmse"]["test_score"].std(),
+                results["mae"]["test_score"].std(),
+                results["mape"]["test_score"].std() * 100,
+                results["max_error"]["test_score"].std(),
+                results["explained_variance"]["test_score"].std(),
+            ],
+            "Train_Mean": [
+                results["r2"]["train_score"].mean(),
+                results["rmse"]["train_score"].mean(),
+                results["mae"]["train_score"].mean(),
+                results["mape"]["train_score"].mean() * 100,
+                results["max_error"]["train_score"].mean(),
+                results["explained_variance"]["train_score"].mean(),
+            ],
+            "Overfitting(Gap)": [
+                results["r2"]["train_score"].mean()
+                - results["r2"]["test_score"].mean(),
+                "-",
+                "-",
+                "-",
+                "-",
+                "-",
+            ],
+        }
+    ).round(4)
+
     print(summary.to_string(index=False))
-    
+
     # QSAR-specific metrics
     print("QSAR Quality Metrics:")
     print(f"  Q² (CV R²): {results['r2']['test_score'].mean():.4f}")
     print(f"  RMSE_CV: {results['rmse']['test_score'].mean():.4f}")
     print(f"  Overfitting gap (R²_train - Q²): {summary['Overfitting(Gap)'][0]:.4f}")
-    
+
     return {
-        'summary': summary,
-        'detailed': results,
-        'cv_objects': cv_results  # Raw sklearn output
+        "summary": summary,
+        "detailed": results,
+        "cv_objects": cv_results,  # Raw sklearn output
     }
 
 
-
-def optimize_in_memory(model: Any, X_train: pd.DataFrame, y_train: pd.Series, 
-                           model_type: str, cv: int = 5, scoring: str = "neg_mean_squared_error") -> Tuple[Any, Dict]:
+def optimize_in_memory(
+    model: Any,
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    model_type: str,
+    cv: int = 5,
+    scoring: str = "neg_mean_squared_error",
+) -> Tuple[Any, Dict]:
     """
     Optimiza modelo YA EN MEMORIA con grid search.
-    
+
     Args:
         model: Modelo entrenado en memoria
         X_train, y_train: Datos para optimización
         model_type: Tipo para grid search (ej: 'xgboost')
-        
+
     Returns:
         (modelo optimizado, mejores parámetros)
     """
     print(f"Optimizando {type(model).__name__} en memoria...")
-    
+
     # Usa grid search con tus funciones existentes
     param_grid = get_default_params(model_type)
     grid_model, best_params = grid_search_cv(
         X_train, y_train, model_type, param_grid, cv=cv, scoring=scoring
     )
-    
+
     print(f"Optimización completa. Mejores params: {best_params}")
     return grid_model, best_params
 
 
-def optimize_model(model_input: Any, X_train: pd.DataFrame, y_train: pd.Series, 
-                  model_type: str, model_path: str = None, cv: int = 5) -> Tuple[Any, Dict]:
+def optimize_model(
+    model_input: Any,
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    model_type: str,
+    model_path: str = None,
+    cv: int = 5,
+) -> Tuple[Any, Dict]:
     """
     Optimiza modelo desde archivo O memoria.
     """
@@ -426,7 +494,7 @@ def optimize_model(model_input: Any, X_train: pd.DataFrame, y_train: pd.Series,
         import joblib
 
         try:
-            with open(model_path, 'rb') as f:
+            with open(model_path, "rb") as f:
                 model = pickle.load(f)
         except:
             model = joblib.load(model_path)
@@ -434,29 +502,31 @@ def optimize_model(model_input: Any, X_train: pd.DataFrame, y_train: pd.Series,
     else:  # Usar de memoria
         model = model_input
         print(f"Modelo en memoria: {type(model).__name__}")
-    
+
     # Optimizar
     return optimize_in_memory(model, X_train, y_train, model_type, cv)
 
 
-
 def save_experiment(
     model: Any,
-    X_train: pd.DataFrame, X_test: pd.DataFrame,
-    y_train: pd.Series, y_test: pd.Series,
+    X_train: pd.DataFrame,
+    X_test: pd.DataFrame,
+    y_train: pd.Series,
+    y_test: pd.Series,
     ad_scaler: Any = None,
     cv_results: Dict = None,
     ad_flags: pd.DataFrame = None,
     thresholds: Dict = None,
     feature_names: list = None,
-    output_dir: str = 'experiment_complete',
-    experiment_name: str = None
+    output_dir: str = "experiment_complete",
+    experiment_name: str = None,
+    compress: bool = False,
 ) -> Dict[str, str]:
     """
     Guarda TODO para reconstruir experimento QSAR completo.
-    
+
     Incluye: modelo, datos, scaler, CV, AD, metadata.
-    
+
     Args:
         model: Modelo entrenado
         X_train, X_test, y_train, y_test: Datasets completos
@@ -465,7 +535,7 @@ def save_experiment(
         ad_flags, thresholds: Applicability Domain
         feature_names: Lista nombres features
         output_dir: Carpeta destino
-        
+
     Returns:
         Dict con paths de archivos guardados
     """
@@ -473,119 +543,161 @@ def save_experiment(
     if experiment_name is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         experiment_name = f"qsar_experiment_{timestamp}"
-    
+
     full_path = os.path.join(output_dir, experiment_name)
     os.makedirs(full_path, exist_ok=True)
-    
+
     saved_files = {}
-    
+
     # 1. MODELO
-    model_path = os.path.join(full_path, 'model.pkl')
+    model_path = os.path.join(full_path, "model.pkl")
     joblib.dump(model, model_path)
-    saved_files['model'] = model_path
-    
+    saved_files["model"] = model_path
+
     # 2. DATOS (CSVs para fácil inspección)
-    X_train.to_csv(os.path.join(full_path, 'X_train.csv'), index=False)
-    X_test.to_csv(os.path.join(full_path, 'X_test.csv'), index=False)
-    pd.DataFrame({'y_train': y_train}).to_csv(os.path.join(full_path, 'y_train.csv'), index=False)
-    pd.DataFrame({'y_test': y_test}).to_csv(os.path.join(full_path, 'y_test.csv'), index=False)
-    
-    saved_files['X_train'] = f'{full_path}/X_train.csv'
-    saved_files['X_test'] = f'{full_path}/X_test.csv'
-    saved_files['y_train'] = f'{full_path}/y_train.csv'
-    saved_files['y_test'] = f'{full_path}/y_test.csv'
-    
+    X_train.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
+    X_test.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
+    pd.DataFrame({"y_train": y_train}).to_csv(
+        os.path.join(full_path, "y_train.csv"), index=False
+    )
+    pd.DataFrame({"y_test": y_test}).to_csv(
+        os.path.join(full_path, "y_test.csv"), index=False
+    )
+
+    saved_files["X_train"] = f"{full_path}/X_train.csv"
+    saved_files["X_test"] = f"{full_path}/X_test.csv"
+    saved_files["y_train"] = f"{full_path}/y_train.csv"
+    saved_files["y_test"] = f"{full_path}/y_test.csv"
+
     # 3. SCALER
     if ad_scaler is not None:
-        scaler_path = os.path.join(full_path, 'scaler.pkl')
+        scaler_path = os.path.join(full_path, "scaler.pkl")
         joblib.dump(scaler, scaler_path)
-        saved_files['scaler'] = scaler_path
-    
+        saved_files["scaler"] = scaler_path
+
     # 4. CROSS-VALIDATION RESULTS
     if cv_results is not None:
-        cv_path = os.path.join(full_path, 'cv_results.pkl')
-        with open(cv_path, 'wb') as f:
+        cv_path = os.path.join(full_path, "cv_results.pkl")
+        with open(cv_path, "wb") as f:
             pickle.dump(cv_results, f)
-        saved_files['cv_results'] = cv_path
-    
+        saved_files["cv_results"] = cv_path
+
     # 5. APPLICABILITY DOMAIN
     if ad_flags is not None:
-        ad_flags.to_csv(os.path.join(full_path, 'ad_flags.csv'), index=False)
-        saved_files['ad_flags'] = f'{full_path}/ad_flags.csv'
-    
+        ad_flags.to_csv(os.path.join(full_path, "ad_flags.csv"), index=False)
+        saved_files["ad_flags"] = f"{full_path}/ad_flags.csv"
+
     if thresholds is not None:
-        thresholds_path = os.path.join(full_path, 'thresholds.pkl')
-        with open(thresholds_path, 'wb') as f:
+        thresholds_path = os.path.join(full_path, "thresholds.pkl")
+        with open(thresholds_path, "wb") as f:
             pickle.dump(thresholds, f)
-        saved_files['thresholds'] = thresholds_path
-    
+        saved_files["thresholds"] = thresholds_path
+
     # 6. METADATA
     metadata = {
-        'experiment_name': experiment_name,
-        'model_type': type(model).__name__,
-        'n_features': X_train.shape[1],
-        'n_train': len(X_train),
-        'n_test': len(X_test),
-        'features_selected': X_train.columns.tolist(),
-        'timestamp': datetime.now().isoformat(),
-        'saved_files': saved_files
+        "experiment_name": experiment_name,
+        "model_type": type(model).__name__,
+        "n_features": X_train.shape[1],
+        "n_train": len(X_train),
+        "n_test": len(X_test),
+        "features_selected": X_train.columns.tolist(),
+        "timestamp": datetime.now().isoformat(),
+        "saved_files": saved_files,
     }
-    
-    meta_path = os.path.join(full_path, 'metadata.json')
+
+    meta_path = os.path.join(full_path, "metadata.json")
     import json
-    with open(meta_path, 'w') as f:
+
+    with open(meta_path, "w") as f:
         json.dump(metadata, f, indent=2, default=str)
-    
-    saved_files['metadata'] = meta_path
-    
+
+    saved_files["metadata"] = meta_path
+
+    if compress:
+        import zipfile
+
+        zip_path = f"{full_path}.zip"
+        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+            for root, dirs, files in os.walk(full_path):
+                for file in files:
+                    file_path = os.path.join(root, file)
+                    arcname = os.path.relpath(file_path, start=full_path)
+                    zipf.write(file_path, arcname)
+        print(f"Experiment compressed to: {zip_path}")
+
     # REPORTE
     print(f"EXPERIMENTO COMPLETO guardado en: {full_path}")
     print(f"Archivos: {len(saved_files)}")
     print(f"Train: {X_train.shape}, Test: {X_test.shape}")
-    
+
     return saved_files
 
-def load_experiment(experiment_path: str) -> Dict[str, Any]:
+
+# =======================
+# ==== Load experiment ====
+# =======================
+
+
+def load_experiment(experiment_path: str, print_info: bool = False) -> Dict[str, Any]:
     """
     Carga experimento completo para reproducir.
+    Args:
+        experiment_path: Carpeta del experimento guardado
+        print_info: Si True, imprime resumen del experimento cargado
+
+    Returns:
+        Dict con modelo, datos, scaler, CV, AD, etc.
+
+    Example
+        loaded = load_experiment('experiment_complete/permeability_model_v1')
+
+
     """
     import json
-    
+
     # Leer metadata
-    meta_path = os.path.join(experiment_path, 'metadata.json')
-    with open(meta_path, 'r') as f:
+    meta_path = os.path.join(experiment_path, "metadata.json")
+    with open(meta_path, "r") as f:
         metadata = json.load(f)
-    
+
     loaded = {}
-    
+
     # Cargar modelo
-    model_path = metadata['saved_files']['model']
-    loaded['model'] = joblib.load(model_path)
-    
+    model_path = metadata["saved_files"]["model"]
+    loaded["model"] = joblib.load(model_path)
+
     # Cargar datos
-    loaded['X_train'] = pd.read_csv(metadata['saved_files']['X_train'])
-    loaded['X_test'] = pd.read_csv(metadata['saved_files']['X_test'])
-    loaded['y_train'] = pd.read_csv(metadata['saved_files']['y_train'])['y_train']
-    loaded['y_test'] = pd.read_csv(metadata['saved_files']['y_test'])['y_test']
-    
+    loaded["X_train"] = pd.read_csv(metadata["saved_files"]["X_train"])
+    loaded["X_test"] = pd.read_csv(metadata["saved_files"]["X_test"])
+    loaded["y_train"] = pd.read_csv(metadata["saved_files"]["y_train"])["y_train"]
+    loaded["y_test"] = pd.read_csv(metadata["saved_files"]["y_test"])["y_test"]
+
     # Scaler si existe
-    if 'scaler' in metadata['saved_files']:
-        loaded['scaler'] = joblib.load(metadata['saved_files']['scaler'])
-    
+    if "scaler" in metadata["saved_files"]:
+        loaded["scaler"] = joblib.load(metadata["saved_files"]["scaler"])
+
     # CV results si existe
-    if 'cv_results' in metadata['saved_files']:
-        with open(metadata['saved_files']['cv_results'], 'rb') as f:
-            loaded['cv_results'] = pickle.load(f)
-    
+    if "cv_results" in metadata["saved_files"]:
+        with open(metadata["saved_files"]["cv_results"], "rb") as f:
+            loaded["cv_results"] = pickle.load(f)
+
     # AD si existe
-    ad_path = os.path.join(experiment_path, 'ad_flags.csv')
+    ad_path = os.path.join(experiment_path, "ad_flags.csv")
     if os.path.exists(ad_path):
-        loaded['ad_flags'] = pd.read_csv(ad_path)
-    
-    print(f"✅ Experimento cargado: {metadata['experiment_name']}")
-    print(f"📊 {metadata['n_train']} train, {metadata['n_test']} test samples")
-    
+        loaded["ad_flags"] = pd.read_csv(ad_path)
+
+    if "thresholds" in metadata["saved_files"]:
+        with open(metadata["saved_files"]["thresholds"], "rb") as f:
+            loaded["thresholds"] = pickle.load(f)
+
+    if print_info:
+        print(f"✅ Experimento cargado: {metadata['experiment_name']}")
+        print(f"📊 {metadata['n_train']} train, {metadata['n_test']} test samples")
+
+    print(f"Modelo: {type(loaded['model']).__name__}")
+
     return loaded
+
 
 """
 saved_files = save_experiment(

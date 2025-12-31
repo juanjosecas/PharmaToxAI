@@ -149,9 +149,17 @@ def calculate_all_rdkit_2d_descriptors(smiles: str) -> Optional[dict]:
     """
     Calculate ALL RDKit 2D descriptors for a SMILES string.
 
+    Args:
+        smiles: Input SMILES string
+
     Returns:
         dict {descriptor_name: value} or None if SMILES is invalid
     """
+    import numpy as np
+    import pandas as pd
+    from rdkit import Chem
+
+
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         return None

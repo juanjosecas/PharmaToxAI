@@ -1,14 +1,3 @@
-"""
-Dataset splitting strategies for QSAR/QSPR modeling.
-
-This module provides reproducible train/test splitting functions:
-- Stratified split based on target distribution
-- Scaffold split based on Bemis-Murcko scaffolds
-- Combined split (scaffold-first, stratified within scaffolds)
-
-All functions preserve original DataFrame indices and are deterministic.
-"""
-
 from typing import Tuple
 import numpy as np
 import pandas as pd
@@ -16,290 +5,105 @@ from sklearn.model_selection import train_test_split
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
 
-def stratified_split(
-    df: pd.DataFrame,
-    target_col: str,
-    test_size: float = 0.2,
-    n_bins: int = 10,
-    random_state: int = 42,
-) -> Tuple[pd.Index, pd.Index]:
-    """
-    Stratified train-test split for regression tasks.
+def _get_return_values(df, train_idx, test_idx):
+    """Helper para estandarizar la salida."""
+    return pd.Index(train_idx), pd.Index(test_idx), df.loc[train_idx], df.loc[test_idx]
 
-    Uses quantile binning on target variable to ensure similar
-    distributions in train and test sets.
-
-    Args:
-        df: Input DataFrame
-        target_col: Name of target column
-        test_size: Proportion of test set (0 < test_size < 1)
-        n_bins: Number of bins for stratification
-        random_state: Random state for reproducibility
-
-    Returns:
-        Tuple of (train_idx, test_idx) as pd.Index objects
-    """
-    if target_col not in df.columns:
-        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
-
-    if not (0 < test_size < 1):
-        raise ValueError(f"test_size must be between 0 and 1, got {test_size}")
-
-    if n_bins < 2:
-        raise ValueError(f"n_bins must be >= 2, got {n_bins}")
-
+def stratified_split(df, target_col, test_size=0.2, n_bins=10, random_state=42):
     df_clean = df.dropna(subset=[target_col])
-
-    if len(df_clean) == 0:
-        raise ValueError("No valid rows after dropping missing target values")
-
     y_binned = pd.qcut(df_clean[target_col], q=n_bins, labels=False, duplicates="drop")
-
+    
     train_idx, test_idx = train_test_split(
-        df_clean.index,
-        test_size=test_size,
-        stratify=y_binned,
-        random_state=random_state,
+        df_clean.index, test_size=test_size, stratify=y_binned, random_state=random_state
     )
+    return _get_return_values(df, train_idx, test_idx)
 
-        # also, get the splits as full pandas dataframes
-    test_df = df.loc[test_idx]
-    train_df = df.loc[train_idx]
-
-    return train_idx, test_idx, train_df, test_df
-
-
-def scaffold_split(
-    df: pd.DataFrame,
-    mol_col: str = "mol",
-    test_size: float = 0.2,
-    random_state: int = 42,
-) -> Tuple[pd.Index, pd.Index]:
-    """
-    Scaffold-based train-test split using Bemis-Murcko scaffolds.
-
-    Groups molecules by scaffold and assigns entire scaffolds to
-    test set until test_size is reached. Larger scaffolds assigned first.
-
-    Args:
-        df: Input DataFrame
-        mol_col: Name of molecule column (RDKit Mol objects)
-        test_size: Proportion of test set (0 < test_size < 1)
-        random_state: Random state for scaffold shuffle
-
-    Returns:
-        Tuple of (train_idx, test_idx) as pd.Index objects
-    """
-    if mol_col not in df.columns:
-        raise ValueError(f"Molecule column '{mol_col}' not found in DataFrame")
-
-    if not (0 < test_size < 1):
-        raise ValueError(f"test_size must be between 0 and 1, got {test_size}")
-
+def scaffold_split(df, mol_col="mol", test_size=0.2, random_state=42):
     scaffolds = {}
-    for idx in df.index:
-        mol = df.loc[idx, mol_col]
-        try:
-            scaffold = MurckoScaffold.MurckoScaffoldSmiles(mol=mol)
-        except Exception:
-            scaffold = "invalid"
-
-        if scaffold not in scaffolds:
-            scaffolds[scaffold] = []
-        scaffolds[scaffold].append(idx)
+    for idx, mol in zip(df.index, df[mol_col]):
+        s = MurckoScaffold.MurckoScaffoldSmiles(mol=mol) if mol else "invalid"
+        scaffolds.setdefault(s, []).append(idx)
 
     scaffold_sets = list(scaffolds.values())
-    scaffold_sets.sort(key=lambda x: len(x), reverse=True)
+    # Shuffle con seed local para reproducibilidad
+    rng = np.random.RandomState(random_state)
+    rng.shuffle(scaffold_sets)
+    scaffold_sets.sort(key=len, reverse=True)
 
-    np.random.seed(random_state)
-    np.random.shuffle(scaffold_sets)
-    scaffold_sets.sort(key=lambda x: len(x), reverse=True)
-
-    train_size = int(len(df) * (1 - test_size))
-    train_indices = []
-    test_indices = []
-
-    for scaffold_set in scaffold_sets:
-        if len(train_indices) < train_size:
-            train_indices.extend(scaffold_set)
+    train_indices, test_indices = [], []
+    n_train_target = int(len(df) * (1 - test_size))
+    
+    for s_set in scaffold_sets:
+        if len(train_indices) + len(s_set) <= n_train_target:
+            train_indices.extend(s_set)
         else:
-            test_indices.extend(scaffold_set)
+            test_indices.extend(s_set)
+            
+    return _get_return_values(df, train_indices, test_indices)
 
-    train_idx = pd.Index(train_indices)
-    test_idx = pd.Index(test_indices)
+def random_split(df, test_size=0.2, random_state=42):
+    train_idx, test_idx = train_test_split(df.index, test_size=test_size, random_state=random_state)
+    return _get_return_values(df, train_idx, test_idx)
 
-        # also, get the splits as full pandas dataframes
-    test_df = df.loc[test_idx]
-    train_df = df.loc[train_idx]
+def split_dataset(df, target_col, mol_col="mol", method="stratified", test_size=0.2, n_bins=10, random_state=42):
+    methods = {
+        "stratified": lambda: stratified_split(df, target_col, test_size, n_bins, random_state),
+        "scaffold":   lambda: scaffold_split(df, mol_col, test_size, random_state),
+        "random":     lambda: random_split(df, test_size, random_state)
+    }
+    if method not in methods:
+        raise ValueError(f"Método {method} no soportado.")
+    return methods[method]()
 
-    return train_idx, test_idx, train_df, test_df
-
-
-def combined_split(
-    df: pd.DataFrame,
-    target_col: str,
-    mol_col: str = "mol",
-    test_size: float = 0.2,
-    n_bins: int = 10,
-    random_state: int = 42,
-) -> Tuple[pd.Index, pd.Index]:
+def scaffold_overlap(train_df: pd.DataFrame, test_df: pd.DataFrame, mol_col: str = "mol") -> dict:
     """
-    Combined scaffold and stratified split.
-
-    Uses scaffold-based splitting while considering target distribution.
-    Test set contains only unseen scaffolds, assigned based on scaffold size
-    and random shuffle to approximate the target test_size.
-
-    Args:
-        df: Input DataFrame
-        target_col: Name of target column
-        mol_col: Name of molecule column (RDKit Mol objects)
-        test_size: Proportion of test set (0 < test_size < 1)
-        n_bins: Number of bins for stratification (not used, for API compatibility)
-        random_state: Random state for reproducibility
-
-    Returns:
-        Tuple of (train_idx, test_idx) as pd.Index objects
-
-    Note:
-        This function prioritizes scaffold separation over exact stratification.
-        The target_col and n_bins parameters are accepted for API consistency
-        but scaffold integrity is the primary constraint.
+    Calcula el solapamiento de scaffolds Bemis-Murcko entre dos sets.
     """
-    if target_col not in df.columns:
-        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
+    def get_scaffolds(df):
+        s_set = set()
+        for mol in df[mol_col]:
+            try:
+                s = MurckoScaffold.MurckoScaffoldSmiles(mol=mol)
+                if s: s_set.add(s)
+            except:
+                continue
+        return s_set
 
-    train_idx, test_idx = scaffold_split(
-        df=df, mol_col=mol_col, test_size=test_size, random_state=random_state
-    )
+    scaffolds_train = get_scaffolds(train_df)
+    scaffolds_test = get_scaffolds(test_df)
+    
+    intersection = scaffolds_train.intersection(scaffolds_test)
+    
+    metrics = {
+        "n_scaffolds_train": len(scaffolds_train),
+        "n_scaffolds_test": len(scaffolds_test),
+        "n_overlap": len(intersection),
+        "percent_test_leaked": (len(intersection) / len(scaffolds_test) * 100) if scaffolds_test else 0,
+        "overlap_scaffolds": list(intersection)
+    }
+    
+    return metrics
 
-        # also, get the splits as full pandas dataframes
-    test_df = df.loc[test_idx]
-    train_df = df.loc[train_idx]
-
-    return train_idx, test_idx, train_df, test_df
-
-
-def mixed_split(
-    df: pd.DataFrame,
-    target_col: str,
-    mol_col: str = "mol",
-    test_size: float = 0.2,
-    n_bins: int = 10,
-    random_state: int = 42,
-) -> Tuple[pd.Index, pd.Index]:
+def tanimoto_distance(train_df, test_df, mol_col="mol", radius=2, n_bits=2048):
     """
-    Mixed scaffold and stratified split.
-
-    First performs scaffold-based splitting to ensure scaffold separation.
-    Then applies stratified sampling within the remaining data to refine
-    the train/test split based on target distribution.
-
-    Args:
-        df: Input DataFrame
-        target_col: Name of target column
-        mol_col: Name of molecule column (RDKit Mol objects)
-        test_size: Proportion of test set (0 < test_size < 1)
-        n_bins: Number of bins for stratification
-        random_state: Random state for reproducibility
-    Returns:
-        Tuple of (train_idx, test_idx) as pd.Index objects
+    Calcula la distancia de Tanimoto al vecino más cercano usando la nueva API de RDKit.
     """
+    from rdkit.Chem import rdFingerprintGenerator
+    from rdkit import DataStructs
+    # 1. Instanciar el generador de fingerprints
+    # Nota: el parámetro es 'fpSize', no 'nBits' en esta API
+    gen = rdFingerprintGenerator.GetMorganGenerator(radius=radius, fpSize=n_bits)
 
-    if target_col not in df.columns:
-        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
+    # 2. Generar los fingerprints (objetos ExplicitBitVect)
+    fps_train = [gen.GetFingerprint(m) for m in train_df[mol_col]]
+    fps_test = [gen.GetFingerprint(m) for m in test_df[mol_col]]
 
-    scaffold_train_idx, scaffold_test_idx = scaffold_split(
-        df=df, mol_col=mol_col, test_size=test_size, random_state=random_state
-    )
+    min_distances = []
 
-    df_remaining = df.drop(index=scaffold_test_idx)
-
-    strat_train_idx, strat_test_idx = stratified_split(
-        df=df_remaining,
-        target_col=target_col,
-        test_size=test_size,
-        n_bins=n_bins,
-        random_state=random_state,
-    )
-
-    final_train_idx = pd.Index(scaffold_train_idx).union(strat_train_idx)
-    final_test_idx = pd.Index(scaffold_test_idx).union(strat_test_idx)
-
-    # also, get the splits as full pandas dataframes
-    final_test_df = df.loc[final_test_idx]
-    final_train_df = df.loc[final_train_idx]
-
-    return final_train_idx, final_test_idx, final_train_df, final_test_df
-
-
-def random_split(
-    df: pd.DataFrame, target_col: str, test_size: float = 0.2, random_state: int = 42
-) -> Tuple[pd.Index, pd.Index]:
-    """
-    Random train-test split.
-
-    Args:
-        df: Input DataFrame
-        target_col: Name of target column
-        test_size: Proportion of test set (0 < test_size < 1)
-        random_state: Random state for reproducibility
-
-    Returns:
-        Tuple of (train_idx, test_idx) as pd.Index objects
-    """
-    if target_col not in df.columns:
-        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
-
-    train_idx, test_idx = train_test_split(
-        df.index, test_size=test_size, random_state=random_state
-    )
-
-        # also, get the splits as full pandas dataframes
-    test_df = df.loc[test_idx]
-    train_df = df.loc[train_idx]
-
-    return pd.Index(train_idx), pd.Index(test_idx), train_df, test_df
-
-
-# the complete function
-
-
-def split_dataset(
-    df: pd.DataFrame,
-    target_col: str,
-    mol_col: str = "mol",
-    method: str = "stratified",
-    test_size: float = 0.2,
-    n_bins: int = 10,
-    random_state: int = 42,
-) -> Tuple[pd.Index, pd.Index]:
-    """
-    General dataset splitting function.
-
-    Selects splitting strategy based on method parameter.
-
-    Args:
-        df: Input DataFrame
-        target_col: Name of target column
-        mol_col: Name of molecule column (RDKit Mol objects)
-        method: Splitting method ('stratified', 'scaffold', 'combined', 'mixed')
-        test_size: Proportion of test set (0 < test_size < 1)
-        n_bins: Number of bins for stratification
-        random_state: Random state for reproducibility
-
-    Returns:
-        Tuple of (train_idx, test_idx) as pd.Index objects
-    """
-    if method == "stratified":
-        return stratified_split(df, target_col, test_size, n_bins, random_state)
-    elif method == "scaffold":
-        return scaffold_split(df, mol_col, test_size, random_state)
-    elif method == "combined":
-        return combined_split(df, target_col, mol_col, test_size, n_bins, random_state)
-    elif method == "mixed":
-        return mixed_split(df, target_col, mol_col, test_size, n_bins, random_state)
-    elif method == "random":
-        return random_split(df, target_col, test_size, random_state)
-    else:
-        raise ValueError(f"Unsupported splitting method: {method}")
+    # 3. Cálculo de distancia (1 - similitud máxima)
+    for fp_test in fps_test:
+        # BulkTanimotoSimilarity es mucho más rápido que un loop manual
+        sims = DataStructs.BulkTanimotoSimilarity(fp_test, fps_train)
+        min_distances.append(1 - max(sims))
+    
+    return np.array(min_distances)

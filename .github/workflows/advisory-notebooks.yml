@@ -1,0 +1,45 @@
+name: Advisory: notebooks sanity
+
+on:
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  notebooks:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Notebook advisory checks
+      run: |
+        echo "::notice ::Notebook advisory checks (informational only)"
+
+        # Notebooks changed
+        NB_CHANGED=$(git diff --name-only origin/${{ github.base_ref }}...HEAD | grep '\.ipynb' || true)
+
+        if [ -z "$NB_CHANGED" ]; then
+          echo "No notebooks modified"
+          exit 0
+        fi
+
+        echo "Modified notebooks:"
+        echo "$NB_CHANGED"
+
+        # Large notebooks
+        echo
+        echo "Large notebooks (>5MB):"
+        for nb in $NB_CHANGED; do
+          if [ -f "$nb" ] && [ $(stat -c%s "$nb") -gt 5000000 ]; then
+            echo "::notice ::Large notebook detected: $nb"
+          fi
+        done
+
+        # Output-heavy notebooks
+        echo
+        echo "Checking for output-heavy notebooks:"
+        grep -R "\"output_type\"" $NB_CHANGED >/dev/null && \
+          echo "::notice ::Notebook contains outputs. Consider clearing outputs before merge." || true

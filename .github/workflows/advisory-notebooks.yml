@@ -16,7 +16,7 @@ jobs:
 
     - name: Notebook advisory checks
       run: |
-        echo "::notice ::Notebook advisory checks (informational only)"
+        echo "::notice::Notebook advisory checks (informational only)"
 
         # Notebooks changed
         NB_CHANGED=$(git diff --name-only origin/${{ github.base_ref }}...HEAD | grep '\.ipynb' || true)
@@ -34,7 +34,7 @@ jobs:
         echo "Large notebooks (>5MB):"
         for nb in $NB_CHANGED; do
           if [ -f "$nb" ] && [ $(stat -c%s "$nb") -gt 5000000 ]; then
-            echo "::notice ::Large notebook detected: $nb"
+            echo "::notice::Large notebook detected: $nb"
           fi
         done
 
@@ -42,4 +42,4 @@ jobs:
         echo
         echo "Checking for output-heavy notebooks:"
         grep -R "\"output_type\"" $NB_CHANGED >/dev/null && \
-          echo "::notice ::Notebook contains outputs. Consider clearing outputs before merge." || true
+          echo "::notice::Notebook contains outputs. Consider clearing outputs before merge." || true

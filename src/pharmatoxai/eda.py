@@ -746,41 +746,100 @@ def intra_scaffold_similarity(smiles: List[str], radius=2, nbits=2048):
 
     return np.array(sims)
 
-def structural_outliers(smiles: List[str], threshold: float) -> List[str]:
+
+def _nearest_neighbor_similarity(
+    smiles: List[str], radius: int = 2, nbits: int = 2048
+) -> np.ndarray:
     """
-    Identify structural outliers based on a given threshold.
+    Compute the nearest-neighbor Tanimoto similarity for each SMILES string.
+
+    Invalid SMILES receive NaN. For a single valid molecule, the score is NaN.
+    """
+    from rdkit import Chem
+    from rdkit.Chem import AllChem, DataStructs
+
+    n = len(smiles)
+    sims = np.full(n, np.nan, dtype=float)
+
+    mols = []
+    valid_idx = []
+    for i, smi in enumerate(smiles):
+        mol = Chem.MolFromSmiles(smi)
+        if mol is None:
+            continue
+        mols.append(mol)
+        valid_idx.append(i)
+
+    if len(mols) <= 1:
+        return sims
+
+    fps = [
+        AllChem.GetMorganFingerprintAsBitVect(m, radius, nBits=nbits) for m in mols
+    ]
+
+    for i, fp in enumerate(fps):
+        row = DataStructs.BulkTanimotoSimilarity(fp, fps)
+        row[i] = -1.0
+        sims[valid_idx[i]] = float(max(row))
+
+    return sims
+
+
+def structural_outliers(
+    smiles: List[str],
+    threshold: float,
+    radius: int = 2,
+    nbits: int = 2048,
+) -> List[str]:
+    """
+    Identify structural outliers based on nearest-neighbor similarity.
 
     Args:
         smiles: List of SMILES strings
         threshold: Tanimoto similarity threshold for identifying outliers
+        radius: Morgan fingerprint radius
+        nbits: Morgan fingerprint length
 
     Returns:
         List of SMILES strings that are considered structural outliers
     """
-    outliers = []
-    sims = intra_scaffold_similarity(smiles)
+    sims = _nearest_neighbor_similarity(smiles, radius=radius, nbits=nbits)
+    outlier_mask = np.isnan(sims) | (sims < threshold)
+    return [smi for smi, is_outlier in zip(smiles, outlier_mask) if is_outlier]
 
-    for i, sim in enumerate(sims):
-        if sim < threshold:
-            outliers.append(smiles[i])
 
-    return outliers
-
-def structural_outlier_df(df: pd.DataFrame, threshold: float) -> pd.DataFrame:
+def structural_outlier_df(
+    df: pd.DataFrame,
+    threshold: float,
+    smiles_col: str = "SMILES",
+    radius: int = 2,
+    nbits: int = 2048,
+    outlier_col: str = "Structural_Outlier",
+    score_col: str = "Structural_Outlier_Score",
+) -> pd.DataFrame:
     """
     Identify structural outliers in a DataFrame based on a given threshold.
 
     Args:
         df: DataFrame containing SMILES strings
         threshold: Tanimoto similarity threshold for identifying outliers
+        smiles_col: Name of the SMILES column
+        radius: Morgan fingerprint radius
+        nbits: Morgan fingerprint length
+        outlier_col: Output column name for 0/1 outlier flag
+        score_col: Output column name for nearest-neighbor similarity score
 
     Returns:
-        DataFrame containing a column with 0/1 indicating outliers
+        DataFrame containing outlier flag and similarity score columns
     """
-    smiles = df["SMILES"].tolist()
-    outliers = structural_outliers(smiles, threshold)
+    if smiles_col not in df.columns:
+        raise ValueError(f"SMILES column '{smiles_col}' not found in DataFrame")
 
-    df["Structural_Outlier"] = 0
-    df.loc[df["SMILES"].isin(outliers), "Structural_Outlier"] = 1
+    smiles = df[smiles_col].tolist()
+    sims = _nearest_neighbor_similarity(smiles, radius=radius, nbits=nbits)
+    outlier_mask = np.isnan(sims) | (sims < threshold)
+
+    df[score_col] = sims
+    df[outlier_col] = outlier_mask.astype(int)
 
     return df

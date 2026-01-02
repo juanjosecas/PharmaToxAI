@@ -17,20 +17,20 @@ PharmaToxAI provides a comprehensive toolkit for computational drug discovery, e
 
 ## Features
 
-### 1. Data Loading (`load_data`)
+### 1. Data Loading (`data_io`)
 - **Multi-format Support**: CSV, TSV, Parquet, Excel, Pickle, HDF5
 - **Auto-detection**: Automatic separator detection for delimited files
 - **Validation**: Built-in DataFrame validation
 
-### 2. SMILES Standardization (`standardize`)
+### 2. SMILES Standardization (`curation`)
 - **Chemical Curation**: Metal disconnection, fragment selection, normalization
 - **Tautomer Canonicalization**: Canonical tautomer selection
 - **Deduplication**: Handle duplicate SMILES with multiple aggregation strategies
 - **Stereochemistry**: Configurable stereochemistry preservation
 
-### 3. Feature Generation
-- **Fingerprints** (`fingerprints`): Morgan fingerprints and MACCS keys
-- **2D Descriptors** (`descriptors`): 20+ molecular descriptors including:
+### 3. Feature Generation (`featurization`)
+- **Fingerprints**: Morgan fingerprints and MACCS keys
+- **2D Descriptors**: 20+ molecular descriptors including:
   - Lipinski's Rule of Five parameters
   - Physicochemical properties (MW, LogP, TPSA)
   - Structural features (rings, rotatable bonds, aromatic fraction)
@@ -42,7 +42,7 @@ PharmaToxAI provides a comprehensive toolkit for computational drug discovery, e
 - **Covalent Warheads**: Michael acceptors, epoxides, alkyl halides, etc.
 - **Scaffold Detection**: Common aromatic and heterocyclic cores
 
-### 5. Data Preprocessing (`preprocessing`, `cleaning`)
+### 5. Feature Cleaning (`feature_cleaning`)
 - **Descriptor Cleaning**: Remove NaN, inf, low-variance, and correlated features
 - **Outlier Detection**: Isolation Forest for anomaly detection
 - **Missing Value Handling**: Flexible strategies for incomplete data
@@ -67,17 +67,13 @@ PharmaToxAI provides a comprehensive toolkit for computational drug discovery, e
 - **Prediction Intervals**: Ensemble-based uncertainty estimation
 
 ### 9. Exploratory Data Analysis (`eda`)
+- **Dataset Inspection**: Column configuration and target summaries
 - **Variable Inspection**: Automatic detection and summarization of continuous/categorical variables
 - **Correlation Analysis**: Pearson, Spearman, and Kendall correlation matrices
 - **Dimensionality Reduction**: PCA, t-SNE, UMAP
 - **Clustering**: K-means with automatic cluster number selection
 - **Chemical Space**: Fingerprint-based embeddings with Jaccard distance
-
-### 10. Structure Visualization (`structure_plots`)
-- **Molecule Drawing**: Grid layouts for multiple structures
-- **Scaffold Analysis**: Bemis-Murcko scaffold extraction and visualization
-- **Diversity Metrics**: Scaffold-to-molecule ratio, intra-scaffold similarity
-- **Frequency Plots**: Most common scaffolds in datasets
+- **Scaffold Visualization**: Bemis-Murcko scaffold extraction and visualization
 
 ## Installation
 
@@ -105,9 +101,9 @@ pip install -r requirements.txt
 
 ```python
 import pandas as pd
-from pharmatoxai.load_data import load_data
-from pharmatoxai.standardize import stdsmi
-from pharmatoxai.fingerprints import generate_fingerprints_dataframe
+from pharmatoxai.data_io import load_data
+from pharmatoxai.curation import stdsmi
+from pharmatoxai.featurization import generate_fingerprints_dataframe
 from pharmatoxai.splitting import stratified_split
 from pharmatoxai.training import train_model
 from pharmatoxai.evaluation import evaluate_model
@@ -120,9 +116,9 @@ df_curated = stdsmi(df, smiles_col='SMILES', keep_stereo=True, tautomers=True)
 
 # 3. Generate features
 df_features = generate_fingerprints_dataframe(
-    df_curated, 
+    df_curated,
     smiles_col='SMILES_clean',
-    radius=2, 
+    radius=2,
     n_bits=2048,
     type='morgan'
 )
@@ -134,7 +130,7 @@ y = df_features['Activity']
 
 # 5. Split data (stratified)
 train_idx, test_idx, train_df, test_df = stratified_split(
-    df_features, 
+    df_features,
     target_col='Activity',
     test_size=0.2,
     n_bins=10
@@ -142,7 +138,7 @@ train_idx, test_idx, train_df, test_df = stratified_split(
 
 # 6. Train model
 model = train_model(
-    train_df[feature_cols], 
+    train_df[feature_cols],
     train_df['Activity'],
     model_type='xgboost'
 )
@@ -185,19 +181,15 @@ PharmaToxAI/
 ├── src/
 │   └── pharmatoxai/
 │       ├── __init__.py
-│       ├── load_data.py              # Multi-format data loading
-│       ├── standardize.py            # SMILES standardization & curation
-│       ├── dataset_info.py           # Dataset inspection utilities
-│       ├── fingerprints.py           # Morgan & MACCS fingerprints
-│       ├── descriptors.py            # 2D molecular descriptors
-│       ├── alerts.py                 # Chemical alerts & structural flags
-│       ├── preprocessing.py          # Descriptor preprocessing
-│       ├── cleaning.py               # Variance filter & outlier detection
-│       ├── splitting.py              # Train-test splitting strategies
-│       ├── training.py               # Model training & GridSearch
-│       ├── evaluation.py             # Metrics & applicability domain
-│       ├── eda.py                    # Exploratory data analysis
-│       └── structure_plots.py        # Molecule & scaffold visualization
+│       ├── data_io.py               # Multi-format data loading
+│       ├── curation.py              # SMILES standardization & curation
+│       ├── featurization.py         # Descriptors and fingerprints
+│       ├── feature_cleaning.py      # Descriptor preprocessing and cleaning
+│       ├── alerts.py                # Chemical alerts & structural flags
+│       ├── splitting.py             # Train-test splitting strategies
+│       ├── training.py              # Model training & GridSearch
+│       ├── evaluation.py            # Metrics & applicability domain
+│       └── eda.py                   # EDA, plots, scaffolds
 ├── notebooks/
 │   ├── 00_basic_framework_test.ipynb
 │   ├── 01_eda_chemical_space.ipynb
@@ -210,32 +202,11 @@ PharmaToxAI/
 
 ## Advanced Usage
 
-### Hyperparameter Tuning with GridSearch
-
-```python
-from pharmatoxai.training import grid_search_cv
-
-# Define parameter grid
-param_grid = {
-    'n_estimators': [100, 200, 300],
-    'max_depth': [3, 5, 7],
-    'learning_rate': [0.01, 0.1, 0.3]
-}
-
-# Perform grid search
-best_model, best_params = grid_search_cv(
-    X_train, y_train,
-    model_type='xgboost',
-    param_grid=param_grid,
-    cv=5
-)
-```
-
 ### Scaffold-Based Splitting
 
 ```python
 from pharmatoxai.splitting import scaffold_split
-from pharmatoxai.structure_plots import smiles_to_mols
+from pharmatoxai.eda import smiles_to_mols
 
 # Add molecule column
 df['mol'] = smiles_to_mols(df['SMILES_clean'])
@@ -270,11 +241,10 @@ ad_flags['OOD'] = ad_flags['AD_violations'] >= 2
 reliable_predictions = y_pred[~ad_flags['OOD']]
 ```
 
-### Data Cleaning Pipeline
+### Feature Cleaning Pipeline
 
 ```python
-from pharmatoxai.preprocessing import clean_descriptors
-from pharmatoxai.cleaning import outlier_detection
+from pharmatoxai.feature_cleaning import clean_descriptors, DataCleaner
 
 # Clean descriptors
 X_clean = clean_descriptors(
@@ -284,10 +254,10 @@ X_clean = clean_descriptors(
     vif_threshold=10.0
 )
 
-# Detect and remove outliers
-X_filtered, y_filtered, inlier_mask = outlier_detection(
-    X_clean, y, contamination=0.1
-)
+# Train/test oriented cleaning
+cleaner = DataCleaner(smiles_col='SMILES', target_col='Activity')
+df_features = cleaner.load_features(train_df, test_df)
+_, results = cleaner.run_pipeline(df_features, impute=True, variance=True, correlation=True, outliers=True)
 ```
 
 ### Chemical Space Exploration

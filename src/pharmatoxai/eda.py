@@ -1,9 +1,10 @@
 """
 Simple EDA utilities for QSAR/QSPR datasets.
-Inspection, summaries, correlations, projections, plots.
+Inspection, summaries, correlations, projections, plots, scaffolds.
 """
 
-from typing import Dict, List, Optional
+from collections import Counter
+from typing import Dict, List, Optional, Any, Iterable
 import numpy as np
 import pandas as pd
 
@@ -17,37 +18,50 @@ from sklearn.manifold import TSNE
 
 import umap
 
-"""
-EDA utilities for QSAR/QSPR datasets.
-
-EDA means Exploratory Data Analysis, which involves
-summarizing the main characteristics of datasets, often with visual methods.
-
-This module provides functions for:
-- Variable inspection and summarization
-- Correlation analysis
-- Dimensionality reduction and clustering
-- Chemical space embedding using molecular fingerprints
-
-We could expand this module further with additional EDA techniques as needed. Like:
-- Advanced visualization methods
-- Statistical tests
-- Interactive plots
-
-
-
-"""
+from rdkit import Chem
+from rdkit.Chem import Draw
+from rdkit.Chem.Scaffolds import MurckoScaffold
+from rdkit.Chem import AllChem, DataStructs
 
 
 # ============================================================
-# Variable inspection
+# Dataset inspection
 # ============================================================
 
 
-def detect_variable_type(series: pd.Series) -> str:
-    if pd.api.types.is_numeric_dtype(series):
-        return "continuous"
-    return "categorical"
+def configure_columns(
+    df: pd.DataFrame, smiles_col: str, target_col: str
+) -> Dict[str, Any]:
+    """
+    Configure and validate SMILES and target columns.
+
+    Args:
+        df: Input DataFrame
+        smiles_col: Name of the SMILES column
+        target_col: Name of the target column
+
+    Returns:
+        Dictionary with column configuration:
+        - smiles_col: SMILES column name
+        - target_col: Target column name
+        - extra_cols: List of remaining column names
+
+    Raises:
+        ValueError: If columns don't exist in DataFrame
+    """
+    if smiles_col not in df.columns:
+        raise ValueError(f"SMILES column '{smiles_col}' not found in DataFrame")
+
+    if target_col not in df.columns:
+        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
+
+    extra_cols = [col for col in df.columns if col not in [smiles_col, target_col]]
+
+    return {
+        "smiles_col": smiles_col,
+        "target_col": target_col,
+        "extra_cols": extra_cols,
+    }
 
 
 def basic_counts(df: pd.DataFrame, smiles_col: str, target_col: str) -> Dict[str, int]:
@@ -87,6 +101,62 @@ def basic_counts(df: pd.DataFrame, smiles_col: str, target_col: str) -> Dict[str
     }
 
 
+def target_summary(df: pd.DataFrame, target_col: str) -> Dict[str, Any]:
+    """
+    Compute summary statistics for the target column.
+
+    For numeric: min, max, mean, median. For non-numeric: value counts.
+
+    Args:
+        df: Input DataFrame
+        target_col: Name of the target column
+
+    Returns:
+        Dictionary with summary statistics
+
+    Raises:
+        ValueError: If column doesn't exist or is empty
+    """
+    if target_col not in df.columns:
+        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
+
+    col_data = df[target_col]
+
+    if col_data.isna().all():
+        raise ValueError(
+            f"Target column '{target_col}' is empty (all values are missing)"
+        )
+
+    col_data_clean = col_data.dropna()
+
+    if pd.api.types.is_numeric_dtype(col_data_clean):
+        return {
+            "min": float(col_data_clean.min()),
+            "max": float(col_data_clean.max()),
+            "mean": float(col_data_clean.mean()),
+            "median": float(col_data_clean.median()),
+            "std": float(col_data_clean.std()),
+            "mode": float(col_data_clean.mode().iloc[0]),
+            "count": int(col_data_clean.count()),
+            "skewness": float(col_data_clean.skew()),
+            "kurtosis": float(col_data_clean.kurt()),
+        }
+
+    value_counts = col_data_clean.value_counts()
+    return {str(k): int(v) for k, v in value_counts.items()}
+
+
+# ============================================================
+# Variable inspection
+# ============================================================
+
+
+def detect_variable_type(series: pd.Series) -> str:
+    if pd.api.types.is_numeric_dtype(series):
+        return "continuous"
+    return "categorical"
+
+
 def summarize_continuous(series: pd.Series) -> Dict[str, float]:
     """
     Summarize a continuous variable.
@@ -124,7 +194,7 @@ def summarize_continuous(series: pd.Series) -> Dict[str, float]:
     }
 
 
-def summarize_categorical(series: pd.Series) -> Dict:
+def summarize_categorical(series: pd.Series) -> Dict[str, Any]:
     nan_count = series.isna().sum()
 
     s = series.dropna()
@@ -160,7 +230,7 @@ def correlation_matrix(df: pd.DataFrame, method: str = "pearson") -> pd.DataFram
 
     Methods:
         - 'pearson': Standard correlation coefficient. Measures linear correlation.
-        - 'spearman': Spearman rank correlation. Measures monotonic relationships (it means it assesses how well the relationship between two variables can be described using a monotonic function).
+        - 'spearman': Spearman rank correlation. Measures monotonic relationships.
         - 'kendall': Kendall Tau correlation. Measures ordinal association between two variables.
 
     Advice:
@@ -346,7 +416,7 @@ def run_kmeans(
         n_clusters=n_clusters,
         random_state=random_state,
         n_init=n_init,
-        max_iter=300
+        max_iter=300,
     )
 
     labels = km.fit_predict(Xs)
@@ -355,8 +425,8 @@ def run_kmeans(
     if return_model:
         return series, km
 
-
     return series
+
 
 def run_tsne(
     X: pd.DataFrame, n_components: int = 2, perplexity: float = 30.0
@@ -470,3 +540,207 @@ def plot_3d(
     ax.set_zlabel(cols[2])
     plt.tight_layout()
     plt.show()
+
+
+# ============================================================
+# Scaffolds & structure plots
+# ============================================================
+
+
+def smiles_to_mols(smiles: Iterable[str]) -> List[Chem.Mol]:
+    """
+    Convert SMILES iterable to valid RDKit molecules.
+    Args:
+        smiles: Iterable of SMILES strings
+    Returns:
+        List of RDKit Mol objects
+
+    Example:
+        mols = smiles_to_mols(["CCO", "c1ccccc1", "invalid_smiles"])
+
+    if we have a Pandas with a SMILES column, we can do:
+        mols = smiles_to_mols(df["SMILES"])
+
+    then we add the column to the dataframe:
+        df["Molecule"] = mols
+
+    """
+    mols = []
+    for smi in smiles:
+        mol = Chem.MolFromSmiles(smi)
+        if mol is not None:
+            mols.append(mol)
+    return mols
+
+
+def plot_molecules(
+    mols: List[Chem.Mol],
+    legends: List[str] | None = None,
+    n_cols: int = 5,
+    mol_size: tuple = (200, 200),
+):
+    """
+    Plot a grid of molecules.
+    Args:
+        mols: List of RDKit Mol objects
+        legends: Optional list of legends for each molecule
+        n_cols: Number of columns in the grid
+        mol_size: Size of each molecule image (width, height)
+    Returns:
+        RDKit image object with the plotted molecules
+
+    example:
+        img = plot_molecules(mol_list, legends=["Mol1", "Mol2"], n_cols=3)
+        img.show()
+    """
+    return Draw.MolsToGridImage(
+        mols,
+        molsPerRow=n_cols,
+        subImgSize=mol_size,
+        legends=legends,
+        useSVG=False,
+    )
+
+
+def get_scaffold(mol: Chem.Mol) -> str | None:
+    """
+    Return Bemis–Murcko scaffold as SMILES.
+
+    Args:
+        mol: RDKit Mol object
+    Returns:
+        Scaffold SMILES or None if not found
+
+    Example:
+        scaffold_smi = get_scaffold(mol)
+
+
+    """
+    try:
+        scaffold = MurckoScaffold.GetScaffoldForMol(mol)
+        if scaffold.GetNumAtoms() == 0:
+            return None
+        return Chem.MolToSmiles(scaffold, canonical=True)
+    except Exception:
+        return None
+
+
+def compute_scaffolds(smiles: Iterable[str]) -> pd.Series:
+    """
+    Compute Bemis–Murcko scaffolds for a list of SMILES strings.
+
+    Args:
+        smiles: Iterable of SMILES strings
+
+    Returns:
+        Pandas Series of scaffold SMILES
+
+    Example:
+        scaffold_series = compute_scaffolds(smiles_list)
+
+    """
+
+    mols = smiles_to_mols(smiles)
+    scaffolds = [get_scaffold(m) for m in mols]
+
+    return pd.Series(scaffolds, name="scaffold").dropna()
+
+
+def plot_scaffold_frequencies(
+    scaffold_series: pd.Series,
+    top_n: int = 10,
+):
+    """
+    Barplot of most frequent Bemis–Murcko scaffolds.
+    Args:
+        scaffold_series: Series of scaffold SMILES
+        top_n: Number of top scaffolds to plot
+    Returns:
+        None (displays plot)
+    """
+    counts = scaffold_series.value_counts().head(top_n)
+
+    plt.figure(figsize=(6, 4))
+    plt.barh(range(len(counts)), counts.values)
+    plt.yticks(range(len(counts)), counts.index)
+    plt.xlabel("Count")
+    plt.title("Top Bemis–Murcko scaffolds")
+    plt.gca().invert_yaxis()
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_top_scaffolds(
+    scaffold_series: pd.Series,
+    top_n: int = 12,
+    n_cols: int = 4,
+):
+    """
+    Plot the most frequent Bemis–Murcko scaffolds.
+
+    Args:
+        scaffold_series: Series of scaffold SMILES
+        top_n: Number of top scaffolds to plot
+        n_cols: Number of columns in the grid plot
+    Returns:
+        RDKit image object with the plotted scaffolds
+
+    example:
+        img = plot_top_scaffolds(scaffold_series, top_n=9, n_cols=3)
+        img.show()
+
+    """
+    top_scaffolds = scaffold_series.value_counts().head(top_n).index
+    mols = [Chem.MolFromSmiles(smi) for smi in top_scaffolds]
+    legends = [f"n={scaffold_series.value_counts()[smi]}" for smi in top_scaffolds]
+
+    return plot_molecules(mols, legends=legends, n_cols=n_cols)
+
+
+def scaffold_diversity(scaffold_series: pd.Series) -> dict:
+    """
+    Basic scaffold diversity metrics.
+
+    Args:
+        scaffold_series: Series of scaffold SMILES
+
+    Returns:
+        Dictionary with diversity metrics
+    Example:
+        metrics = scaffold_diversity(scaffold_series)
+    """
+    n_mols = scaffold_series.shape[0]
+    counts = scaffold_series.value_counts()
+
+    return {
+        "n_molecules": n_mols,  # Total number of molecules, are really the number of SMILES processed?
+        "n_scaffolds": counts.size,
+        "scaffold_to_mol_ratio": counts.size / n_mols,
+        "top_scaffold_fraction": counts.iloc[0] / n_mols,
+    }
+
+
+def intra_scaffold_similarity(smiles: List[str], radius=2, nbits=2048):
+    """
+    Compute pairwise Tanimoto similarities within a set of molecules sharing the same scaffold.
+
+    Args:
+        smiles: List of SMILES strings
+        radius: Radius of the Morgan fingerprint (default: 2)
+        nbits: Number of bits in the fingerprint (default: 2048)
+    Returns:
+        Numpy array of pairwise Tanimoto similarities
+
+    Example:
+        sims = intra_scaffold_similarity(smiles_list)
+
+    """
+
+    mols = smiles_to_mols(smiles)
+    fps = [AllChem.GetMorganFingerprintAsBitVect(m, radius, nBits=nbits) for m in mols]
+
+    sims = []
+    for i in range(len(fps)):
+        sims.extend(DataStructs.BulkTanimotoSimilarity(fps[i], fps[i + 1 :]))
+
+    return np.array(sims)

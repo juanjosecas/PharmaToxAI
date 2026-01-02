@@ -163,23 +163,65 @@ def load_data(
     if suffix in [".csv", ".tsv"]:
         df = load_csv_tsv(path, sep=sep, encoding=encoding, **kwargs)
         return df
-    elif suffix == ".parquet":
+    if suffix == ".parquet":
         df = _load_parquet(path, **kwargs)
         return df
-    elif suffix in [".xlsx", ".xls"]:
+    if suffix in [".xlsx", ".xls"]:
         df = _load_excel(path, **kwargs)
         return df
-    elif suffix == ".pkl":
+    if suffix == ".pkl":
         df = _load_pickle(path, **kwargs)
         return df
-    elif suffix in [".h5", ".hdf5"]:
+    if suffix in [".h5", ".hdf5"]:
         df = _load_hdf(path, **kwargs)
         return df
-    else:
-        raise ValueError(f"Unsupported file format: {suffix}")
-    
+
+    raise ValueError(f"Unsupported file format: {suffix}")
+
     if validate:
         validate_dataframe(df)
-    
+
     return df
 
+def save_data(
+    df: pd.DataFrame, path: str, sep: Optional[str] = None, encoding: Optional[str] = None, **kwargs
+) -> None:
+    """
+    Save a pandas DataFrame to various file formats.
+    Supported: .csv, .tsv, .parquet, .xlsx, .xls, .pkl, .h5, .hdf5
+
+    Args:
+        df: DataFrame to save
+        path: Path to save the file
+        sep: Separator for CSV/TSV (used if saving as CSV/TSV)
+        encoding: File encoding for CSV/TSV
+        **kwargs: Additional arguments passed to pandas writer
+    Raises:
+        ValueError: If file format is unsupported or saving fails
+    """
+
+    file_path = Path(path)
+    suffix = file_path.suffix.lower()
+
+    try:
+        if suffix in [".csv", ".tsv"]:
+            if sep is None:
+                sep = detect_separator(path, encoding)
+            df.to_csv(path, sep=sep, encoding=encoding, index=False, **kwargs)
+            return
+        if suffix == ".parquet":
+            df.to_parquet(path, **kwargs)
+            return
+        if suffix in [".xlsx", ".xls"]:
+            df.to_excel(path, index=False, **kwargs)
+            return
+        if suffix == ".pkl":
+            df.to_pickle(path, **kwargs)
+            return
+        if suffix in [".h5", ".hdf5"]:
+            df.to_hdf(path, key='data', index=False, **kwargs)
+            return
+
+        raise ValueError(f"Unsupported file format: {suffix}")
+    except Exception as e:
+        raise ValueError(f"Failed to save DataFrame to {path}: {e}")

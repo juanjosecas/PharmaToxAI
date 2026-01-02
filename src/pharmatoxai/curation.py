@@ -29,17 +29,19 @@ class PharmaToxCurator:
     ):
         # Configuración
         self.keep_stereo = keep_stereo
-        self.remove_hs   = remove_hs
-        self.tautomers   = tautomers
-        self.neutral     = neutral
+        self.remove_hs = remove_hs
+        self.tautomers = tautomers
+        self.neutral = neutral
 
         # Inicializadores RDKit (crear una sola vez)
         self._normalizer = ST.Normalizer()
-        self._reionizer  = ST.Reionizer()
-        self._uncharger  = ST.Uncharger()
-        self._largest    = ST.LargestFragmentChooser()
-        self._metal      = ST.MetalDisconnector()
-        self._tauto      = ST.TautomerEnumerator() if hasattr(ST, "TautomerEnumerator") else None
+        self._reionizer = ST.Reionizer()
+        self._uncharger = ST.Uncharger()
+        self._largest = ST.LargestFragmentChooser()
+        self._metal = ST.MetalDisconnector()
+        self._tauto = (
+            ST.TautomerEnumerator() if hasattr(ST, "TautomerEnumerator") else None
+        )
 
     def curate(self, smiles: str) -> Optional[str]:
         if not isinstance(smiles, str) or not smiles:
@@ -125,6 +127,7 @@ def stdsmi(
 
     return df
 
+
 def deduplicate_smiles(
     df: pd.DataFrame,
     smiles_col: str = "SMILES",
@@ -161,7 +164,7 @@ def deduplicate_smiles(
         df_clean = df_clean.groupby(smiles_col, as_index=False).agg({target_col: agg_func})
     else:
         df_clean = df_clean.drop_duplicates(subset=[smiles_col])
-    
+
     print(f"Duplicados eliminados con {method}: {len(df) - len(df_clean)}")
 
     return df_clean

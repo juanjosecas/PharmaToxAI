@@ -1,84 +1,37 @@
-# Contributing to PharmaToxAI
+# Contributing
 
-We welcome contributions to PharmaToxAI! This document provides guidelines for contributing to the project.
-
-## How to Contribute
-
-1. **Fork the repository** on GitHub
-2. **Clone your fork** locally
-3. **Create a new branch** for your feature or bugfix
-4. **Make your changes** and commit them with clear messages
-5. **Push to your fork** and submit a pull request
+Thanks for your interest in contributing to PharmaToxAI.
 
 ## Development Setup
 
 ```bash
-# Clone the repository
 git clone https://github.com/juanjosecas/PharmaToxAI.git
 cd PharmaToxAI
-
-# Create a virtual environment
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
 pip install -r requirements.txt
-
-# Install in development mode
-pip install -e .
 ```
 
-## Code Style
+## Module Layout
 
-- Follow PEP 8 style guidelines
-- Use meaningful variable and function names
-- Add docstrings to all functions and classes
-- Keep functions focused and modular
+The library follows a QSAR workflow-aligned layout:
 
-## Testing
+- `pharmatoxai.data_io` - Data loading
+- `pharmatoxai.curation` - SMILES curation
+- `pharmatoxai.featurization` - Descriptors and fingerprints
+- `pharmatoxai.feature_cleaning` - Descriptor cleaning
+- `pharmatoxai.splitting` - Train/test splitting
+- `pharmatoxai.training` - Model training
+- `pharmatoxai.evaluation` - Metrics and applicability domain
+- `pharmatoxai.eda` - EDA, plots, scaffolds
+- `pharmatoxai.alerts` - Chemical alerts
 
-Before submitting a pull request:
+Use these modules directly; legacy wrapper modules were removed.
 
-1. Ensure all existing functionality still works
-2. Add tests for new features
-3. Run the example script: `python example.py`
-4. Test notebooks if you modified them
+## Style Notes
 
-## Documentation
+- Keep functions focused and composable.
+- Avoid adding new module wrappers; extend the consolidated modules instead.
+- Prefer explicit imports from module files in examples and docs.
 
-- Update README.md if you add new features
-- Add docstrings to new functions and classes
-- Update notebooks if relevant
-- Comment complex code sections
+## Tests
 
-## Pull Request Guidelines
-
-- Provide a clear description of the changes
-- Reference any related issues
-- Ensure code passes syntax checks
-- Keep pull requests focused on a single feature/fix
-
-## Reporting Issues
-
-When reporting issues, please include:
-
-- A clear description of the problem
-- Steps to reproduce the issue
-- Expected vs. actual behavior
-- Python version and dependency versions
-- Error messages and stack traces
-
-## Feature Requests
-
-We welcome feature requests! Please:
-
-- Check if the feature already exists
-- Provide a clear use case
-- Explain why it would be valuable
-- Suggest implementation approaches if possible
-
-## Questions?
-
-Open an issue with the "question" label for any questions about contributing.
-
-Thank you for contributing to PharmaToxAI!
+If you add tests, keep them aligned with the new module paths.

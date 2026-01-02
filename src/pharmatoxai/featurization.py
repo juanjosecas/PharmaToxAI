@@ -17,6 +17,11 @@ def calculate_custom_descriptors(mol) -> dict:
     """
     Custom 2D descriptors NOT provided directly by RDKit.
     Assumes sanitized 2D molecule.
+
+    Example:
+        from rdkit import Chem
+        mol = Chem.MolFromSmiles("CCO")
+        desc = calculate_custom_descriptors(mol)
     """
     from rdkit.Chem import Lipinski, rdMolDescriptors
 
@@ -60,6 +65,9 @@ def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
 
     Returns:
         Dictionary of descriptor names and values or None if invalid
+
+    Example:
+        desc = calculate_2d_descriptors("CCO")
     """
     try:
         from rdkit import Chem
@@ -121,6 +129,9 @@ def calculate_all_rdkit_2d_descriptors(smiles: str) -> Optional[dict]:
 
     Returns:
         dict {descriptor_name: value} or None if SMILES is invalid
+
+    Example:
+        desc = calculate_all_rdkit_2d_descriptors("CCO")
     """
     global _RDKit_DESC_LIST
     from rdkit import Chem
@@ -157,6 +168,9 @@ def calculate_descriptors_dataframe(
 
     Returns:
         Dataframe with descriptor features as columns
+
+    Example:
+        df_desc = calculate_descriptors_dataframe(df, smiles_col="SMILES")
     """
     descriptors_list = []
     valid_indices = []
@@ -197,6 +211,9 @@ def get_lipinski_violations(smiles: str) -> int:
 
     Returns:
         Number of violations (0-4)
+
+    Example:
+        violations = get_lipinski_violations("CCO")
     """
     try:
         from rdkit import Chem
@@ -247,6 +264,9 @@ def generate_morgan_fingerprints(
 
     Returns:
         Numpy array of fingerprint bits or None if invalid
+
+    Example:
+        fp = generate_morgan_fingerprints("CCO", radius=2, n_bits=2048)
     """
     try:
         from rdkit import Chem
@@ -282,6 +302,9 @@ def generate_fmorgan_fingerprints_list(
         n_bits: Number of bits in the fingerprint (default: 2048)
     Returns:
         List of numpy arrays of fingerprint bits or None for invalid SMILES
+
+    Example:
+        fps = generate_fmorgan_fingerprints_list(["CCO", "c1ccccc1"])
     """
     fingerprints = []
     for smiles in smiles_list:
@@ -300,6 +323,9 @@ def generate_maccs_fingerprints(
         smiles: Input SMILES string
     Returns:
         Numpy array of fingerprint bits or None if invalid
+
+    Example:
+        fp = generate_maccs_fingerprints("CCO")
     """
     try:
         from rdkit import Chem
@@ -331,6 +357,9 @@ def generate_fmaccs_fingerprints_list(
         smiles_list: List of input SMILES strings
     Returns:
         List of numpy arrays of fingerprint bits or None for invalid SMILES
+
+    Example:
+        fps = generate_fmaccs_fingerprints_list(["CCO", "c1ccccc1"])
     """
     fingerprints = []
     for smiles in smiles_list:
@@ -357,6 +386,9 @@ def generate_fingerprints_dataframe(
 
     Returns:
         Dataframe with fingerprint features as columns
+
+    Example:
+        fp_df = generate_fingerprints_dataframe(df, smiles_col="SMILES", type="morgan")
     """
     fingerprints = []
     valid_indices = []
@@ -431,6 +463,9 @@ def calculate_jaccard_distance(fp1: np.ndarray, fp2: np.ndarray) -> float:
 
     Returns:
         Jaccard distance (1 - Jaccard similarity)
+
+    Example:
+        d = calculate_jaccard_distance(fp1, fp2)
     """
     intersection = np.sum(np.logical_and(fp1, fp2))
     union = np.sum(np.logical_or(fp1, fp2))

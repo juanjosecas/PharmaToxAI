@@ -30,16 +30,34 @@ from sklearn.linear_model import Ridge, Lasso, LinearRegression
  
 
 def _load_xgboost():
+    """
+    Import and return the XGBRegressor class.
+
+    Example:
+        XGBRegressor = _load_xgboost()
+    """
     from xgboost import XGBRegressor
     return XGBRegressor
 
 
 def _load_lightgbm():
+    """
+    Import and return the LGBMRegressor class.
+
+    Example:
+        LGBMRegressor = _load_lightgbm()
+    """
     from lightgbm import LGBMRegressor
     return LGBMRegressor
 
 
 def _load_catboost():
+    """
+    Import and return the CatBoostRegressor class.
+
+    Example:
+        CatBoostRegressor = _load_catboost()
+    """
     from catboost import CatBoostRegressor
     return CatBoostRegressor
 
@@ -53,6 +71,9 @@ def get_default_params(model_type: str) -> Dict[str, list]:
 
     Returns:
         Dictionary of hyperparameter grids
+
+    Example:
+        grid = get_default_params("random_forest")
     """
     if model_type.lower() == "xgboost":
         return {
@@ -124,6 +145,12 @@ def train_model(
     model_type: str = "random_forest",
     **kwargs,
 ) -> Any:
+    """
+    Train a regression model with optional scaling and default params.
+
+    Example:
+        model = train_model(X_train, y_train, model_type="random_forest")
+    """
     model_type = model_type.lower()
 
     # 1. Definición de modelos con parámetros de eficiencia por defecto
@@ -206,7 +233,12 @@ def train_model(
 
 
 def _print_interpretability(model: Any, feature_names: pd.Index):
-    """Función auxiliar para extraer métricas de importancia."""
+    """
+    Print basic interpretability information if available.
+
+    Example:
+        _print_interpretability(model, X_train.columns)
+    """
     if hasattr(model, "feature_importances_"):
         importances = model.feature_importances_
         indices = np.argsort(importances)[::-1][:10]
@@ -245,6 +277,9 @@ def grid_search_cv(
 
     Returns:
         Tuple of (best model, best parameters)
+
+    Example:
+        model, params = grid_search_cv(X_train, y_train, model_type="svr")
     """
     # Get base model
     if model_type.lower() == "xgboost":
@@ -478,6 +513,9 @@ def optimize_in_memory(
 
     Returns:
         (modelo optimizado, mejores parámetros)
+
+    Example:
+        model_opt, params = optimize_in_memory(model, X_train, y_train, "xgboost")
     """
     print(f"Optimizando {type(model).__name__} en memoria...")
 
@@ -501,6 +539,9 @@ def optimize_model(
 ) -> Tuple[Any, Dict]:
     """
     Optimiza modelo desde archivo O memoria.
+
+    Example:
+        model_opt, params = optimize_model(model, X_train, y_train, "xgboost")
     """
     if model_path:  # Cargar de archivo
         import pickle
@@ -551,6 +592,11 @@ def save_experiment(
 
     Returns:
         Dict con paths de archivos guardados
+
+    Example:
+        saved = save_experiment(
+            model, X_train, X_test, y_train, y_test, experiment_name="exp_v1"
+        )
     """
     # Crear carpeta con timestamp
     if experiment_name is None:

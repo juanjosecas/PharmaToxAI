@@ -16,6 +16,10 @@ class PharmaToxCurator:
       → (RemoveHs opcional)
       → Tautomer Canonicalization
       → SMILES canónico isomérico
+
+    Example:
+        curator = PharmaToxCurator(keep_stereo=True, neutral=True)
+        clean = curator.curate("C[N+](C)(C)C.Cl")
     """
 
     def __init__(
@@ -49,6 +53,12 @@ class PharmaToxCurator:
         )
 
     def curate(self, smiles: str) -> Optional[str]:
+        """
+        Curate a SMILES string using RDKit standardization steps.
+
+        Example:
+            clean = curator.curate("O=C([O-])C.[Na+]")
+        """
         if not isinstance(smiles, str) or not smiles:
             return None
 
@@ -109,6 +119,9 @@ def stdsmi(
 
     Parameters adicionales se pasan a PharmaToxCurator:
       keep_stereo, remove_hs, tautomers, neutral
+
+    Example:
+        df_clean = stdsmi(df, smiles_col="SMILES", neutral=True)
     """
     worker = PharmaToxCurator(**curator_kwargs)
     df = df.copy()
@@ -150,6 +163,9 @@ def deduplicate_smiles(
 
     Returns:
         DataFrame sin filas duplicadas basadas en SMILES
+
+    Example:
+        df_unique = deduplicate_smiles(df, smiles_col="SMILES", target_col="Activity")
     """
     df_clean = df.copy()
     if target_col and target_col in df_clean.columns:

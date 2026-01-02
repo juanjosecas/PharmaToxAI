@@ -25,6 +25,9 @@ def detect_separator(path: str, encoding: Optional[str] = None) -> str:
 
     Raises:
         ValueError: If separator detection fails
+
+    Example:
+        sep = detect_separator("data.csv")
     """
     separators = [",", ";", "\t", "|"]
     max_cols = 0
@@ -72,6 +75,9 @@ def load_csv_tsv(
 
     Raises:
         ValueError: If file cannot be loaded
+
+    Example:
+        df = load_csv_tsv("data.tsv")
     """
     if sep is None:
         sep = detect_separator(path, encoding)
@@ -84,7 +90,12 @@ def load_csv_tsv(
 
 
 def _load_parquet(path: str, **kwargs) -> pd.DataFrame:
-    """Load Parquet file."""
+    """
+    Load Parquet file.
+
+    Example:
+        df = _load_parquet("data.parquet")
+    """
     try:
         return pd.read_parquet(path, **kwargs)
     except Exception as e:
@@ -92,7 +103,12 @@ def _load_parquet(path: str, **kwargs) -> pd.DataFrame:
 
 
 def _load_excel(path: str, **kwargs) -> pd.DataFrame:
-    """Load Excel file."""
+    """
+    Load Excel file.
+
+    Example:
+        df = _load_excel("data.xlsx")
+    """
     try:
         return pd.read_excel(path, **kwargs)
     except Exception as e:
@@ -100,7 +116,12 @@ def _load_excel(path: str, **kwargs) -> pd.DataFrame:
 
 
 def _load_pickle(path: str, **kwargs) -> pd.DataFrame:
-    """Load pickle file."""
+    """
+    Load pickle file.
+
+    Example:
+        df = _load_pickle("data.pkl")
+    """
     try:
         return pd.read_pickle(path, **kwargs)
     except Exception as e:
@@ -108,7 +129,12 @@ def _load_pickle(path: str, **kwargs) -> pd.DataFrame:
 
 
 def _load_hdf(path: str, **kwargs) -> pd.DataFrame:
-    """Load HDF5 file."""
+    """
+    Load HDF5 file.
+
+    Example:
+        df = _load_hdf("data.h5")
+    """
     try:
         return pd.read_hdf(path, **kwargs)
     except Exception as e:
@@ -128,6 +154,9 @@ def validate_dataframe(df: pd.DataFrame) -> None:
 
     Raises:
         ValueError: If validation fails
+
+    Example:
+        validate_dataframe(df)
     """
     if len(df.columns) == 0:
         raise ValueError("DataFrame has no columns")
@@ -154,6 +183,9 @@ def load_data(
 
     Raises:
         ValueError: If file format is unsupported or loading fails
+
+    Example:
+        df = load_data("data.csv")
     """
     file_path = Path(path)
     if not file_path.exists():
@@ -198,6 +230,9 @@ def save_data(
         **kwargs: Additional arguments passed to pandas writer
     Raises:
         ValueError: If file format is unsupported or saving fails
+
+    Example:
+        save_data(df, "data.parquet")
     """
 
     file_path = Path(path)

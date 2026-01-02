@@ -20,6 +20,9 @@ def remove_columns(X: pd.DataFrame, columns_to_remove: List[str]) -> pd.DataFram
         columns_to_remove: List of column names to remove
     Returns:
         DataFrame with specified columns removed
+
+    Example:
+        cleaned = remove_columns(X, ["MolWt", "LogP"])
     """
     X_clean = X.copy()
     X_clean = X_clean.drop(columns=columns_to_remove, errors="ignore")
@@ -35,6 +38,9 @@ def remove_nan_inf(X: pd.DataFrame) -> pd.DataFrame:
 
     Returns:
         DataFrame with columns containing NaN or inf removed
+
+    Example:
+        cleaned = remove_nan_inf(X)
     """
     X_clean = X.copy()
     X_clean = X_clean.replace([np.inf, -np.inf], np.nan)
@@ -52,6 +58,9 @@ def remove_low_variance(X: pd.DataFrame, threshold: float = 0.0) -> pd.DataFrame
 
     Returns:
         DataFrame with low-variance columns removed
+
+    Example:
+        cleaned = remove_low_variance(X, threshold=0.01)
     """
     X_clean = X.copy()
     variances = X_clean.var(ddof=0)
@@ -72,6 +81,9 @@ def remove_correlated(X: pd.DataFrame, threshold: float = 0.95) -> pd.DataFrame:
 
     Returns:
         DataFrame with highly correlated columns removed
+
+    Example:
+        cleaned = remove_correlated(X, threshold=0.9)
     """
     X_clean = X.copy()
     corr_matrix = X_clean.corr().abs()
@@ -99,6 +111,9 @@ def clean_vif(X: pd.DataFrame, vif_threshold: float = 10.0) -> pd.DataFrame:
 
     Returns:
         DataFrame with high-VIF columns removed
+
+    Example:
+        cleaned = clean_vif(X, vif_threshold=5.0)
     """
     from statsmodels.stats.outliers_influence import variance_inflation_factor
 
@@ -146,6 +161,14 @@ def clean_descriptors(
 
     Returns:
         Cleaned DataFrame
+
+    Example:
+        cleaned = clean_descriptors(
+            X,
+            var_threshold=0.01,
+            corr_threshold=0.9,
+            vif_threshold=5.0,
+        )
     """
     X_clean = remove_nan_inf(X)
     X_clean = remove_low_variance(X_clean, threshold=var_threshold)
@@ -161,6 +184,11 @@ class DataCleaner:
     Simple modular cleaning for QSAR train/test datasets.
     Handles df_features with 'source' column (train/test).
     Each cleaning step is optional. Fully customizable ignore columns.
+
+    Example:
+        cleaner = DataCleaner(smiles_col="SMILES", target_col="Activity")
+        df_features = cleaner.load_features(train_df, test_df)
+        df_clean, results = cleaner.run_pipeline(df_features)
     """
 
     def __init__(
@@ -181,7 +209,12 @@ class DataCleaner:
     def load_features(
         self, train_df: pd.DataFrame, test_df: pd.DataFrame
     ) -> pd.DataFrame:
-        """Load train+test into df_features with source column."""
+        """
+        Load train+test into a single feature DataFrame with a source column.
+
+        Example:
+            df_features = cleaner.load_features(train_df, test_df)
+        """
         # Only numeric common features
         num_cols_train = train_df.select_dtypes(include=[np.number]).columns
         common_features = [col for col in num_cols_train if col in test_df.columns]
@@ -204,7 +237,12 @@ class DataCleaner:
         return df_features
 
     def impute_median(self, df_features: pd.DataFrame) -> pd.DataFrame:
-        """Impute with TRAIN median only (no data leakage)."""
+        """
+        Impute with TRAIN median only (no data leakage).
+
+        Example:
+            df_features = cleaner.impute_median(df_features)
+        """
         train_data = df_features[df_features["source"] == "train"]
         X_cols = train_data.columns.drop("source")
 
@@ -218,7 +256,12 @@ class DataCleaner:
     def variance_filter(
         self, df_features: pd.DataFrame, threshold: float = 0.01, apply: bool = True
     ) -> pd.DataFrame:
-        """Remove low variance features (optional)."""
+        """
+        Remove low variance features (optional).
+
+        Example:
+            df_features = cleaner.variance_filter(df_features, threshold=0.02)
+        """
         if not apply:
             return df_features
         from sklearn.feature_selection import VarianceThreshold
@@ -240,7 +283,12 @@ class DataCleaner:
         threshold: float = 0.95,
         apply: bool = True,
     ) -> pd.DataFrame:
-        """Remove highly correlated features (optional)."""
+        """
+        Remove highly correlated features (optional).
+
+        Example:
+            df_features = cleaner.correlation_filter(df_features, threshold=0.9)
+        """
         if not apply:
             return df_features
 
@@ -264,7 +312,12 @@ class DataCleaner:
         contamination: float = 0.05,
         apply: bool = True,
     ) -> pd.DataFrame:
-        """Remove outliers from TRAIN only (optional, no test contamination)."""
+        """
+        Remove outliers from TRAIN only (optional, no test contamination).
+
+        Example:
+            df_features = cleaner.outlier_removal(df_features, contamination=0.03)
+        """
         if not apply:
             return df_features
         from sklearn.ensemble import IsolationForest
@@ -295,6 +348,16 @@ class DataCleaner:
     ) -> Tuple[pd.DataFrame, Dict]:
         """
         Complete but modular pipeline. Every step optional.
+
+        Example:
+            df_features = cleaner.load_features(train_df, test_df)
+            df_clean, results = cleaner.run_pipeline(
+                df_features,
+                impute=True,
+                variance=True,
+                correlation=True,
+                outliers=True,
+            )
         """
         df = df_features.copy()
 

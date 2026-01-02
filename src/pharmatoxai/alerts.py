@@ -25,6 +25,9 @@ def has_quaternary_ammonium(mol) -> bool:
 
     Note: This is a simple implementation and may not cover all edge cases.
 
+    Example:
+        flag = has_quaternary_ammonium(mol)
+
     """
     import rdkit.Chem as Chem
 
@@ -39,6 +42,12 @@ def has_quaternary_ammonium(mol) -> bool:
 
 
 def total_formal_charge(mol) -> int:
+    """
+    Sum formal charges across all atoms in the molecule.
+
+    Example:
+        charge = total_formal_charge(mol)
+    """
     return sum(atom.GetFormalCharge() for atom in mol.GetAtoms())
 
 
@@ -60,6 +69,9 @@ def lipinski_violations(mol) -> int:
     - H-bond acceptors <= 10 
     
     If no heavy atoms, returns np.nan.
+
+    Example:
+        v = lipinski_violations(mol)
     """
 
     import numpy as np
@@ -93,6 +105,9 @@ def veber_violation(mol) -> int:
 
     Returns 1 if violation occurs, else 0.
 
+    Example:
+        v = veber_violation(mol)
+
     """
     from rdkit.Chem import Lipinski, MolSurf
     tpsa = MolSurf.TPSA(mol)
@@ -109,6 +124,9 @@ def charge_alerts(mol) -> Dict[str, int]:
     - FormalChargeTotal: total formal charge of the molecule
     - HasQuaternaryAmmonium: 1 if quaternary ammonium present, else 0. Redundant  with has_quaternary_ammonium() I know
     - HasMultipleCharges: 1 if total formal charge magnitude > 1, else 0
+
+    Example:
+        alerts = charge_alerts(mol)
     """
     return {
         "FormalChargeTotal": total_formal_charge(mol),
@@ -126,6 +144,9 @@ def size_alerts(mol) -> Dict[str, int]:
     Returns:
     - TooHeavy_MW600: 1 if molecular weight > 600, else 0
     - TooManyHeavyAtoms_60: 1 if heavy atom count > 60, else 0
+
+    Example:
+        alerts = size_alerts(mol)
     """
     from rdkit import Chem
     from rdkit.Chem import Lipinski

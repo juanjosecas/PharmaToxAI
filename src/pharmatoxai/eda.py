@@ -41,6 +41,9 @@ def configure_columns(
 
     Raises:
         ValueError: If columns don't exist in DataFrame
+
+    Example:
+        cfg = configure_columns(df, smiles_col="SMILES", target_col="Activity")
     """
     if smiles_col not in df.columns:
         raise ValueError(f"SMILES column '{smiles_col}' not found in DataFrame")
@@ -109,6 +112,9 @@ def target_summary(df: pd.DataFrame, target_col: str) -> Dict[str, Any]:
 
     Raises:
         ValueError: If column doesn't exist or is empty
+
+    Example:
+        summary = target_summary(df, target_col="Activity")
     """
     if target_col not in df.columns:
         raise ValueError(f"Target column '{target_col}' not found in DataFrame")
@@ -145,6 +151,12 @@ def target_summary(df: pd.DataFrame, target_col: str) -> Dict[str, Any]:
 
 
 def detect_variable_type(series: pd.Series) -> str:
+    """
+    Detect whether a variable is continuous or categorical.
+
+    Example:
+        vtype = detect_variable_type(df["Activity"])
+    """
     if pd.api.types.is_numeric_dtype(series):
         return "continuous"
     return "categorical"
@@ -188,6 +200,12 @@ def summarize_continuous(series: pd.Series) -> Dict[str, float]:
 
 
 def summarize_categorical(series: pd.Series) -> Dict[str, Any]:
+    """
+    Summarize a categorical variable.
+
+    Example:
+        summary = summarize_categorical(df["Assay"])
+    """
     nan_count = series.isna().sum()
 
     s = series.dropna()
@@ -243,6 +261,13 @@ def correlation_matrix(df: pd.DataFrame, method: str = "pearson") -> pd.DataFram
 
 
 def plot_correlation_matrix(corr: pd.DataFrame, figsize=(8, 7), *kwargs) -> None:
+    """
+    Plot a correlation heatmap from a correlation matrix.
+
+    Example:
+        corr = correlation_matrix(df)
+        plot_correlation_matrix(corr)
+    """
     plt.figure(figsize=figsize)
     sns.heatmap(corr, cmap="coolwarm", center=0, square=True)
     plt.tight_layout()
@@ -424,6 +449,16 @@ def run_kmeans(
 def run_tsne(
     X: pd.DataFrame, n_components: int = 2, perplexity: float = 30.0
 ) -> pd.DataFrame:
+    """
+    Run t-SNE on scaled numeric features.
+
+    Example:
+        tsne_df = run_tsne(df_numeric, n_components=2, perplexity=30.0)
+        plt.scatter(tsne_df["tSNE1"], tsne_df["tSNE2"], s=10)
+        plt.xlabel("tSNE1")
+        plt.ylabel("tSNE2")
+        plt.show()
+    """
     scaler = StandardScaler()
     Xs = scaler.fit_transform(X.values)
 
@@ -442,6 +477,16 @@ def run_tsne(
 def run_umap(
     X: pd.DataFrame, n_components: int = 2, metric: str = "euclidean"
 ) -> pd.DataFrame:
+    """
+    Run UMAP on scaled numeric features.
+
+    Example:
+        umap_df = run_umap(df_numeric, n_components=2)
+        plt.scatter(umap_df["UMAP1"], umap_df["UMAP2"], s=10)
+        plt.xlabel("UMAP1")
+        plt.ylabel("UMAP2")
+        plt.show()
+    """
     import umap
     scaler = StandardScaler()
     Xs = scaler.fit_transform(X.values)
@@ -465,6 +510,16 @@ def run_umap(
 def chemical_space_embedding(
     X_fp: pd.DataFrame, method: str = "umap", metric: str = "jaccard"
 ) -> pd.DataFrame:
+    """
+    Embed fingerprint space using UMAP or t-SNE.
+
+    Example:
+        emb = chemical_space_embedding(fp_df, method="umap", metric="jaccard")
+        plt.scatter(emb["Dim1"], emb["Dim2"], s=10)
+        plt.xlabel("Dim1")
+        plt.ylabel("Dim2")
+        plt.show()
+    """
     if method == "umap":
         import umap
         reducer = umap.UMAP(
@@ -493,6 +548,12 @@ def chemical_space_embedding(
 def plot_histogram(
     series: pd.Series, bins=30, title=None, kde=True, figsize=(8, 7)
 ) -> None:
+    """
+    Plot a histogram for a series.
+
+    Example:
+        plot_histogram(df["Activity"], bins=30)
+    """
     plt.figure(figsize=figsize)
     sns.histplot(series.dropna(), bins=bins, kde=kde)
     plt.title(title if title else series.name)
@@ -501,6 +562,12 @@ def plot_histogram(
 
 
 def plot_scatter(x: pd.Series, y: pd.Series, color: Optional[pd.Series] = None) -> None:
+    """
+    Scatter plot with optional color mapping.
+
+    Example:
+        plot_scatter(df["MolWt"], df["Activity"])
+    """
     plt.figure()
     if color is not None:
         plt.scatter(x, y, c=color, cmap="viridis", s=15)
@@ -516,6 +583,12 @@ def plot_scatter(x: pd.Series, y: pd.Series, color: Optional[pd.Series] = None) 
 def plot_3d(
     df: pd.DataFrame, cols: List[str], color: Optional[pd.Series] = None
 ) -> None:
+    """
+    3D scatter plot from three columns.
+
+    Example:
+        plot_3d(pca_df, cols=["PC1", "PC2", "PC3"])
+    """
     if len(cols) != 3:
         raise ValueError("cols must have length 3")
 
@@ -656,6 +729,9 @@ def plot_scaffold_frequencies(
         top_n: Number of top scaffolds to plot
     Returns:
         None (displays plot)
+
+    Example:
+        plot_scaffold_frequencies(scaffold_series, top_n=10)
     """
     counts = scaffold_series.value_counts().head(top_n)
 
@@ -754,6 +830,9 @@ def _nearest_neighbor_similarity(
     Compute the nearest-neighbor Tanimoto similarity for each SMILES string.
 
     Invalid SMILES receive NaN. For a single valid molecule, the score is NaN.
+
+    Example:
+        sims = _nearest_neighbor_similarity(["CCO", "c1ccccc1"])
     """
     from rdkit import Chem
     from rdkit.Chem import AllChem, DataStructs
@@ -802,6 +881,9 @@ def structural_outliers(
 
     Returns:
         List of SMILES strings that are considered structural outliers
+
+    Example:
+        outliers = structural_outliers(smiles, threshold=0.2)
     """
     sims = _nearest_neighbor_similarity(smiles, radius=radius, nbits=nbits)
     outlier_mask = np.isnan(sims) | (sims < threshold)
@@ -831,6 +913,9 @@ def structural_outlier_df(
 
     Returns:
         DataFrame containing outlier flag and similarity score columns
+
+    Example:
+        df_flagged = structural_outlier_df(df, threshold=0.2, smiles_col="SMILES")
     """
     if smiles_col not in df.columns:
         raise ValueError(f"SMILES column '{smiles_col}' not found in DataFrame")

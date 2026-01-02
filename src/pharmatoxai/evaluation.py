@@ -35,6 +35,12 @@ ad["OOD"] = ad["AD_violations"] >= 2
 def concordance_correlation_coefficient(
     y_true: np.ndarray, y_pred: np.ndarray
 ) -> float:
+    """
+    Compute the concordance correlation coefficient (CCC).
+
+    Example:
+        ccc = concordance_correlation_coefficient(y_true, y_pred)
+    """
     mean_true = np.mean(y_true)
     mean_pred = np.mean(y_pred)
 
@@ -51,6 +57,12 @@ def concordance_correlation_coefficient(
 
 
 def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, float]:
+    """
+    Compute common regression metrics (R2, RMSE, MAE, CCC, Pearson, Spearman).
+
+    Example:
+        metrics = calculate_metrics(y_true, y_pred)
+    """
     pearson_r, _ = stats.pearsonr(y_true, y_pred)
     spearman_r, _ = stats.spearmanr(y_true, y_pred)
 
@@ -69,6 +81,12 @@ def evaluate_model(
     X_test: pd.DataFrame,
     y_test: pd.Series,
 ) -> Dict[str, float]:
+    """
+    Evaluate a fitted model on a test set.
+
+    Example:
+        metrics = evaluate_model(model, X_test, y_test)
+    """
     y_pred = model.predict(X_test)
     return calculate_metrics(y_test.values, y_pred)
 
@@ -83,6 +101,12 @@ def scale_train_test(
     X_test: pd.DataFrame,
     scaler: Any | None = None,
 ) -> Tuple[np.ndarray, np.ndarray, Any]:
+    """
+    Scale train/test with a shared scaler (fit on train).
+
+    Example:
+        Z_tr, Z_te, scaler = scale_train_test(X_train, X_test)
+    """
     if scaler is None:
         scaler = StandardScaler().fit(X_train)
 
@@ -94,12 +118,24 @@ def scale_train_test(
 
 
 def hotelling_T2(Z_ref: np.ndarray, Z: np.ndarray) -> np.ndarray:
+    """
+    Compute Hotelling's T2 statistic for each row in Z.
+
+    Example:
+        t2 = hotelling_T2(Z_train, Z_test)
+    """
     cov = np.cov(Z_ref, rowvar=False)
     cov_inv = np.linalg.pinv(cov)
     return np.einsum("ij,jk,ik->i", Z, cov_inv, Z)
 
 
 def mahalanobis2_robust(Z_ref: np.ndarray, Z: np.ndarray) -> np.ndarray:
+    """
+    Compute robust Mahalanobis distance using MinCovDet.
+
+    Example:
+        md2 = mahalanobis2_robust(Z_train, Z_test)
+    """
     mcd = MinCovDet().fit(Z_ref)
     return mcd.mahalanobis(Z)
 
@@ -109,6 +145,12 @@ def knn_mean_distance(
     Z: np.ndarray,
     k: int = 5,
 ) -> np.ndarray:
+    """
+    Compute mean kNN distance to the reference set.
+
+    Example:
+        knn = knn_mean_distance(Z_train, Z_test, k=5)
+    """
     k = min(k, len(Z_ref))
     nn = NearestNeighbors(n_neighbors=k, metric="euclidean").fit(Z_ref)
     d, _ = nn.kneighbors(Z, return_distance=True)
@@ -125,6 +167,12 @@ def calibrate_ad_thresholds(
     alpha: float = 0.975,
     k: int = 5,
 ) -> Dict[str, float]:
+    """
+    Calibrate AD thresholds from training data.
+
+    Example:
+        thresholds = calibrate_ad_thresholds(Z_train, alpha=0.975, k=5)
+    """
     p = Z_train.shape[1]
 
     T2 = hotelling_T2(Z_train, Z_train)
@@ -145,6 +193,12 @@ def applicability_domain_flags(
     thresholds: Dict[str, float],
     k: int = 5,
 ) -> pd.DataFrame:
+    """
+    Compute AD distances and binary flags for the test set.
+
+    Example:
+        flags = applicability_domain_flags(Z_train, Z_test, thresholds, k=5)
+    """
     T2 = hotelling_T2(Z_train, Z_test)
     MD2 = mahalanobis2_robust(Z_train, Z_test)
     KNN = knn_mean_distance(Z_train, Z_test, k=k)
@@ -238,6 +292,9 @@ def prediction_interval_from_ensemble(
     """
     Prediction intervals from ensemble predictions.
     predictions: shape (n_models, n_samples)
+
+    Example:
+        lower, upper = prediction_interval_from_ensemble(preds, confidence=0.9)
     """
     mean = predictions.mean(axis=0)
     std = predictions.std(axis=0)
@@ -256,6 +313,12 @@ def classification_metrics(
     y_pred: np.ndarray,
     proba: np.ndarray | None = None,
 ) -> Dict[str, float]:
+    """
+    Compute classification metrics with optional AUC.
+
+    Example:
+        metrics = classification_metrics(y_true, y_pred, proba=y_proba)
+    """
     from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 
     metrics = {

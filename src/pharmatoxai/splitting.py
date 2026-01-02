@@ -5,10 +5,21 @@ from sklearn.model_selection import train_test_split
 
 
 def _get_return_values(df, train_idx, test_idx):
-    """Helper para estandarizar la salida."""
+    """
+    Helper para estandarizar la salida.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = _get_return_values(df, train_idx, test_idx)
+    """
     return pd.Index(train_idx), pd.Index(test_idx), df.loc[train_idx], df.loc[test_idx]
 
 def stratified_split(df, target_col, test_size=0.2, n_bins=10, random_state=42):
+    """
+    Split with stratification over binned target values.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = stratified_split(df, "Activity")
+    """
     df_clean = df.dropna(subset=[target_col])
     y_binned = pd.qcut(df_clean[target_col], q=n_bins, labels=False, duplicates="drop")
     
@@ -18,6 +29,12 @@ def stratified_split(df, target_col, test_size=0.2, n_bins=10, random_state=42):
     return _get_return_values(df, train_idx, test_idx)
 
 def scaffold_split(df, mol_col="mol", test_size=0.2, random_state=42):
+    """
+    Split by Bemis-Murcko scaffolds to reduce scaffold leakage.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = scaffold_split(df, mol_col="mol")
+    """
     from rdkit.Chem.Scaffolds import MurckoScaffold
     scaffolds = {}
     for idx, mol in zip(df.index, df[mol_col]):
@@ -42,10 +59,24 @@ def scaffold_split(df, mol_col="mol", test_size=0.2, random_state=42):
     return _get_return_values(df, train_indices, test_indices)
 
 def random_split(df, test_size=0.2, random_state=42):
+    """
+    Random train/test split.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = random_split(df, test_size=0.2)
+    """
     train_idx, test_idx = train_test_split(df.index, test_size=test_size, random_state=random_state)
     return _get_return_values(df, train_idx, test_idx)
 
 def split_dataset(df, target_col, mol_col="mol", method="stratified", test_size=0.2, n_bins=10, random_state=42):
+    """
+    Dispatch split strategy by name.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = split_dataset(
+            df, target_col="Activity", method="scaffold"
+        )
+    """
     methods = {
         "stratified": lambda: stratified_split(df, target_col, test_size, n_bins, random_state),
         "scaffold":   lambda: scaffold_split(df, mol_col, test_size, random_state),
@@ -58,6 +89,9 @@ def split_dataset(df, target_col, mol_col="mol", method="stratified", test_size=
 def scaffold_overlap(train_df: pd.DataFrame, test_df: pd.DataFrame, mol_col: str = "mol") -> dict:
     """
     Calcula el solapamiento de scaffolds Bemis-Murcko entre dos sets.
+
+    Example:
+        metrics = scaffold_overlap(train_df, test_df, mol_col="mol")
     """
     from rdkit.Chem.Scaffolds import MurckoScaffold
     def get_scaffolds(df):
@@ -88,6 +122,9 @@ def scaffold_overlap(train_df: pd.DataFrame, test_df: pd.DataFrame, mol_col: str
 def tanimoto_distance(train_df, test_df, mol_col="mol", radius=2, n_bits=2048):
     """
     Calcula la distancia de Tanimoto al vecino más cercano usando la nueva API de RDKit.
+
+    Example:
+        distances = tanimoto_distance(train_df, test_df, mol_col="mol")
     """
     from rdkit.Chem import rdFingerprintGenerator
     from rdkit import DataStructs

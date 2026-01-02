@@ -26,6 +26,7 @@ def has_quaternary_ammonium(mol) -> bool:
     Note: This is a simple implementation and may not cover all edge cases.
 
     """
+    import rdkit.Chem as Chem
 
     for atom in mol.GetAtoms():
         if (
@@ -521,3 +522,37 @@ def calculate_alerts(smiles: str) -> Dict[str, int] | None:
     alerts.update(structural_core_alerts(mol))
 
     return alerts
+
+def smarts_df(df, smiles_col: str) -> Dict[int, dict]:
+    """
+    Calculate SMARTS-based alerts for a dataframe column of SMILES strings.
+
+    adds the triggered smarts columns to the dataframe
+
+    Args:
+        df: DataFrame containing SMILES strings.
+        smiles_col: Name of the column with SMILES strings.
+
+    Returns:
+        Dictionary mapping DataFrame index to triggered SMARTS alerts.
+
+    """
+    import pandas as pd
+
+    from rdkit import Chem
+
+    results = {}
+    for idx, row in df.iterrows():
+        smiles = row[smiles_col]
+        alerts = smarts_alerts(Chem.MolFromSmiles(smiles))
+        results[idx] = alerts
+
+    # Create DataFrame from results
+    alerts_df = pd.DataFrame.from_dict(results, orient='index').fillna(0).astype(int)
+
+    # Merge with original DataFrame
+    df.reset_index(drop=True, inplace=True)
+    alerts_df.reset_index(drop=True, inplace=True)
+    df_alerts = pd.concat([df, alerts_df], axis=1)
+
+    return df_alerts

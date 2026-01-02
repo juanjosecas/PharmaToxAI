@@ -745,3 +745,42 @@ def intra_scaffold_similarity(smiles: List[str], radius=2, nbits=2048):
         sims.extend(DataStructs.BulkTanimotoSimilarity(fps[i], fps[i + 1 :]))
 
     return np.array(sims)
+
+def structural_outliers(smiles: List[str], threshold: float) -> List[str]:
+    """
+    Identify structural outliers based on a given threshold.
+
+    Args:
+        smiles: List of SMILES strings
+        threshold: Tanimoto similarity threshold for identifying outliers
+
+    Returns:
+        List of SMILES strings that are considered structural outliers
+    """
+    outliers = []
+    sims = intra_scaffold_similarity(smiles)
+
+    for i, sim in enumerate(sims):
+        if sim < threshold:
+            outliers.append(smiles[i])
+
+    return outliers
+
+def structural_outlier_df(df: pd.DataFrame, threshold: float) -> pd.DataFrame:
+    """
+    Identify structural outliers in a DataFrame based on a given threshold.
+
+    Args:
+        df: DataFrame containing SMILES strings
+        threshold: Tanimoto similarity threshold for identifying outliers
+
+    Returns:
+        DataFrame containing a column with 0/1 indicating outliers
+    """
+    smiles = df["SMILES"].tolist()
+    outliers = structural_outliers(smiles, threshold)
+
+    df["Structural_Outlier"] = 0
+    df.loc[df["SMILES"].isin(outliers), "Structural_Outlier"] = 1
+
+    return df

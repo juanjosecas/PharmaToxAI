@@ -565,7 +565,7 @@ def smarts_df(df, smiles_col: str) -> Dict[int, dict]:
     results = {}
     for idx, row in df.iterrows():
         smiles = row[smiles_col]
-        alerts = smarts_alerts(Chem.MolFromSmiles(smiles))
+        alerts = calculate_alerts(smiles)
         results[idx] = alerts
 
     # Create DataFrame from results
@@ -577,3 +577,46 @@ def smarts_df(df, smiles_col: str) -> Dict[int, dict]:
     df_alerts = pd.concat([df, alerts_df], axis=1)
 
     return df_alerts
+
+
+def chemical_garbage(smiles: str) -> bool:
+    """
+    Detecta PAINS y otras estructuras problemáticas (basura química).
+    
+    Returns:
+        True si es basura (debe filtrarse), False si es aceptable.
+    """
+
+    from rdkit import Chem
+    from rdkit.Chem import FilterCatalog
+
+    mol = Chem.MolFromSmiles(smiles)
+    if not mol:
+        return True # SMILES inválido es basura por definición
+
+    # Cargar catálogo de PAINS (incluye A, B y C)
+    params = FilterCatalog.FilterCatalogParams()
+    params.AddCatalog(FilterCatalog.FilterCatalogParams.FilterCategory.PAINS)
+    catalog = FilterCatalog.FilterCatalog(params)
+
+    # 1. Chequeo de PAINS
+    if catalog.HasMatch(mol):
+        return True
+
+    # 2. Filtro manual de grupos altamente reactivos o inestables
+    # Haluros de ácido, aldehídos (reactivos), peróxidos, grupos nitroso
+    unwanted_smarts = [
+        '[C;H1,H2]=O',           # Aldehídos
+        'C(=O)[Cl,Br,I]',        # Haluros de ácido
+        'O-O',                   # Peróxidos
+        '[N;!R]-[N;!R]=O',       # Nitrosos
+        '[S&D2,S&D3,S&D4]-S',    # Disulfuros y polisulfuros
+        '[P,S,Cl,Br,I]-[P,S,Cl,Br,I]' # Enlaces heteroátomo-heteroátomo lábiles
+    ]
+    
+    for smarts in unwanted_smarts:
+        pattern = Chem.MolFromSmarts(smarts)
+        if mol.HasSubstructMatch(pattern):
+            return True
+
+    return False

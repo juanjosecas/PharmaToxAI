@@ -278,16 +278,9 @@ def plot_correlation_matrix(corr: pd.DataFrame, figsize=(8, 7), *kwargs) -> None
 # Dimensionality reduction & clustering
 # ============================================================
 
-
-def run_pca(X: pd.DataFrame, n_components: int = 3, scaler="standar") -> pd.DataFrame:
+def run_pca(X: pd.DataFrame, n_components: int = 3, scaler="standar") -> tuple:
     """
-    Perform PCA on the dataset.
-
-    Principal Component Analysis (PCA) is a dimensionality reduction technique
-    that transforms the data into a new coordinate system such that the greatest
-    variance by any projection of the data comes to lie on the first coordinate
-    (called the first principal component), the second greatest variance on the
-    second coordinate, and so on.
+    Perform PCA on the dataset with support for fingerprints and numpy arrays.
 
     Args:
         X: Input DataFrame with numeric features
@@ -295,52 +288,49 @@ def run_pca(X: pd.DataFrame, n_components: int = 3, scaler="standar") -> pd.Data
         scaler: Type of scaler to use ('standar', 'minmax', 'robust')
 
     Returns:
-        DataFrame with principal components as columns.
-        Also returns explained variance ratio and eigenvalues.
+        A tuple containing:
+            - DataFrame with principal components as columns
+            - Explained variance ratio
+            - Eigenvalues
 
     Example:
         pca_df, explained_variance, eigenvalues = run_pca(df_numeric, n_components=2, scaler='standar')
-        print(pca_df.head())
-        print("Explained Variance:", explained_variance)
-        print("Eigenvalues:", eigenvalues)
-
-        Basic plotting:
-        plt.scatter(pca_df['PC1'], pca_df['PC2'])
-        plt.xlabel('PC1')
-        plt.ylabel('PC2')
-        plt.show()
-
-
+        
     """
+    from sklearn.decomposition import PCA
+    from sklearn.preprocessing import StandardScaler, MinMaxScaler, RobustScaler
 
+    # 1. Manejo de escaladores (se añade None para fingerprints)
     if scaler == "standar":
-        scaler = StandardScaler()
+        sc = StandardScaler()
     elif scaler == "minmax":
-        from sklearn.preprocessing import MinMaxScaler
-
-        scaler = MinMaxScaler()
+        sc = MinMaxScaler()
     elif scaler == "robust":
-        from sklearn.preprocessing import RobustScaler
-
-        scaler = RobustScaler()
+        sc = RobustScaler()
+    elif scaler is None:
+        sc = None
     else:
-        raise ValueError("scaler must be 'standar', 'minmax', or 'robust'")
+        raise ValueError("scaler must be 'standar', 'minmax', 'robust' or None")
 
-    Xs = scaler.fit_transform(X.values)
+    # 2. Manejo robusto de la entrada (evita el AttributeError de .values)
+    X_input = X.values if hasattr(X, 'values') else X
+    indices = X.index if hasattr(X, 'index') else None
 
+    # 3. Aplicar escalado solo si se solicita
+    Xs = sc.fit_transform(X_input) if sc else X_input
+
+    # 4. Ejecución de PCA
     pca = PCA(n_components=n_components, random_state=42)
     Z = pca.fit_transform(Xs)
 
     cols = [f"PC{i + 1}" for i in range(n_components)]
-
-    # Explained variance ratio can be useful for analysis
+    
+    # Retorno estructurado como DataFrame
+    pca_df = pd.DataFrame(Z, index=indices, columns=cols)
     explained_variance = pca.explained_variance_ratio_
-
-    # eigenvalues can also be informative
     eigenvalues = pca.singular_values_
 
-    return pd.DataFrame(Z, index=X.index, columns=cols), explained_variance, eigenvalues
-
+    return pca_df, explained_variance, eigenvalues
 
 def run_kmeans(
     X: pd.DataFrame,
@@ -928,3 +918,70 @@ def structural_outlier_df(
     df[outlier_col] = outlier_mask.astype(int)
 
     return df
+
+# return an image object of a molecule
+def smiles_to_image(smiles: str):
+    """
+    Convert a SMILES string to a molecular image.
+
+    Args:
+        smiles: SMILES representation of the molecule
+
+    Returns:
+        Image object of the molecule
+
+    """
+    from rdkit import Chem
+    from rdkit.Chem import Draw
+
+    # Generar objeto RDKit Mol
+    mol = Chem.MolFromSmiles(smiles)
+    if not mol:
+        return None
+    
+    # Retornar imagen PIL directamente
+    return Draw.MolToImage(mol)
+
+
+def draw_fingerprint_bit(smiles: str, bit_id: int, radius: int = 2):
+    """
+    Colorea el fragmento responsable de un bit específico en un Morgan Fingerprint.
+    """
+
+    from rdkit import Chem
+    from rdkit.Chem import AllChem, Draw
+
+    mol = Chem.MolFromSmiles(smiles)
+    if not mol:
+        return None
+
+    # Info para recuperar el mapeo de bits a átomos
+    bit_info = {}
+    _ = AllChem.GetMorganFingerprintAsBitVect(mol, radius=radius, bitInfo=bit_info)
+
+    if bit_id not in bit_info:
+        # El bit no está presente en la molécula
+        return Draw.MolToImage(mol)
+
+    # Obtener el primer ejemplo (enlace/átomo central) del bit
+    # bit_info[bit_id] devuelve tuplas (atom_idx, radius)
+    atom_idx, r = bit_info[bit_id][0]
+
+    # Obtener el entorno del bit
+    if r > 0:
+        env = Chem.FindAtomEnvironmentOfRadiusN(mol, r, atom_idx)
+        amap = {}
+        submol = Chem.PathToSubmol(mol, env, atomMap=amap)
+        atoms_to_highlight = list(amap.keys())
+        bonds_to_highlight = env
+    else:
+        atoms_to_highlight = [atom_idx]
+        bonds_to_highlight = []
+
+    # Generar la imagen con los highlights
+    return Draw.MolToImage(
+        mol, 
+        highlightAtoms=atoms_to_highlight, 
+        highlightBonds=bonds_to_highlight,
+        size=(400, 400)
+    )

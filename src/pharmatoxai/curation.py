@@ -1,7 +1,5 @@
 from typing import Optional
 import pandas as pd
-from rdkit import Chem
-from rdkit.Chem.MolStandardize import rdMolStandardize as ST
 
 
 class PharmaToxCurator:
@@ -27,6 +25,11 @@ class PharmaToxCurator:
         tautomers: bool = True,
         neutral: bool = False,
     ):
+        from rdkit import Chem
+        from rdkit.Chem.MolStandardize import rdMolStandardize as ST
+
+        self._Chem = Chem
+        self._ST = ST
         # Configuración
         self.keep_stereo = keep_stereo
         self.remove_hs = remove_hs
@@ -34,13 +37,15 @@ class PharmaToxCurator:
         self.neutral = neutral
 
         # Inicializadores RDKit (crear una sola vez)
-        self._normalizer = ST.Normalizer()
-        self._reionizer = ST.Reionizer()
-        self._uncharger = ST.Uncharger()
-        self._largest = ST.LargestFragmentChooser()
-        self._metal = ST.MetalDisconnector()
+        self._normalizer = self._ST.Normalizer()
+        self._reionizer = self._ST.Reionizer()
+        self._uncharger = self._ST.Uncharger()
+        self._largest = self._ST.LargestFragmentChooser()
+        self._metal = self._ST.MetalDisconnector()
         self._tauto = (
-            ST.TautomerEnumerator() if hasattr(ST, "TautomerEnumerator") else None
+            self._ST.TautomerEnumerator()
+            if hasattr(self._ST, "TautomerEnumerator")
+            else None
         )
 
     def curate(self, smiles: str) -> Optional[str]:
@@ -48,12 +53,12 @@ class PharmaToxCurator:
             return None
 
         try:
-            mol = Chem.MolFromSmiles(smiles, sanitize=True)
+            mol = self._Chem.MolFromSmiles(smiles, sanitize=True)
             if mol is None:
                 return None
 
             # 1) Cleanup general (PASO CRÍTICO)
-            mol = ST.Cleanup(mol)
+            mol = self._ST.Cleanup(mol)
 
             # 2) Desconectar metal–ligando
             mol = self._metal.Disconnect(mol)
@@ -71,19 +76,19 @@ class PharmaToxCurator:
 
             # 6) Quitar Hs explícitos (opcional, recomendado para ML)
             if self.remove_hs:
-                mol = Chem.RemoveHs(mol)
+                mol = self._Chem.RemoveHs(mol)
 
             # 7) Canonizar tautómeros (opcional)
             if self.tautomers and self._tauto is not None:
                 mol = self._tauto.Canonicalize(mol)
 
             # 8) Asegurar estereoquímica
-            Chem.AssignStereochemistry(
+            self._Chem.AssignStereochemistry(
                 mol, cleanIt=True, force=True, flagPossibleStereoCenters=True
             )
 
             # 9) Exportar SMILES canónico
-            return Chem.MolToSmiles(
+            return self._Chem.MolToSmiles(
                 mol,
                 canonical=True,
                 isomericSmiles=self.keep_stereo,

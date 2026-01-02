@@ -5,8 +5,6 @@ No modeling. No scoring. No magic.
 
 from typing import Dict
 import numpy as np
-from rdkit import Chem
-from rdkit.Chem import Lipinski, Crippen, MolSurf
 
 
 # -------------------------
@@ -14,7 +12,7 @@ from rdkit.Chem import Lipinski, Crippen, MolSurf
 # -------------------------
 
 
-def has_quaternary_ammonium(mol: Chem.Mol) -> bool:
+def has_quaternary_ammonium(mol) -> bool:
 
     """
     Detect quaternary ammonium groups (N+ with 4 substituents).
@@ -39,7 +37,7 @@ def has_quaternary_ammonium(mol: Chem.Mol) -> bool:
     return False
 
 
-def total_formal_charge(mol: Chem.Mol) -> int:
+def total_formal_charge(mol) -> int:
     return sum(atom.GetFormalCharge() for atom in mol.GetAtoms())
 
 
@@ -48,7 +46,7 @@ def total_formal_charge(mol: Chem.Mol) -> int:
 # -------------------------
 
 
-def lipinski_violations(mol: Chem.Mol) -> int:
+def lipinski_violations(mol) -> int:
     """
     Lipinski Rule of Five violations.
 
@@ -84,7 +82,7 @@ def lipinski_violations(mol: Chem.Mol) -> int:
     return v
 
 
-def veber_violation(mol: Chem.Mol) -> int:
+def veber_violation(mol) -> int:
     """
     Veber rule violation:
     - TPSA > 140
@@ -95,13 +93,14 @@ def veber_violation(mol: Chem.Mol) -> int:
     Returns 1 if violation occurs, else 0.
 
     """
+    from rdkit.Chem import Lipinski, MolSurf
     tpsa = MolSurf.TPSA(mol)
     rot = Lipinski.NumRotatableBonds(mol)
 
     return int(tpsa > 140 or rot > 10)
 
 
-def charge_alerts(mol: Chem.Mol) -> Dict[str, int]:
+def charge_alerts(mol) -> Dict[str, int]:
     """
     Charge-related alerts.
 
@@ -117,7 +116,7 @@ def charge_alerts(mol: Chem.Mol) -> Dict[str, int]:
     }
 
 
-def size_alerts(mol: Chem.Mol) -> Dict[str, int]:
+def size_alerts(mol) -> Dict[str, int]:
     """
     Size-related red flags. Size can impact ADMET properties. Not necessarily bad, but worth noting. Probably if violates Lipinski too.
 
@@ -127,6 +126,8 @@ def size_alerts(mol: Chem.Mol) -> Dict[str, int]:
     - TooHeavy_MW600: 1 if molecular weight > 600, else 0
     - TooManyHeavyAtoms_60: 1 if heavy atom count > 60, else 0
     """
+    from rdkit import Chem
+    from rdkit.Chem import Lipinski
     mw = Chem.Descriptors.MolWt(mol)
     heavy = Lipinski.HeavyAtomCount(mol)
 
@@ -344,7 +345,7 @@ SMARTS_ALERTS = {
 }
 
 
-def smarts_alerts(mol: Chem.Mol) -> dict:
+def smarts_alerts(mol) -> dict:
     """
     Evaluate SMARTS-based structural alerts.
     Returns a dictionary of triggered alerts.
@@ -352,6 +353,7 @@ def smarts_alerts(mol: Chem.Mol) -> dict:
     """
     alerts = {}
 
+    from rdkit import Chem
     for name, smarts in SMARTS_ALERTS.items():
         patt = Chem.MolFromSmarts(smarts)
         if patt is None:
@@ -405,13 +407,14 @@ COVALENT_WARHEAD_SMARTS = {
 }
 
 
-def covalent_warhead_alerts(mol: Chem.Mol) -> dict:
+def covalent_warhead_alerts(mol) -> dict:
     """
     Detect covalent/reactive functional groups using SMARTS.
     Returns triggered alerts only.
     """
     alerts = {}
 
+    from rdkit import Chem
     for name, smarts in COVALENT_WARHEAD_SMARTS.items():
         patt = Chem.MolFromSmarts(smarts)
         if patt is None:
@@ -463,13 +466,14 @@ STRUCTURAL_CORE_SMARTS = {
 }
 
 
-def structural_core_alerts(mol: Chem.Mol) -> dict:
+def structural_core_alerts(mol) -> dict:
     """
     Detect common structural cores / scaffolds using SMARTS.
     Returns binary flags (0/1).
     """
     alerts = {}
 
+    from rdkit import Chem
     for name, smarts in STRUCTURAL_CORE_SMARTS.items():
         patt = Chem.MolFromSmarts(smarts)
         if patt is None:
@@ -490,6 +494,7 @@ def calculate_alerts(smiles: str) -> Dict[str, int] | None:
     """
     Calculate chemical alerts for a SMILES string.
     """
+    from rdkit import Chem
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         return None

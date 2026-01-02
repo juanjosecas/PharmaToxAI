@@ -2,7 +2,6 @@ from typing import Tuple
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
-from rdkit.Chem.Scaffolds import MurckoScaffold
 
 
 def _get_return_values(df, train_idx, test_idx):
@@ -19,6 +18,7 @@ def stratified_split(df, target_col, test_size=0.2, n_bins=10, random_state=42):
     return _get_return_values(df, train_idx, test_idx)
 
 def scaffold_split(df, mol_col="mol", test_size=0.2, random_state=42):
+    from rdkit.Chem.Scaffolds import MurckoScaffold
     scaffolds = {}
     for idx, mol in zip(df.index, df[mol_col]):
         s = MurckoScaffold.MurckoScaffoldSmiles(mol=mol) if mol else "invalid"
@@ -59,6 +59,7 @@ def scaffold_overlap(train_df: pd.DataFrame, test_df: pd.DataFrame, mol_col: str
     """
     Calcula el solapamiento de scaffolds Bemis-Murcko entre dos sets.
     """
+    from rdkit.Chem.Scaffolds import MurckoScaffold
     def get_scaffolds(df):
         s_set = set()
         for mol in df[mol_col]:

@@ -16,13 +16,6 @@ from sklearn.decomposition import PCA
 from sklearn.cluster import KMeans
 from sklearn.manifold import TSNE
 
-import umap
-
-from rdkit import Chem
-from rdkit.Chem import Draw
-from rdkit.Chem.Scaffolds import MurckoScaffold
-from rdkit.Chem import AllChem, DataStructs
-
 
 # ============================================================
 # Dataset inspection
@@ -449,6 +442,7 @@ def run_tsne(
 def run_umap(
     X: pd.DataFrame, n_components: int = 2, metric: str = "euclidean"
 ) -> pd.DataFrame:
+    import umap
     scaler = StandardScaler()
     Xs = scaler.fit_transform(X.values)
 
@@ -472,6 +466,7 @@ def chemical_space_embedding(
     X_fp: pd.DataFrame, method: str = "umap", metric: str = "jaccard"
 ) -> pd.DataFrame:
     if method == "umap":
+        import umap
         reducer = umap.UMAP(
             n_components=2,
             metric=metric,
@@ -547,7 +542,8 @@ def plot_3d(
 # ============================================================
 
 
-def smiles_to_mols(smiles: Iterable[str]) -> List[Chem.Mol]:
+def smiles_to_mols(smiles: Iterable[str]):
+    from rdkit import Chem
     """
     Convert SMILES iterable to valid RDKit molecules.
     Args:
@@ -574,11 +570,12 @@ def smiles_to_mols(smiles: Iterable[str]) -> List[Chem.Mol]:
 
 
 def plot_molecules(
-    mols: List[Chem.Mol],
+    mols,
     legends: List[str] | None = None,
     n_cols: int = 5,
     mol_size: tuple = (200, 200),
 ):
+    from rdkit.Chem import Draw
     """
     Plot a grid of molecules.
     Args:
@@ -602,7 +599,7 @@ def plot_molecules(
     )
 
 
-def get_scaffold(mol: Chem.Mol) -> str | None:
+def get_scaffold(mol) -> str | None:
     """
     Return Bemis–Murcko scaffold as SMILES.
 
@@ -617,6 +614,8 @@ def get_scaffold(mol: Chem.Mol) -> str | None:
 
     """
     try:
+        from rdkit.Chem.Scaffolds import MurckoScaffold
+        from rdkit import Chem
         scaffold = MurckoScaffold.GetScaffoldForMol(mol)
         if scaffold.GetNumAtoms() == 0:
             return None
@@ -691,6 +690,7 @@ def plot_top_scaffolds(
 
     """
     top_scaffolds = scaffold_series.value_counts().head(top_n).index
+    from rdkit import Chem
     mols = [Chem.MolFromSmiles(smi) for smi in top_scaffolds]
     legends = [f"n={scaffold_series.value_counts()[smi]}" for smi in top_scaffolds]
 
@@ -736,6 +736,7 @@ def intra_scaffold_similarity(smiles: List[str], radius=2, nbits=2048):
 
     """
 
+    from rdkit.Chem import AllChem, DataStructs
     mols = smiles_to_mols(smiles)
     fps = [AllChem.GetMorganFingerprintAsBitVect(m, radius, nBits=nbits) for m in mols]
 

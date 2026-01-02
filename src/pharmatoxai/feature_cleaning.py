@@ -8,8 +8,6 @@ No modeling, no feature engineering, no chemistry decisions.
 from typing import List, Tuple, Dict
 import numpy as np
 import pandas as pd
-from sklearn.feature_selection import VarianceThreshold
-from sklearn.ensemble import IsolationForest
 
 
 # removes custom columns
@@ -223,7 +221,7 @@ class DataCleaner:
         """Remove low variance features (optional)."""
         if not apply:
             return df_features
-
+        from sklearn.feature_selection import VarianceThreshold
         X = df_features.drop("source", axis=1)
         selector = VarianceThreshold(threshold=threshold)
         X_filtered = selector.fit_transform(X)
@@ -269,7 +267,7 @@ class DataCleaner:
         """Remove outliers from TRAIN only (optional, no test contamination)."""
         if not apply:
             return df_features
-
+        from sklearn.ensemble import IsolationForest
         train_data = df_features[df_features["source"] == "train"].drop(
             "source", axis=1
         )

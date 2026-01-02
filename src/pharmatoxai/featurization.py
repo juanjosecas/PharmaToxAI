@@ -2,29 +2,24 @@
 Feature generation utilities using RDKit (descriptors + fingerprints).
 """
 
-from typing import Optional, List
+from typing import Optional, List, TYPE_CHECKING
 import numpy as np
 import pandas as pd
-from rdkit import Chem
-from rdkit.Chem import (
-    Descriptors,
-    Lipinski,
-    Crippen,
-    MolSurf,
-    rdMolDescriptors,
-)
-from rdkit.Chem import AllChem
+
+if TYPE_CHECKING:
+    from rdkit import Chem
 
 
-# cachear lista una sola vez
-_RDKit_DESC_LIST = Descriptors.descList  # list of (name, func)
+_RDKit_DESC_LIST = None
 
 
-def calculate_custom_descriptors(mol: Chem.Mol) -> dict:
+def calculate_custom_descriptors(mol) -> dict:
     """
     Custom 2D descriptors NOT provided directly by RDKit.
     Assumes sanitized 2D molecule.
     """
+    from rdkit.Chem import Lipinski, rdMolDescriptors
+
     if mol is None:
         raise ValueError("mol is None")
 
@@ -67,6 +62,9 @@ def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
         Dictionary of descriptor names and values or None if invalid
     """
     try:
+        from rdkit import Chem
+        from rdkit.Chem import Descriptors, Lipinski, Crippen, MolSurf
+
         mol = Chem.MolFromSmiles(smiles)
         if mol is None:
             return None
@@ -124,11 +122,17 @@ def calculate_all_rdkit_2d_descriptors(smiles: str) -> Optional[dict]:
     Returns:
         dict {descriptor_name: value} or None if SMILES is invalid
     """
+    global _RDKit_DESC_LIST
+    from rdkit import Chem
+    from rdkit.Chem import Descriptors
+
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         return None
 
     values = {}
+    if _RDKit_DESC_LIST is None:
+        _RDKit_DESC_LIST = Descriptors.descList  # list of (name, func)
     for name, func in _RDKit_DESC_LIST:
         try:
             values[name] = func(mol)
@@ -195,6 +199,9 @@ def get_lipinski_violations(smiles: str) -> int:
         Number of violations (0-4)
     """
     try:
+        from rdkit import Chem
+        from rdkit.Chem import Descriptors, Lipinski, Crippen
+
         mol = Chem.MolFromSmiles(smiles)
         if mol is None:
             return -1
@@ -242,6 +249,9 @@ def generate_morgan_fingerprints(
         Numpy array of fingerprint bits or None if invalid
     """
     try:
+        from rdkit import Chem
+        from rdkit.Chem import AllChem
+
         mol = Chem.MolFromSmiles(smiles)
         if mol is None:
             return None
@@ -292,6 +302,9 @@ def generate_maccs_fingerprints(
         Numpy array of fingerprint bits or None if invalid
     """
     try:
+        from rdkit import Chem
+        from rdkit.Chem import AllChem
+
         mol = Chem.MolFromSmiles(smiles)
         if mol is None:
             return None

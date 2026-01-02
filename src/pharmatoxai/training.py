@@ -23,14 +23,25 @@ from sklearn.metrics import (
     explained_variance_score,
 )
 from sklearn.svm import SVR
-from xgboost import XGBRegressor
-from lightgbm import LGBMRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge, Lasso, LinearRegression
-from catboost import CatBoostRegressor
+ 
 
+def _load_xgboost():
+    from xgboost import XGBRegressor
+    return XGBRegressor
+
+
+def _load_lightgbm():
+    from lightgbm import LGBMRegressor
+    return LGBMRegressor
+
+
+def _load_catboost():
+    from catboost import CatBoostRegressor
+    return CatBoostRegressor
 
 
 def get_default_params(model_type: str) -> Dict[str, list]:
@@ -119,7 +130,7 @@ def train_model(
     # Estos se combinan con **kwargs (los kwargs del usuario tienen prioridad)
     configs = {
         "xgboost": {
-            "cls": XGBRegressor,
+            "cls": _load_xgboost,
             "params": {
                 "n_jobs": -1,
                 "random_state": 42,
@@ -129,7 +140,7 @@ def train_model(
             "needs_scaling": False,
         },
         "lgbm": {
-            "cls": LGBMRegressor,
+            "cls": _load_lightgbm,
             "params": {
                 "n_jobs": -1,
                 "random_state": 42,
@@ -139,7 +150,7 @@ def train_model(
             "needs_scaling": False,
         },
         "catboost": {
-            "cls": CatBoostRegressor,
+            "cls": _load_catboost,
             "params": {"random_seed": 42, "verbose": 0, "allow_writing_files": False},
             "needs_scaling": False,
         },
@@ -164,7 +175,11 @@ def train_model(
     selected = configs[model_type]
     # Merge de parámetros default con los del usuario
     final_params = {**selected["params"], **kwargs}
-    estimator = selected["cls"](**final_params)
+    if selected["cls"] in (_load_xgboost, _load_lightgbm, _load_catboost):
+        cls = selected["cls"]()
+    else:
+        cls = selected["cls"]
+    estimator = cls(**final_params)
 
     # 2. Construcción del Pipeline si requiere escalado
     if selected["needs_scaling"]:
@@ -233,19 +248,17 @@ def grid_search_cv(
     """
     # Get base model
     if model_type.lower() == "xgboost":
-        base_model = XGBRegressor(random_state=42)
+        base_model = _load_xgboost()(random_state=42)
     elif model_type.lower() == "svr":
         base_model = SVR()
     elif model_type.lower() == "lgbm":
-        base_model = LGBMRegressor(random_state=42, verbose=-1)
+        base_model = _load_lightgbm()(random_state=42, verbose=-1)
     elif model_type.lower() == "random_forest":
         from sklearn.ensemble import RandomForestRegressor
 
         base_model = RandomForestRegressor(random_state=42)
     elif model_type.lower() == "catboost":
-        from catboost import CatBoostRegressor
-
-        base_model = CatBoostRegressor(random_seed=42, verbose=0)
+        base_model = _load_catboost()(random_seed=42, verbose=0)
     elif model_type.lower() == "ridge":
         from sklearn.linear_model import Ridge
 

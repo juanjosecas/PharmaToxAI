@@ -290,18 +290,20 @@ def remove_outliers(
         raise ValueError(f"No valid values in target column '{target_col}'")
 
     # Set method-specific default thresholds
+    method_defaults = {
+        "iqr": 1.5,
+        "zscore": 3.0,
+        "modified_zscore": 3.5,
+        "percentile": 1.0,
+    }
+    
+    if method not in method_defaults:
+        valid_methods = "', '".join(method_defaults.keys())
+        raise ValueError(
+            f"Unknown method '{method}'. Choose from: '{valid_methods}'"
+        )
+    
     if threshold is None:
-        method_defaults = {
-            "iqr": 1.5,
-            "zscore": 3.0,
-            "modified_zscore": 3.5,
-            "percentile": 1.0,
-        }
-        if method not in method_defaults:
-            raise ValueError(
-                f"Unknown method '{method}'. Choose from: 'iqr', 'zscore', "
-                "'modified_zscore', 'percentile'"
-            )
         threshold = method_defaults[method]
 
     # Compute mask based on method
@@ -337,12 +339,6 @@ def remove_outliers(
         lower_bound = target_values.quantile(threshold / 100)
         upper_bound = target_values.quantile(1 - threshold / 100)
         mask = (df_clean[target_col] >= lower_bound) & (df_clean[target_col] <= upper_bound)
-
-    else:
-        raise ValueError(
-            f"Unknown method '{method}'. Choose from: 'iqr', 'zscore', "
-            "'modified_zscore', 'percentile'"
-        )
 
     # Preserve NaN values regardless of outlier status
     target_isna = df_clean[target_col].isna()

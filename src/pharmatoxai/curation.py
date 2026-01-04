@@ -296,13 +296,13 @@ def remove_outliers(
         "modified_zscore": 3.5,
         "percentile": 1.0,
     }
-    
+
     if method not in method_defaults:
         valid_methods = "', '".join(method_defaults.keys())
         raise ValueError(
             f"Unknown method '{method}'. Choose from: '{valid_methods}'"
         )
-    
+
     if threshold is None:
         threshold = method_defaults[method]
 

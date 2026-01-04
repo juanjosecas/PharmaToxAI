@@ -126,7 +126,7 @@ def train_qsar_model(
         print(f"[train_qsar_model] Scaling enabled for {model_type}")
     
     # Optional: RFE for feature selection (slow but removes irrelevant chemical fragments)
-    # TODO: RFE with tree models is expensive, maybe use feature_importances_ instead?
+    # Note: RFE with tree models is expensive - consider using feature_importances_ post-hoc instead
     if run_rfe:
         # Use a fast estimator for RFE to avoid slowdowns
         if model_type in ['xgboost', 'random_forest']:
@@ -159,8 +159,7 @@ def train_qsar_model(
         target_transformer = QuantileTransformer(output_distribution='normal', n_quantiles=min(n_samples, 1000), random_state=random_state)
         transformer_name = "QuantileTransformer"
     elif y_range > 100:
-        # Extreme range -> log transformation (but sklearn doesn't have FunctionTransformer in compose)
-        # Fallback to PowerTransformer which is similar
+        # Extreme range -> use PowerTransformer for robustness
         target_transformer = PowerTransformer(method='yeo-johnson', standardize=True)
         transformer_name = "PowerTransformer(extreme_range)"
     else:

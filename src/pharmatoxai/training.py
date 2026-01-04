@@ -46,15 +46,23 @@ def _get_model_instance(model_type: str, **kwargs):
     
     if model_type == "xgboost":
         from xgboost import XGBRegressor
-        return XGBRegressor(random_state=42, **kwargs)
+        defaults = {'random_state': 42}
+        defaults.update(kwargs)
+        return XGBRegressor(**defaults)
     elif model_type == "lgbm":
         from lightgbm import LGBMRegressor
-        return LGBMRegressor(random_state=42, verbose=-1, **kwargs)
+        defaults = {'random_state': 42, 'verbose': -1}
+        defaults.update(kwargs)
+        return LGBMRegressor(**defaults)
     elif model_type == "catboost":
         from catboost import CatBoostRegressor
-        return CatBoostRegressor(random_seed=42, verbose=0, **kwargs)
+        defaults = {'random_seed': 42, 'verbose': 0}
+        defaults.update(kwargs)
+        return CatBoostRegressor(**defaults)
     elif model_type == "random_forest":
-        return RandomForestRegressor(random_state=42, **kwargs)
+        defaults = {'random_state': 42}
+        defaults.update(kwargs)
+        return RandomForestRegressor(**defaults)
     elif model_type == "svr":
         return SVR(**kwargs)
     elif model_type == "ridge":

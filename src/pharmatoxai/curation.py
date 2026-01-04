@@ -305,8 +305,6 @@ def remove_outliers(
         threshold = method_defaults[method]
 
     # Compute mask based on method
-    target_isna = df_clean[target_col].isna()
-
     if method == "iqr":
         q1 = target_values.quantile(0.25)
         q3 = target_values.quantile(0.75)
@@ -328,6 +326,8 @@ def remove_outliers(
         mad = np.median(np.abs(target_values - median))
         if mad == 0:
             raise ValueError("MAD is zero, cannot compute modified Z-scores")
+        # 0.6745 is the 0.75 quantile of standard normal distribution
+        # Makes MAD consistent with standard deviation for normal distributions
         modified_z_scores = 0.6745 * np.abs((df_clean[target_col] - median) / mad)
         mask = modified_z_scores <= threshold
 
@@ -344,6 +344,8 @@ def remove_outliers(
             "'modified_zscore', 'percentile'"
         )
 
+    # Preserve NaN values regardless of outlier status
+    target_isna = df_clean[target_col].isna()
     df_clean = df_clean[mask | target_isna]
 
     return df_clean

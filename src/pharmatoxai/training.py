@@ -12,7 +12,6 @@ import os
 from datetime import datetime
 
 from sklearn.model_selection import GridSearchCV, cross_val_score, cross_validate
-from sklearn.metrics import make_scorer
 from sklearn.metrics import (
     r2_score,
     mean_squared_error,
@@ -22,8 +21,6 @@ from sklearn.metrics import (
     explained_variance_score,
 )
 from sklearn.svm import SVR
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge, Lasso, LinearRegression
 
@@ -31,36 +28,39 @@ from sklearn.linear_model import Ridge, Lasso, LinearRegression
 def _get_model_instance(model_type: str, **kwargs):
     """
     Create and return a model instance for the given model type.
-    
+
     Args:
         model_type: Type of model to instantiate
         **kwargs: Additional parameters to pass to the model constructor
-        
+
     Returns:
         Instantiated model object
-        
+
     Example:
         model = _get_model_instance('xgboost', random_state=42)
     """
     model_type = model_type.lower()
-    
+
     if model_type == "xgboost":
         from xgboost import XGBRegressor
-        defaults = {'random_state': 42}
+
+        defaults = {"random_state": 42}
         defaults.update(kwargs)
         return XGBRegressor(**defaults)
     elif model_type == "lgbm":
         from lightgbm import LGBMRegressor
-        defaults = {'random_state': 42, 'verbose': -1}
+
+        defaults = {"random_state": 42, "verbose": -1}
         defaults.update(kwargs)
         return LGBMRegressor(**defaults)
     elif model_type == "catboost":
         from catboost import CatBoostRegressor
-        defaults = {'random_seed': 42, 'verbose': 0}
+
+        defaults = {"random_seed": 42, "verbose": 0}
         defaults.update(kwargs)
         return CatBoostRegressor(**defaults)
     elif model_type == "random_forest":
-        defaults = {'random_state': 42}
+        defaults = {"random_state": 42}
         defaults.update(kwargs)
         return RandomForestRegressor(**defaults)
     elif model_type == "svr":
@@ -234,12 +234,15 @@ def train_model(
 
     selected = configs[model_type]
 
+    print(f"Model Selected: {selected}")
+
     # 3. Construcción del Pipeline de Features (Limpieza + Escalado)
     steps = [
         ("variance_selector", VarianceThreshold(threshold=0.01))
     ]  # Elimina cuasi-constantes
 
     if selected["needs_scaling"]:
+        print("Using Standard Scaler")
         steps.append(("scaler", StandardScaler()))
 
     # Instanciación del estimador base
@@ -264,6 +267,7 @@ def train_model(
     # 5. GridSearchCV para optimización de hiperparámetros
     if tune and selected["grid"]:
         # Mapeo de nombres para llegar al estimador dentro del pipeline y del meta-regresor
+        print("Tuning activated")
         param_grid = {
             f"regressor__regressor__{k}": v for k, v in selected["grid"].items()
         }

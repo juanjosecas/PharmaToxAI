@@ -347,23 +347,27 @@ class DataCleaner:
         corr_thresh: float = 0.95,
     ) -> Tuple[pd.DataFrame, Dict]:
         """
-        Complete but modular pipeline. Every step optional.
+        Complete but modular feature-cleaning pipeline.
 
-        Example:
-            df_features = cleaner.load_features(train_df, test_df)
-            df_clean, results = cleaner.run_pipeline(
-                df_features,
-                impute=True,
-                variance=True,
-                correlation=True,
-                outliers=True,
-            )
+        Steps are applied conditionally in a numerically stable order:
+            imputation → variance filter → correlation filter → outlier removal
+
+        Returns:
+            - full cleaned dataframe (including 'source')
+            - dictionary with train/test splits and metadata
         """
+        import logging
+
+        logger = logging.getLogger(__name__)
+
+        if "source" not in df_features.columns:
+            raise ValueError("Column 'source' is required ('train' / 'test').")
+
         df = df_features.copy()
 
-        # Logical order: outliers → impute → filters
-        if outliers:
-            df = self.outlier_removal(df)
+        # ------------------
+        # Pipeline steps
+        # ------------------
 
         if impute:
             df = self.impute_median(df)
@@ -374,20 +378,26 @@ class DataCleaner:
         if correlation:
             df = self.correlation_filter(df, corr_thresh)
 
-        # Return clean train/test splits
-        train_clean = df[df["source"] == "train"].drop("source", axis=1)
-        test_clean = df[df["source"] == "test"].drop("source", axis=1)
+        if outliers:
+            df = self.outlier_removal(df)
+
+        # ------------------
+        # Final splits
+        # ------------------
+
+        train_clean = df[df["source"] == "train"].drop(columns="source")
+        test_clean  = df[df["source"] == "test"].drop(columns="source")
 
         results = {
             "train_clean": train_clean,
             "test_clean": test_clean,
             "final_features": train_clean.columns.tolist(),
-            **self.results,
+            **dict(self.results),  # copia defensiva
         }
 
-        print("Pipeline completed")
-        print(f"Final train: {train_clean.shape}")
-        print(f"Final test: {test_clean.shape}")
+        logger.info("Pipeline completed")
+        logger.info(f"Final train shape: {train_clean.shape}")
+        logger.info(f"Final test shape: {test_clean.shape}")
 
         return df, results
 

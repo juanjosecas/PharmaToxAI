@@ -1,0 +1,64 @@
+name: pharmatoxai
+channels:
+  - conda-forge
+  - defaults
+
+dependencies:
+  # =========================
+  # Python
+  # =========================
+  - python=3.11
+
+  # =========================
+  # Core scientific computing
+  # =========================
+  - numpy>=1.26,<3.0
+  - pandas>=2.2.2
+  - scipy>=1.11
+  - statsmodels>=0.14
+  - joblib>=1.3
+
+  # =========================
+  # Machine learning
+  # =========================
+  - scikit-learn>=1.4
+  - xgboost>=2.0
+  - lightgbm>=4.0
+  - catboost>=1.2.5
+
+  # =========================
+  # Dimensionality reduction & visualization
+  # =========================
+  - umap-learn>=0.5.5
+  - matplotlib>=3.7
+  - seaborn>=0.13
+
+  # =========================
+  # Chemistry core
+  # =========================
+  - rdkit>=2023.9.1
+
+  # =========================
+  # Jupyter
+  # =========================
+  - jupyter
+  - ipykernel>=6.25
+
+  # =========================
+  # System-level dependencies
+  # =========================
+  - openjdk>=11   # requerido por PaDEL
+
+  # =========================
+  # pip-only packages
+  # =========================
+  - pip
+  - pip:
+      # Mordred moderno (NO usar mordred clásico)
+      - mordredcommunity[full]>=2.0.6
+
+      # PaDEL descriptors
+      - padelpy>=0.1.16
+
+      # Quantum ML descriptors
+      - qmdesc>=1.0.4

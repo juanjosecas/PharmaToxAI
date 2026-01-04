@@ -27,7 +27,11 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge, Lasso, LinearRegression
- 
+import time
+import pandas as pd
+import numpy as np
+from typing import Any, Dict, Optional
+
 
 def _load_xgboost():
     """
@@ -37,6 +41,7 @@ def _load_xgboost():
         XGBRegressor = _load_xgboost()
     """
     from xgboost import XGBRegressor
+
     return XGBRegressor
 
 
@@ -48,6 +53,7 @@ def _load_lightgbm():
         LGBMRegressor = _load_lightgbm()
     """
     from lightgbm import LGBMRegressor
+
     return LGBMRegressor
 
 
@@ -59,6 +65,7 @@ def _load_catboost():
         CatBoostRegressor = _load_catboost()
     """
     from catboost import CatBoostRegressor
+
     return CatBoostRegressor
 
 
@@ -143,93 +150,136 @@ def train_model(
     X_train: pd.DataFrame,
     y_train: pd.Series,
     model_type: str = "random_forest",
+    tune: bool = True,
     **kwargs,
 ) -> Any:
     """
-    Train a regression model with optional scaling and default params.
-
-    Example:
-        model = train_model(X_train, y_train, model_type="random_forest")
+    Entrena un modelo de regresión optimizado para QSAR/Toxicología.
+    Implementa normalización de target, limpieza de varianza y búsqueda de hiperparámetros.
     """
+    # 1. Lazy Imports Internos
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler, QuantileTransformer
+    from sklearn.feature_selection import VarianceThreshold
+    from sklearn.compose import TransformedTargetRegressor
+    from sklearn.model_selection import GridSearchCV
+    from sklearn.ensemble import RandomForestRegressor
+    from sklearn.svm import SVR
+    from sklearn.linear_model import Ridge, Lasso, LinearRegression
+
     model_type = model_type.lower()
 
-    # 1. Definición de modelos con parámetros de eficiencia por defecto
-    # Estos se combinan con **kwargs (los kwargs del usuario tienen prioridad)
+    # 2. Configuración de Modelos y Grillas de Búsqueda (Generalización)
     configs = {
         "xgboost": {
-            "cls": _load_xgboost,
-            "params": {
-                "n_jobs": -1,
-                "random_state": 42,
-                "tree_method": "hist",
-                "device": "cpu",
-            },
+            "cls": lambda: __import__("xgboost").XGBRegressor(
+                n_jobs=-1, random_state=42, tree_method="hist"
+            ),
             "needs_scaling": False,
+            "grid": {
+                "max_depth": [3, 5, 7],
+                "learning_rate": [0.01, 0.1],
+                "n_estimators": [100, 300],
+            },
         },
         "lgbm": {
-            "cls": _load_lightgbm,
-            "params": {
-                "n_jobs": -1,
-                "random_state": 42,
-                "verbose": -1,
-                "boost_from_average": True,
-            },
+            "cls": lambda: __import__("lightgbm").LGBMRegressor(
+                n_jobs=-1, random_state=42, verbose=-1
+            ),
             "needs_scaling": False,
+            "grid": {"num_leaves": [31, 62], "learning_rate": [0.01, 0.1]},
         },
         "catboost": {
-            "cls": _load_catboost,
-            "params": {"random_seed": 42, "verbose": 0, "allow_writing_files": False},
+            "cls": lambda: __import__("catboost").CatBoostRegressor(
+                random_seed=42, verbose=0, allow_writing_files=False
+            ),
             "needs_scaling": False,
+            "grid": {"depth": [4, 6], "iterations": [100, 200]},
         },
         "random_forest": {
-            "cls": RandomForestRegressor,
-            "params": {"n_jobs": -1, "random_state": 42},
+            "cls": lambda: RandomForestRegressor(n_jobs=-1, random_state=42),
             "needs_scaling": False,
+            "grid": {"max_depth": [10, 20, None], "min_samples_leaf": [1, 2, 4]},
         },
-        "svr": {"cls": SVR, "params": {"cache_size": 1000}, "needs_scaling": True},
-        "ridge": {"cls": Ridge, "params": {"random_state": 42}, "needs_scaling": True},
-        "lasso": {"cls": Lasso, "params": {"random_state": 42}, "needs_scaling": True},
-        "linear_regression": {
-            "cls": LinearRegression,
-            "params": {"n_jobs": -1},
+        "svr": {
+            "cls": lambda: SVR(cache_size=1000),
             "needs_scaling": True,
+            "grid": {"C": [0.1, 1, 10], "epsilon": [0.01, 0.1], "kernel": ["rbf"]},
+        },
+        "ridge": {
+            "cls": lambda: Ridge(random_state=42),
+            "needs_scaling": True,
+            "grid": {"alpha": [0.1, 1.0, 10.0, 100.0]},
+        },
+        "lasso": {
+            "cls": lambda: Lasso(random_state=42),
+            "needs_scaling": True,
+            "grid": {"alpha": [0.01, 0.1, 1.0]},
+        },
+        "linear_regression": {
+            "cls": lambda: LinearRegression(n_jobs=-1),
+            "needs_scaling": True,
+            "grid": {},
         },
     }
 
     if model_type not in configs:
-        raise ValueError(f"Unknown model type: {model_type}")
+        raise ValueError(f"Modelo desconocido: {model_type}")
 
     selected = configs[model_type]
-    # Merge de parámetros default con los del usuario
-    final_params = {**selected["params"], **kwargs}
-    if selected["cls"] in (_load_xgboost, _load_lightgbm, _load_catboost):
-        cls = selected["cls"]()
-    else:
-        cls = selected["cls"]
-    estimator = cls(**final_params)
 
-    # 2. Construcción del Pipeline si requiere escalado
+    # 3. Construcción del Pipeline de Features (Limpieza + Escalado)
+    steps = [
+        ("variance_selector", VarianceThreshold(threshold=0.01))
+    ]  # Elimina cuasi-constantes
+
     if selected["needs_scaling"]:
-        model = Pipeline([("scaler", StandardScaler()), ("regressor", estimator)])
-    else:
-        model = estimator
+        steps.append(("scaler", StandardScaler()))
 
-    # 3. Entrenamiento y Timing
-    start_time = time.perf_counter()
-    model.fit(X_train, y_train)
-    elapsed = time.perf_counter() - start_time
+    # Instanciación del estimador base
+    base_estimator = selected["cls"]()
+    # Merge de kwargs manuales sobre el estimador
+    base_estimator.set_params(**kwargs)
 
-    print(f"--- {model_type.upper()} trained in {elapsed:.4f}s ---")
+    steps.append(("regressor", base_estimator))
+    feature_pipeline = Pipeline(steps)
 
-    # 4. Inspección de Importancia/Coeficientes
-    # Extraer el estimador si está dentro de un Pipeline
-    actual_estimator = (
-        model.named_steps["regressor"] if isinstance(model, Pipeline) else model
+    # 4. TransformedTargetRegressor para manejar sesgos en toxicidad
+    # QuantileTransformer mapea a normal para estabilizar la varianza del error
+    model = TransformedTargetRegressor(
+        regressor=feature_pipeline,
+        transformer=QuantileTransformer(
+            output_distribution="normal",
+            n_quantiles=min(len(X_train), 500),
+            random_state=42,
+        ),
     )
 
-    _print_interpretability(actual_estimator, X_train.columns)
+    # 5. GridSearchCV para optimización de hiperparámetros
+    if tune and selected["grid"]:
+        # Mapeo de nombres para llegar al estimador dentro del pipeline y del meta-regresor
+        param_grid = {
+            f"regressor__regressor__{k}": v for k, v in selected["grid"].items()
+        }
 
-    return model
+        cv_model = GridSearchCV(
+            model,
+            param_grid=param_grid,
+            cv=5,
+            scoring="neg_mean_squared_error",
+            n_jobs=-1,
+        )
+    else:
+        cv_model = model
+
+    # 6. Entrenamiento y Timing
+    start_time = time.perf_counter()
+    cv_model.fit(X_train, y_train)
+    elapsed = time.perf_counter() - start_time
+
+    print(f"--- {model_type.upper()} finalizado en {elapsed:.2f}s ---")
+
+    return cv_model
 
 
 def _print_interpretability(model: Any, feature_names: pd.Index):

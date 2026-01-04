@@ -278,29 +278,51 @@ def plot_correlation_matrix(corr: pd.DataFrame, figsize=(8, 7), *kwargs) -> None
 # Dimensionality reduction & clustering
 # ============================================================
 
-def run_pca(X: pd.DataFrame, n_components: int = 3, scaler="standar") -> tuple:
-    """
-    Perform PCA on the dataset with support for fingerprints and numpy arrays.
 
-    Args:
-        X: Input DataFrame with numeric features
-        n_components: Number of principal components to compute
-        scaler: Type of scaler to use ('standar', 'minmax', 'robust')
+def run_pca(
+    X: pd.DataFrame,
+    n_components: int = 3,
+    scaler: str | None = "standar",
+    correct_nan: bool = True,
+    var_threshold: float = 1e-8,
+) -> tuple:
+    """
+    Perform PCA on a numeric dataset with optional NaN correction.
 
     Returns:
-        A tuple containing:
-            - DataFrame with principal components as columns
-            - Explained variance ratio
-            - Eigenvalues
-
-    Example:
-        pca_df, explained_variance, eigenvalues = run_pca(df_numeric, n_components=2, scaler='standar')
-        
+        - DataFrame with PCs
+        - explained variance ratio
+        - eigenvalues
     """
+    import numpy as np
+    import pandas as pd
     from sklearn.decomposition import PCA
     from sklearn.preprocessing import StandardScaler, MinMaxScaler, RobustScaler
 
-    # 1. Manejo de escaladores (se añade None para fingerprints)
+    # -------------------------
+    # 0. Force numeric
+    # -------------------------
+    X = X.apply(pd.to_numeric, errors="coerce")
+
+    # -------------------------
+    # 1. NaN / inf correction
+    # -------------------------
+    if correct_nan:
+        # replace inf
+        X = X.replace([np.inf, -np.inf], np.nan)
+
+        # drop quasi-constant columns (very important for PCA)
+        var = X.var(skipna=True)
+        keep = var > var_threshold
+        X = X.loc[:, keep]
+
+        # median imputation (EDA-safe)
+        med = X.median()
+        X = X.fillna(med)
+
+    # -------------------------
+    # 2. Scaler selection
+    # -------------------------
     if scaler == "standar":
         sc = StandardScaler()
     elif scaler == "minmax":
@@ -312,30 +334,38 @@ def run_pca(X: pd.DataFrame, n_components: int = 3, scaler="standar") -> tuple:
     else:
         raise ValueError("scaler must be 'standar', 'minmax', 'robust' or None")
 
-    # 2. Manejo robusto de la entrada (evita el AttributeError de .values)
-    X_input = X.values if hasattr(X, 'values') else X
-    indices = X.index if hasattr(X, 'index') else None
+    # -------------------------
+    # 3. Prepare input
+    # -------------------------
+    X_input = X.values
+    indices = X.index
 
-    # 3. Aplicar escalado solo si se solicita
+    # -------------------------
+    # 4. Scaling
+    # -------------------------
     Xs = sc.fit_transform(X_input) if sc else X_input
 
-    # 4. Ejecución de PCA
+    # -------------------------
+    # 5. PCA
+    # -------------------------
     pca = PCA(n_components=n_components, random_state=42)
     Z = pca.fit_transform(Xs)
 
-    cols = [f"PC{i + 1}" for i in range(n_components)]
-    
-    # Retorno estructurado como DataFrame
+    cols = [f"PC{i + 1}" for i in range(Z.shape[1])]
     pca_df = pd.DataFrame(Z, index=indices, columns=cols)
+
     explained_variance = pca.explained_variance_ratio_
     eigenvalues = pca.singular_values_
 
     return pca_df, explained_variance, eigenvalues
 
+
 def run_kmeans(
     X: pd.DataFrame,
     n_clusters: int,
     scaler="standar",
+    correct_nan: bool = True,
+    var_threshold: float = 1e-8,
     random_state=42,
     n_init=10,
     automatic_cluster_number: bool = False,
@@ -383,6 +413,27 @@ def run_kmeans(
 
     """
 
+    import numpy as np
+    import pandas as pd
+    from sklearn.decomposition import PCA
+    from sklearn.preprocessing import StandardScaler, MinMaxScaler, RobustScaler
+
+    # -------------------------
+    # 1. NaN / inf correction
+    # -------------------------
+    if correct_nan:
+        # replace inf
+        X = X.replace([np.inf, -np.inf], np.nan)
+
+        # drop quasi-constant columns (very important for PCA)
+        var = X.var(skipna=True)
+        keep = var > var_threshold
+        X = X.loc[:, keep]
+
+        # median imputation (EDA-safe)
+        med = X.median()
+        X = X.fillna(med)
+
     if scaler == "standar":
         scaler = StandardScaler()
     elif scaler == "minmax":
@@ -405,7 +456,9 @@ def run_kmeans(
         best_k = 2
         best_score = -1
         for k in range(2, max_k + 1):
-            km = KMeans(n_clusters=k, random_state=random_state, n_init=n_init, max_iter=300)
+            km = KMeans(
+                n_clusters=k, random_state=random_state, n_init=n_init, max_iter=300
+            )
             labels = km.fit_predict(Xs)
             score = silhouette_score(Xs, labels)
             if score > best_score:
@@ -478,6 +531,7 @@ def run_umap(
         plt.show()
     """
     import umap
+
     scaler = StandardScaler()
     Xs = scaler.fit_transform(X.values)
 
@@ -512,6 +566,7 @@ def chemical_space_embedding(
     """
     if method == "umap":
         import umap
+
         reducer = umap.UMAP(
             n_components=2,
             metric=metric,
@@ -607,6 +662,7 @@ def plot_3d(
 
 def smiles_to_mols(smiles: Iterable[str]):
     from rdkit import Chem
+
     """
     Convert SMILES iterable to valid RDKit molecules.
     Args:
@@ -639,6 +695,7 @@ def plot_molecules(
     mol_size: tuple = (200, 200),
 ):
     from rdkit.Chem import Draw
+
     """
     Plot a grid of molecules.
     Args:
@@ -679,6 +736,7 @@ def get_scaffold(mol) -> str | None:
     try:
         from rdkit.Chem.Scaffolds import MurckoScaffold
         from rdkit import Chem
+
         scaffold = MurckoScaffold.GetScaffoldForMol(mol)
         if scaffold.GetNumAtoms() == 0:
             return None
@@ -757,6 +815,7 @@ def plot_top_scaffolds(
     """
     top_scaffolds = scaffold_series.value_counts().head(top_n).index
     from rdkit import Chem
+
     mols = [Chem.MolFromSmiles(smi) for smi in top_scaffolds]
     legends = [f"n={scaffold_series.value_counts()[smi]}" for smi in top_scaffolds]
 
@@ -803,6 +862,7 @@ def intra_scaffold_similarity(smiles: List[str], radius=2, nbits=2048):
     """
 
     from rdkit.Chem import AllChem, DataStructs
+
     mols = smiles_to_mols(smiles)
     fps = [AllChem.GetMorganFingerprintAsBitVect(m, radius, nBits=nbits) for m in mols]
 
@@ -842,9 +902,7 @@ def _nearest_neighbor_similarity(
     if len(mols) <= 1:
         return sims
 
-    fps = [
-        AllChem.GetMorganFingerprintAsBitVect(m, radius, nBits=nbits) for m in mols
-    ]
+    fps = [AllChem.GetMorganFingerprintAsBitVect(m, radius, nBits=nbits) for m in mols]
 
     for i, fp in enumerate(fps):
         row = DataStructs.BulkTanimotoSimilarity(fp, fps)
@@ -919,6 +977,7 @@ def structural_outlier_df(
 
     return df
 
+
 # return an image object of a molecule
 def smiles_to_image(smiles: str):
     """
@@ -938,7 +997,7 @@ def smiles_to_image(smiles: str):
     mol = Chem.MolFromSmiles(smiles)
     if not mol:
         return None
-    
+
     # Retornar imagen PIL directamente
     return Draw.MolToImage(mol)
 
@@ -980,8 +1039,8 @@ def draw_fingerprint_bit(smiles: str, bit_id: int, radius: int = 2):
 
     # Generar la imagen con los highlights
     return Draw.MolToImage(
-        mol, 
-        highlightAtoms=atoms_to_highlight, 
+        mol,
+        highlightAtoms=atoms_to_highlight,
         highlightBonds=bonds_to_highlight,
-        size=(400, 400)
+        size=(400, 400),
     )

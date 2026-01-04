@@ -1,27 +1,17 @@
-from typing import Optional
 import pandas as pd
+import numpy as np
+from typing import Optional, List
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
+from rdkit import Chem
+from rdkit.Chem.MolStandardize import rdMolStandardize as ST
+from rdkit import RDLogger
+
+# Silenciar warnings innecesarios de RDKit
+RDLogger.DisableLog("rdApp.*")
 
 
 class PharmaToxCurator:
-    """
-    Curador químico para QSAR / Toxicología.
-
-    Pipeline:
-      Cleanup
-      → MetalDisconnector
-      → LargestFragmentChooser
-      → Normalizer
-      → Reionizer
-      → (Uncharger opcional)
-      → (RemoveHs opcional)
-      → Tautomer Canonicalization
-      → SMILES canónico isomérico
-
-    Example:
-        curator = PharmaToxCurator(keep_stereo=True, neutral=True)
-        clean = curator.curate("C[N+](C)(C)C.Cl")
-    """
-
     def __init__(
         self,
         keep_stereo: bool = True,
@@ -29,121 +19,145 @@ class PharmaToxCurator:
         tautomers: bool = True,
         neutral: bool = False,
     ):
-        from rdkit import Chem
-        from rdkit.Chem.MolStandardize import rdMolStandardize as ST
-
-        self._Chem = Chem
-        self._ST = ST
-        # Configuración
         self.keep_stereo = keep_stereo
         self.remove_hs = remove_hs
         self.tautomers = tautomers
         self.neutral = neutral
 
-        # Inicializadores RDKit (crear una sola vez)
-        self._normalizer = self._ST.Normalizer()
-        self._reionizer = self._ST.Reionizer()
-        self._uncharger = self._ST.Uncharger()
-        self._largest = self._ST.LargestFragmentChooser()
-        self._metal = self._ST.MetalDisconnector()
-        self._tauto = (
-            self._ST.TautomerEnumerator()
-            if hasattr(self._ST, "TautomerEnumerator")
-            else None
-        )
+        # Inicialización de herramientas de estandarización
+        self._normalizer = ST.Normalizer()
+        self._reionizer = ST.Reionizer()
+        self._uncharger = ST.Uncharger()
+        self._largest = ST.LargestFragmentChooser()
+        self._metal = ST.MetalDisconnector()
+
+        if self.tautomers:
+            self._tauto = ST.TautomerEnumerator()
+            # Intento de configurar parámetros según versión de RDKit
+            try:
+                # Versión moderna
+                params = self._tauto.GetParameters()
+                params.preserveStereo = self.keep_stereo
+                self._tauto.SetParameters(params)
+            except AttributeError:
+                # Versión antigua: RDKit antes de 2021.09
+                # En versiones viejas, preserveStereo no siempre es configurable
+                # o se accede de forma distinta.
+                if hasattr(self._tauto, "SetPreserveStereo"):
+                    self._tauto.SetPreserveStereo(self.keep_stereo)
 
     def curate(self, smiles: str) -> Optional[str]:
-        """
-        Curate a SMILES string using RDKit standardization steps.
-
-        Example:
-            clean = curator.curate("O=C([O-])C.[Na+]")
-        """
         if not isinstance(smiles, str) or not smiles:
             return None
-
         try:
-            mol = self._Chem.MolFromSmiles(smiles, sanitize=True)
+            mol = Chem.MolFromSmiles(smiles)
             if mol is None:
                 return None
 
-            # 1) Cleanup general (PASO CRÍTICO)
-            mol = self._ST.Cleanup(mol)
-
-            # 2) Desconectar metal–ligando
+            # 1. Fragmentos y Metales (Limpieza grosera)
             mol = self._metal.Disconnect(mol)
-
-            # 3) Quedarse con el fragmento mayor (quita sales/solventes)
             mol = self._largest.choose(mol)
 
-            # 4) Normalización química
+            # 2. Estandarización de enlaces y cargas
+            mol = ST.Cleanup(mol)
             mol = self._normalizer.normalize(mol)
-            mol = self._reionizer.reionize(mol)
 
-            # 5) Neutralización (opcional)
             if self.neutral:
                 mol = self._uncharger.uncharge(mol)
+            mol = self._reionizer.reionize(mol)
 
-            # 6) Quitar Hs explícitos (opcional, recomendado para ML)
-            if self.remove_hs:
-                mol = self._Chem.RemoveHs(mol)
-
-            # 7) Canonizar tautómeros (opcional)
-            if self.tautomers and self._tauto is not None:
+            # 3. Tautómeros (Paso más costoso computacionalmente)
+            if self.tautomers:
                 mol = self._tauto.Canonicalize(mol)
 
-            # 8) Asegurar estereoquímica
-            self._Chem.AssignStereochemistry(
-                mol, cleanIt=True, force=True, flagPossibleStereoCenters=True
-            )
+            # 4. Post-procesado final
+            if self.remove_hs:
+                mol = Chem.RemoveHs(mol)
 
-            # 9) Exportar SMILES canónico
-            return self._Chem.MolToSmiles(
-                mol,
-                canonical=True,
-                isomericSmiles=self.keep_stereo,
-            )
+            if self.keep_stereo:
+                Chem.AssignStereochemistry(mol, force=True, cleanIt=True)
+            else:
+                Chem.RemoveStereochemistry(mol)
 
+            # Validar valencia final antes de exportar
+            mol.UpdatePropertyCache(strict=False)
+
+            return Chem.MolToSmiles(
+                mol, canonical=True, isomericSmiles=self.keep_stereo
+            )
         except Exception:
             return None
 
 
-def stdsmi(
+def _parallel_worker(smiles_list: List[str], **kwargs):
+    """Función auxiliar para el pool de procesos."""
+    worker = PharmaToxCurator(**kwargs)
+    return [worker.curate(s) for s in smiles_list]
+
+
+def standard_smiles(
     df: pd.DataFrame,
     smiles_col: str = "SMILES",
-    verbose: bool = True,
-    **curator_kwargs,
+    n_jobs: int = -1,
+    chunksize: int = 1000,
+    **kwargs,
 ) -> pd.DataFrame:
     """
-    Aplica curación química a un DataFrame y elimina inválidos/duplicados.
-
-    Parameters adicionales se pasan a PharmaToxCurator:
-      keep_stereo, remove_hs, tautomers, neutral
-
-    Example:
-        df_clean = stdsmi(df, smiles_col="SMILES", neutral=True)
+    Versión paralelizada de la curación química.
+    n_jobs: -1 usa todos los cores.
     """
-    worker = PharmaToxCurator(**curator_kwargs)
-    df = df.copy()
+    import multiprocessing
 
-    df["SMILES_clean"] = df[smiles_col].map(worker.curate)
+    if n_jobs == -1:
+        n_jobs = multiprocessing.cpu_count()
 
-    n_initial = len(df)
-    n_invalid = df["SMILES_clean"].isna().sum()
+    smiles_series = df[smiles_col].astype(str).tolist()
 
-    df = df.dropna(subset=["SMILES_clean"])
-    n_duplicates = df.duplicated(subset=["SMILES_clean"]).sum()
+    # Dividir la lista en trozos para los workers
+    chunks = [
+        smiles_series[i : i + chunksize]
+        for i in range(0, len(smiles_series), chunksize)
+    ]
 
-    df = df.drop_duplicates(subset=["SMILES_clean"])
+    print(f"Curando {len(df)} moléculas usando {n_jobs} cores...")
 
-    if verbose:
-        print(
-            f"Procesadas: {n_initial} | "
-            f"Fallidas: {n_invalid} | "
-            f"Duplicados: {n_duplicates}"
-        )
+    with ProcessPoolExecutor(max_workers=n_jobs) as executor:
+        func = partial(_parallel_worker, **kwargs)
+        results = list(executor.map(func, chunks))
 
+    # Aplanar lista de resultados
+    df["SMILES_clean"] = [item for sublist in results for item in sublist]
+
+    # Reporte y limpieza
+    initial_count = len(df)
+    df = df.dropna(subset=["SMILES_clean"]).drop_duplicates(subset=["SMILES_clean"])
+
+    print(f"Finalizado. Válidas y únicas: {len(df)} / {initial_count}")
     return df
+
+
+def _smiles_to_identity(smiles: str) -> Optional[str]:
+    """
+    Convert SMILES to a standardized, canonical identity SMILES.
+    Returns None if invalid.
+    """
+    from rdkit import Chem
+    from rdkit.Chem.MolStandardize import rdMolStandardize as ST
+
+    try:
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return None
+
+        # --- standardization pipeline ---
+        mol = ST.LargestFragmentChooser().choose(mol)
+        mol = ST.Uncharger().uncharge(mol)
+
+        Chem.SanitizeMol(mol)
+
+        return Chem.MolToSmiles(mol, canonical=True)
+    except Exception:
+        return None
 
 
 def deduplicate_smiles(
@@ -151,41 +165,73 @@ def deduplicate_smiles(
     smiles_col: str = "SMILES",
     target_col: Optional[str] = None,
     method: str = "median",
+    random_state: int = 42,
+    max_target_std: Optional[float] = None,
 ) -> pd.DataFrame:
     """
-    Elimina filas duplicadas basándose en una columna de SMILES.
+    Deduplicate rows by chemical identity (RDKit standardized canonical SMILES).
 
-    Args:
-        df: DataFrame de entrada
-        smiles_col: Nombre de la columna que contiene SMILES
-        target_col: Nombre de la columna objetivo
-        method: Método para agregar valores objetivo ('mean', 'median', 'first', 'last', 'min', 'max', 'random')
-
-    Returns:
-        DataFrame sin filas duplicadas basadas en SMILES
-
-    Example:
-        df_unique = deduplicate_smiles(df, smiles_col="SMILES", target_col="Activity")
+    Notes:
+    - Identity is defined via RDKit standardization + canonical SMILES.
+    - Original SMILES are preserved.
     """
-    df_clean = df.copy()
-    if target_col and target_col in df_clean.columns:
-        aggregation_methods = {
+
+    df = df.copy()
+
+    # -------------------------
+    # Compute chemical identity
+    # -------------------------
+    df["_identity_smiles"] = df[smiles_col].apply(_smiles_to_identity)
+    df = df.dropna(subset=["_identity_smiles"])
+
+    # -------------------------
+    # With target aggregation
+    # -------------------------
+    if target_col and target_col in df.columns:
+        agg_map = {
             "mean": "mean",
             "median": "median",
             "first": "first",
             "last": "last",
             "min": "min",
             "max": "max",
-            "random": lambda x: x.sample(n=1).iloc[0],
+            "random": lambda x: x.sample(1, random_state=random_state).iloc[0],
         }
-        if method not in aggregation_methods:
-            raise ValueError(f"Método desconocido: {method}")
 
-        agg_func = aggregation_methods[method]
-        df_clean = df_clean.groupby(smiles_col, as_index=False).agg({target_col: agg_func})
+        if method not in agg_map:
+            raise ValueError(f"Unknown aggregation method: {method}")
+
+        # sanity check on dispersion
+        if max_target_std is not None:
+            stds = df.groupby("_identity_smiles")[target_col].std()
+            bad = stds[stds > max_target_std]
+            if not bad.empty:
+                raise ValueError(f"High target dispersion for {len(bad)} identities")
+
+        # aggregate target
+        target_agg = (
+            df.groupby("_identity_smiles")[target_col]
+            .agg(agg_map[method])
+            .rename(target_col)
+        )
+
+        # keep first occurrence of metadata per identity
+        meta = df.drop(columns=[target_col]).drop_duplicates(
+            subset=["_identity_smiles"]
+        )
+
+        df_clean = meta.merge(
+            target_agg.reset_index(),
+            on="_identity_smiles",
+            how="inner",
+        )
+
     else:
-        df_clean = df_clean.drop_duplicates(subset=[smiles_col])
+        df_clean = df.drop_duplicates(subset=["_identity_smiles"])
 
-    print(f"Duplicados eliminados con {method}: {len(df) - len(df_clean)}")
+    # -------------------------
+    # Cleanup
+    # -------------------------
+    df_clean = df_clean.drop(columns=["_identity_smiles"])
 
     return df_clean

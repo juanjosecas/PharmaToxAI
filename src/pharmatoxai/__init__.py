@@ -49,6 +49,7 @@ _EXPORTS: Dict[str, str] = {
     "tanimoto_distance": "pharmatoxai.splitting",
     "get_default_params": "pharmatoxai.training",
     "train_model": "pharmatoxai.training",
+    "train_qsar_model": "pharmatoxai.training",
     "concordance_correlation_coefficient": "pharmatoxai.evaluation",
     "calculate_metrics": "pharmatoxai.evaluation",
     "evaluate_model": "pharmatoxai.evaluation",

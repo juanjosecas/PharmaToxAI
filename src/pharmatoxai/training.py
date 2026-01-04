@@ -25,6 +25,200 @@ from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge, Lasso, LinearRegression
 
 
+def train_qsar_model(
+    X: pd.DataFrame,
+    y: pd.Series,
+    model_type: str = 'xgboost',
+    run_rfe: bool = False,
+    tune: bool = True,
+    random_state: int = 42
+) -> Any:
+    """
+    Advanced QSAR model training with automatic preprocessing and target transformation.
+    
+    Implements smart scaler selection (kurtosis-based), automatic target transformation,
+    optional RFE feature selection, and hyperparameter tuning via GridSearchCV.
+    
+    Args:
+        X: Feature matrix (pandas DataFrame)
+        y: Target variable (pandas Series)
+        model_type: Model algorithm - 'xgboost', 'random_forest', 'lasso', 'svr'
+        run_rfe: If True, apply Recursive Feature Elimination before training
+        tune: If True, perform GridSearchCV hyperparameter tuning
+        random_state: Random seed for reproducibility
+        
+    Returns:
+        Trained model (GridSearchCV object if tune=True, else fitted pipeline)
+        
+    Example:
+        >>> model = train_qsar_model(X_train, y_train, model_type='xgboost', run_rfe=True)
+        >>> y_pred = model.predict(X_test)
+    """
+    from sklearn.pipeline import Pipeline
+    from sklearn.compose import TransformedTargetRegressor
+    from sklearn.feature_selection import VarianceThreshold, RFE
+    from sklearn.preprocessing import RobustScaler, StandardScaler, PowerTransformer, QuantileTransformer
+    from sklearn.model_selection import GridSearchCV
+    from xgboost import XGBRegressor
+    
+    # 1. Radical NaN cleanup - only keep complete cases in y
+    mask = y.notnull()
+    X_clean = X[mask].copy()
+    y_clean = y[mask].copy()
+    
+    if len(y_clean) == 0:
+        raise ValueError("All y values are NaN - cannot train model")
+    
+    print(f"[train_qsar_model] Training samples after NaN cleanup: {len(y_clean)}")
+    
+    # 2. Kurtosis-based scaler selection
+    # High kurtosis (>3) indicates heavy tails/outliers -> use RobustScaler
+    # Normal-ish distributions -> StandardScaler is fine
+    avg_kurt = X_clean.apply(lambda col: col.kurt()).mean()
+    scaler = RobustScaler() if avg_kurt > 3 else StandardScaler()
+    scaler_name = "RobustScaler" if avg_kurt > 3 else "StandardScaler"
+    print(f"[train_qsar_model] Avg kurtosis: {avg_kurt:.2f} -> using {scaler_name}")
+    
+    # 3. Define base estimator and param grid
+    model_type = model_type.lower()
+    
+    if model_type == 'xgboost':
+        base_estimator = XGBRegressor(random_state=random_state, n_jobs=-1, tree_method='hist')
+        param_grid = {
+            'max_depth': [3, 5, 7],
+            'learning_rate': [0.01, 0.1],
+            'n_estimators': [100, 300],
+            'subsample': [0.8, 1.0]
+        }
+    elif model_type == 'random_forest':
+        base_estimator = RandomForestRegressor(random_state=random_state, n_jobs=-1)
+        param_grid = {
+            'n_estimators': [100, 200],
+            'max_depth': [10, 20, None],
+            'min_samples_leaf': [1, 2, 4]
+        }
+    elif model_type == 'lasso':
+        # Lasso as baseline MLR with intrinsic feature selection
+        base_estimator = Lasso(random_state=random_state, max_iter=5000)
+        param_grid = {
+            'alpha': [0.01, 0.1, 1.0, 10.0]
+        }
+    elif model_type == 'svr':
+        base_estimator = SVR(cache_size=1000)
+        param_grid = {
+            'C': [0.1, 1.0, 10.0],
+            'epsilon': [0.01, 0.1],
+            'kernel': ['rbf']
+        }
+    else:
+        raise ValueError(f"Unknown model_type: {model_type}. Use 'xgboost', 'random_forest', 'lasso', or 'svr'")
+    
+    print(f"[train_qsar_model] Model type: {model_type}")
+    
+    # 4. Build feature pipeline
+    # Always remove near-zero variance features (chemical descriptors that don't vary)
+    pipeline_steps = [('variance_filter', VarianceThreshold(threshold=0.01))]
+    
+    # Tree models don't need scaling, linear/SVM do
+    needs_scaling = model_type in ['lasso', 'svr']
+    if needs_scaling:
+        pipeline_steps.append(('scaler', scaler))
+        print(f"[train_qsar_model] Scaling enabled for {model_type}")
+    
+    # Optional: RFE for feature selection (slow but removes irrelevant chemical fragments)
+    # TODO: RFE with tree models is expensive, maybe use feature_importances_ instead?
+    if run_rfe:
+        # Use a fast estimator for RFE to avoid slowdowns
+        if model_type in ['xgboost', 'random_forest']:
+            rfe_estimator = RandomForestRegressor(n_estimators=50, max_depth=5, random_state=random_state, n_jobs=-1)
+        else:
+            rfe_estimator = base_estimator
+        
+        n_features_to_select = max(int(X_clean.shape[1] * 0.5), 10)  # Keep at least 50% or 10 features
+        rfe = RFE(estimator=rfe_estimator, n_features_to_select=n_features_to_select, step=0.1)
+        pipeline_steps.append(('rfe', rfe))
+        print(f"[train_qsar_model] RFE enabled - selecting {n_features_to_select} features from {X_clean.shape[1]}")
+    
+    pipeline_steps.append(('regressor', base_estimator))
+    feature_pipeline = Pipeline(pipeline_steps)
+    
+    # 5. Automatic target transformer selection
+    # Goal: handle skewed toxicity distributions and extreme values
+    y_skew = y_clean.skew()
+    y_range = y_clean.max() - y_clean.min()
+    n_samples = len(y_clean)
+    
+    # Decision logic for target transformation
+    # Priority: PowerTransformer for strong skew, QuantileTransformer for large N, log1p for extreme ranges
+    if abs(y_skew) > 0.75:
+        # Strong skewness -> Yeo-Johnson handles any data (unlike Box-Cox which needs positive values)
+        target_transformer = PowerTransformer(method='yeo-johnson', standardize=True)
+        transformer_name = "PowerTransformer(yeo-johnson)"
+    elif n_samples > 500:
+        # Large dataset -> QuantileTransformer maps to normal distribution
+        target_transformer = QuantileTransformer(output_distribution='normal', n_quantiles=min(n_samples, 1000), random_state=random_state)
+        transformer_name = "QuantileTransformer"
+    elif y_range > 100:
+        # Extreme range -> log transformation (but sklearn doesn't have FunctionTransformer in compose)
+        # Fallback to PowerTransformer which is similar
+        target_transformer = PowerTransformer(method='yeo-johnson', standardize=True)
+        transformer_name = "PowerTransformer(extreme_range)"
+    else:
+        # Mild conditions -> no transformation needed
+        target_transformer = None
+        transformer_name = "None"
+    
+    print(f"[train_qsar_model] Target stats: skew={y_skew:.2f}, range={y_range:.2f}, N={n_samples}")
+    print(f"[train_qsar_model] Target transformer: {transformer_name}")
+    
+    # Wrap pipeline with TransformedTargetRegressor
+    if target_transformer is not None:
+        model = TransformedTargetRegressor(
+            regressor=feature_pipeline,
+            transformer=target_transformer
+        )
+    else:
+        model = feature_pipeline
+    
+    # 6. GridSearchCV for hyperparameter tuning
+    if tune and param_grid:
+        print(f"[train_qsar_model] GridSearchCV tuning enabled with {len(param_grid)} hyperparameters")
+        
+        # Important: prefix parameters correctly for nested pipeline
+        # Structure: TransformedTargetRegressor -> Pipeline -> regressor
+        if target_transformer is not None:
+            # Need 'regressor__regressor__param' to reach the final estimator
+            prefixed_grid = {f'regressor__regressor__{k}': v for k, v in param_grid.items()}
+        else:
+            # Just 'regressor__param' if no target transformation
+            prefixed_grid = {f'regressor__{k}': v for k, v in param_grid.items()}
+        
+        cv_model = GridSearchCV(
+            model,
+            param_grid=prefixed_grid,
+            cv=5,
+            scoring='neg_mean_squared_error',
+            n_jobs=-1,
+            verbose=0
+        )
+    else:
+        cv_model = model
+    
+    # 7. Fit and time
+    print(f"[train_qsar_model] Starting training...")
+    start_time = time.perf_counter()
+    cv_model.fit(X_clean, y_clean)
+    elapsed = time.perf_counter() - start_time
+    
+    print(f"[train_qsar_model] ✓ Training completed in {elapsed:.2f}s")
+    
+    if tune and param_grid and hasattr(cv_model, 'best_params_'):
+        print(f"[train_qsar_model] Best params: {cv_model.best_params_}")
+        print(f"[train_qsar_model] Best CV score (neg_MSE): {cv_model.best_score_:.4f}")
+    
+    return cv_model
+
+
 def _get_model_instance(model_type: str, **kwargs):
     """
     Create and return a model instance for the given model type.

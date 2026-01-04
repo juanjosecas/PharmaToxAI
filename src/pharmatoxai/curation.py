@@ -235,3 +235,95 @@ def deduplicate_smiles(
     df_clean = df_clean.drop(columns=["_identity_smiles"])
 
     return df_clean
+
+
+def remove_outliers(
+    df: pd.DataFrame,
+    target_col: str,
+    method: str = "iqr",
+    threshold: float = 1.5,
+) -> pd.DataFrame:
+    """
+    Remove outliers from the target variable using multiple detection criteria.
+
+    Removes rows where the target variable is identified as an outlier.
+    Does not modify the target values, only filters rows.
+
+    Parameters:
+        df: Input DataFrame containing the target variable
+        target_col: Name of the target column to check for outliers
+        method: Outlier detection method. Options:
+            - "iqr": Interquartile Range method (default)
+            - "zscore": Standard Z-score method
+            - "modified_zscore": Modified Z-score using Median Absolute Deviation
+            - "percentile": Percentile-based method
+        threshold: Detection threshold (interpretation varies by method):
+            - "iqr": IQR multiplier (default: 1.5). Values outside
+              [Q1 - threshold*IQR, Q3 + threshold*IQR] are outliers
+            - "zscore": Z-score cutoff (default: 3.0). Absolute Z-scores
+              above threshold are outliers
+            - "modified_zscore": Modified Z-score cutoff (default: 3.5).
+              Values above threshold are outliers
+            - "percentile": Percentile to clip (default: 1.0). Removes
+              values below threshold and above (100-threshold) percentiles
+
+    Returns:
+        DataFrame with outlier rows removed
+
+    Raises:
+        ValueError: If method is not recognized or target_col not found
+
+    Examples:
+        >>> df_clean = remove_outliers(df, "Activity", method="iqr", threshold=1.5)
+        >>> df_clean = remove_outliers(df, "LogP", method="zscore", threshold=3.0)
+        >>> df_clean = remove_outliers(df, "IC50", method="percentile", threshold=2.5)
+    """
+    if target_col not in df.columns:
+        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
+
+    df_clean = df.copy()
+    target_values = df_clean[target_col].dropna()
+
+    if len(target_values) == 0:
+        raise ValueError(f"No valid values in target column '{target_col}'")
+
+    if method == "iqr":
+        q1 = target_values.quantile(0.25)
+        q3 = target_values.quantile(0.75)
+        iqr = q3 - q1
+        lower_bound = q1 - threshold * iqr
+        upper_bound = q3 + threshold * iqr
+        mask = (df_clean[target_col] >= lower_bound) & (df_clean[target_col] <= upper_bound)
+
+    elif method == "zscore":
+        mean = target_values.mean()
+        std = target_values.std()
+        if std == 0:
+            raise ValueError("Standard deviation is zero, cannot compute Z-scores")
+        z_scores = np.abs((df_clean[target_col] - mean) / std)
+        mask = z_scores <= threshold
+
+    elif method == "modified_zscore":
+        median = target_values.median()
+        mad = np.median(np.abs(target_values - median))
+        if mad == 0:
+            raise ValueError("MAD is zero, cannot compute modified Z-scores")
+        modified_z_scores = 0.6745 * np.abs((df_clean[target_col] - median) / mad)
+        mask = modified_z_scores <= threshold
+
+    elif method == "percentile":
+        if threshold <= 0 or threshold >= 50:
+            raise ValueError("Percentile threshold must be between 0 and 50")
+        lower_bound = target_values.quantile(threshold / 100)
+        upper_bound = target_values.quantile(1 - threshold / 100)
+        mask = (df_clean[target_col] >= lower_bound) & (df_clean[target_col] <= upper_bound)
+
+    else:
+        raise ValueError(
+            f"Unknown method '{method}'. Choose from: 'iqr', 'zscore', "
+            "'modified_zscore', 'percentile'"
+        )
+
+    df_clean = df_clean[mask | df_clean[target_col].isna()]
+
+    return df_clean

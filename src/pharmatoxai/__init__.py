@@ -22,6 +22,7 @@ _EXPORTS: Dict[str, str] = {
     "PharmaToxCurator": "pharmatoxai.curation",
     "stdsmi": "pharmatoxai.curation",
     "deduplicate_smiles": "pharmatoxai.curation",
+    "remove_outliers": "pharmatoxai.curation",
     "calculate_custom_descriptors": "pharmatoxai.featurization",
     "calculate_2d_descriptors": "pharmatoxai.featurization",
     "calculate_all_rdkit_2d_descriptors": "pharmatoxai.featurization",

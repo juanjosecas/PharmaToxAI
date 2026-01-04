@@ -241,7 +241,7 @@ def remove_outliers(
     df: pd.DataFrame,
     target_col: str,
     method: str = "iqr",
-    threshold: float = 1.5,
+    threshold: Optional[float] = None,
 ) -> pd.DataFrame:
     """
     Remove outliers from the target variable using multiple detection criteria.
@@ -257,15 +257,17 @@ def remove_outliers(
             - "zscore": Standard Z-score method
             - "modified_zscore": Modified Z-score using Median Absolute Deviation
             - "percentile": Percentile-based method
-        threshold: Detection threshold (interpretation varies by method):
-            - "iqr": IQR multiplier (default: 1.5). Values outside
-              [Q1 - threshold*IQR, Q3 + threshold*IQR] are outliers
-            - "zscore": Z-score cutoff (default: 3.0). Absolute Z-scores
-              above threshold are outliers
-            - "modified_zscore": Modified Z-score cutoff (default: 3.5).
-              Values above threshold are outliers
-            - "percentile": Percentile to clip (default: 1.0). Removes
-              values below threshold and above (100-threshold) percentiles
+        threshold: Detection threshold (interpretation varies by method).
+            If None, uses method-specific defaults:
+            - "iqr": 1.5 (standard IQR multiplier)
+            - "zscore": 3.0 (typical Z-score cutoff)
+            - "modified_zscore": 3.5 (robust cutoff for MAD-based method)
+            - "percentile": 1.0 (trim 1% from each tail)
+            Method-specific interpretation:
+            - "iqr": Values outside [Q1 - threshold*IQR, Q3 + threshold*IQR]
+            - "zscore": Absolute Z-scores above threshold
+            - "modified_zscore": Modified Z-scores above threshold
+            - "percentile": Values below threshold% and above (100-threshold)%
 
     Returns:
         DataFrame with outlier rows removed
@@ -274,8 +276,8 @@ def remove_outliers(
         ValueError: If method is not recognized or target_col not found
 
     Examples:
-        >>> df_clean = remove_outliers(df, "Activity", method="iqr", threshold=1.5)
-        >>> df_clean = remove_outliers(df, "LogP", method="zscore", threshold=3.0)
+        >>> df_clean = remove_outliers(df, "Activity", method="iqr")
+        >>> df_clean = remove_outliers(df, "LogP", method="zscore", threshold=2.5)
         >>> df_clean = remove_outliers(df, "IC50", method="percentile", threshold=2.5)
     """
     if target_col not in df.columns:
@@ -286,6 +288,24 @@ def remove_outliers(
 
     if len(target_values) == 0:
         raise ValueError(f"No valid values in target column '{target_col}'")
+
+    # Set method-specific default thresholds
+    if threshold is None:
+        method_defaults = {
+            "iqr": 1.5,
+            "zscore": 3.0,
+            "modified_zscore": 3.5,
+            "percentile": 1.0,
+        }
+        if method not in method_defaults:
+            raise ValueError(
+                f"Unknown method '{method}'. Choose from: 'iqr', 'zscore', "
+                "'modified_zscore', 'percentile'"
+            )
+        threshold = method_defaults[method]
+
+    # Compute mask based on method
+    target_isna = df_clean[target_col].isna()
 
     if method == "iqr":
         q1 = target_values.quantile(0.25)
@@ -324,6 +344,6 @@ def remove_outliers(
             "'modified_zscore', 'percentile'"
         )
 
-    df_clean = df_clean[mask | df_clean[target_col].isna()]
+    df_clean = df_clean[mask | target_isna]
 
     return df_clean

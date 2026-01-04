@@ -2,7 +2,7 @@
 Model training utilities with GridSearch and cross-validation.
 """
 
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Tuple, Optional
 import numpy as np
 import pandas as pd
 import time
@@ -11,8 +11,7 @@ import joblib
 import os
 from datetime import datetime
 
-from sklearn.model_selection import GridSearchCV, cross_val_score
-from sklearn.model_selection import cross_validate
+from sklearn.model_selection import GridSearchCV, cross_val_score, cross_validate
 from sklearn.metrics import make_scorer
 from sklearn.metrics import (
     r2_score,
@@ -27,46 +26,45 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import Ridge, Lasso, LinearRegression
-import time
-import pandas as pd
-import numpy as np
-from typing import Any, Dict, Optional
 
 
-def _load_xgboost():
+def _get_model_instance(model_type: str, **kwargs):
     """
-    Import and return the XGBRegressor class.
-
+    Create and return a model instance for the given model type.
+    
+    Args:
+        model_type: Type of model to instantiate
+        **kwargs: Additional parameters to pass to the model constructor
+        
+    Returns:
+        Instantiated model object
+        
     Example:
-        XGBRegressor = _load_xgboost()
+        model = _get_model_instance('xgboost', random_state=42)
     """
-    from xgboost import XGBRegressor
-
-    return XGBRegressor
-
-
-def _load_lightgbm():
-    """
-    Import and return the LGBMRegressor class.
-
-    Example:
-        LGBMRegressor = _load_lightgbm()
-    """
-    from lightgbm import LGBMRegressor
-
-    return LGBMRegressor
-
-
-def _load_catboost():
-    """
-    Import and return the CatBoostRegressor class.
-
-    Example:
-        CatBoostRegressor = _load_catboost()
-    """
-    from catboost import CatBoostRegressor
-
-    return CatBoostRegressor
+    model_type = model_type.lower()
+    
+    if model_type == "xgboost":
+        from xgboost import XGBRegressor
+        return XGBRegressor(random_state=42, **kwargs)
+    elif model_type == "lgbm":
+        from lightgbm import LGBMRegressor
+        return LGBMRegressor(random_state=42, verbose=-1, **kwargs)
+    elif model_type == "catboost":
+        from catboost import CatBoostRegressor
+        return CatBoostRegressor(random_seed=42, verbose=0, **kwargs)
+    elif model_type == "random_forest":
+        return RandomForestRegressor(random_state=42, **kwargs)
+    elif model_type == "svr":
+        return SVR(**kwargs)
+    elif model_type == "ridge":
+        return Ridge(**kwargs)
+    elif model_type == "lasso":
+        return Lasso(**kwargs)
+    elif model_type == "linear_regression":
+        return LinearRegression(**kwargs)
+    else:
+        raise ValueError(f"Unknown model type: {model_type}")
 
 
 def get_default_params(model_type: str) -> Dict[str, list]:
@@ -282,28 +280,6 @@ def train_model(
     return cv_model
 
 
-def _print_interpretability(model: Any, feature_names: pd.Index):
-    """
-    Print basic interpretability information if available.
-
-    Example:
-        _print_interpretability(model, X_train.columns)
-    """
-    if hasattr(model, "feature_importances_"):
-        importances = model.feature_importances_
-        indices = np.argsort(importances)[::-1][:10]
-        print("Top 10 Feature Importances:")
-        for idx in indices:
-            print(f"  {feature_names[idx]}: {importances[idx]:.4f}")
-
-    elif hasattr(model, "coef_"):
-        coefs = np.ravel(model.coef_)
-        indices = np.argsort(np.abs(coefs))[::-1][:10]
-        print("Top 10 Coefficients (Absolute):")
-        for idx in indices:
-            print(f"  {feature_names[idx]}: {coefs[idx]:.4f}")
-
-
 def grid_search_cv(
     X_train: pd.DataFrame,
     y_train: pd.Series,
@@ -331,33 +307,8 @@ def grid_search_cv(
     Example:
         model, params = grid_search_cv(X_train, y_train, model_type="svr")
     """
-    # Get base model
-    if model_type.lower() == "xgboost":
-        base_model = _load_xgboost()(random_state=42)
-    elif model_type.lower() == "svr":
-        base_model = SVR()
-    elif model_type.lower() == "lgbm":
-        base_model = _load_lightgbm()(random_state=42, verbose=-1)
-    elif model_type.lower() == "random_forest":
-        from sklearn.ensemble import RandomForestRegressor
-
-        base_model = RandomForestRegressor(random_state=42)
-    elif model_type.lower() == "catboost":
-        base_model = _load_catboost()(random_seed=42, verbose=0)
-    elif model_type.lower() == "ridge":
-        from sklearn.linear_model import Ridge
-
-        base_model = Ridge()
-    elif model_type.lower() == "lasso":
-        from sklearn.linear_model import Lasso
-
-        base_model = Lasso()
-    elif model_type.lower() == "linear_regression":
-        from sklearn.linear_model import LinearRegression
-
-        base_model = LinearRegression()
-    else:
-        raise ValueError(f"Unknown model type: {model_type}")
+    # Get base model using unified function
+    base_model = _get_model_instance(model_type)
 
     # Use default param grid if not provided
     if param_grid is None:
@@ -617,7 +568,7 @@ def save_experiment(
     X_test: pd.DataFrame,
     y_train: pd.Series,
     y_test: pd.Series,
-    ad_scaler: Any = None,
+    scaler: Any = None,
     cv_results: Dict = None,
     ad_flags: pd.DataFrame = None,
     thresholds: Dict = None,
@@ -679,7 +630,7 @@ def save_experiment(
     saved_files["y_test"] = f"{full_path}/y_test.csv"
 
     # 3. SCALER
-    if ad_scaler is not None:
+    if scaler is not None:
         scaler_path = os.path.join(full_path, "scaler.pkl")
         joblib.dump(scaler, scaler_path)
         saved_files["scaler"] = scaler_path

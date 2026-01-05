@@ -76,14 +76,15 @@ def lipinski_violations(mol) -> int:
 
     import numpy as np
     import rdkit.Chem as Chem
-    from rdkit.Chem import Lipinski, Crippen, MolSurf
+    from rdkit.Chem import Descriptors, Lipinski, Crippen, MolSurf
+
 
     v = 0
 
     if Lipinski.HeavyAtomCount(mol) == 0:
         return np.nan
 
-    if Chem.Descriptors.MolWt(mol) > 500:
+    if Descriptors.MolWt(mol) > 500:
         v += 1
     if Crippen.MolLogP(mol) > 5:
         v += 1

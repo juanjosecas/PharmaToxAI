@@ -605,42 +605,17 @@ def cross_validate_model(
     cv: int = 5,
     return_train_score: bool = True,
 ) -> Dict[str, pd.DataFrame]:
-    """
-    Cross-validation COMPLETA con todas las métricas QSAR.
-
-    Métricas incluidas:
-    - R², RMSE, MAE, MAPE, Max Error, Explained Variance
-    - Train/Test scores, std, min/max
-
-    Returns:
-        Dict con DataFrame por métrica (test/train scores por fold)
-
-    Example:
-        results = cross_validate_model(model, X, y, cv=5)
-        print(results['r2'])  # DataFrame con R² por fold
-
-    Plotting example:
-        import matplotlib.pyplot as plt
-        results = cross_validate_model(model, X, y, cv=5)
-        plt.figure(figsize=(10,6))
-        plt.boxplot([results['r2']['test_score'], results['rmse']['test_score']], labels=['R²', 'RMSE'])
-        plt.title('Cross-validation Results')
-        plt.ylabel('Score')
-        plt.show()
-
-
-    """
-    # Todas las métricas QSAR estándar
+    
+    # 1. Diccionario corregido para compatibilidad
     scoring = {
         "r2": "r2",
         "neg_rmse": "neg_root_mean_squared_error",
         "neg_mae": "neg_mean_absolute_error",
         "neg_mape": "neg_mean_absolute_percentage_error",
-        "neg_max_error": "neg_max_error",
+        "max_error": "max_error", # Cambio aquí: sin 'neg_'
         "explained_variance": "explained_variance",
     }
 
-    # Ejecutar cross_validate (más completo que cross_val_score)
     cv_results = cross_validate(
         model,
         X,
@@ -649,33 +624,28 @@ def cross_validate_model(
         scoring=scoring,
         n_jobs=-1,
         return_train_score=return_train_score,
-        return_estimator=True,  # Guarda modelos por fold
+        return_estimator=True,
     )
 
-    # Convertir a DataFrame legible
     results = {}
     metrics = list(scoring.keys())
 
     for metric in metrics:
-        test_scores = (
-            -cv_results[f"test_{metric}"]
-            if "neg_" in metric
-            else cv_results[f"test_{metric}"]
-        )
-        train_scores = (
-            -cv_results[f"train_{metric}"]
-            if "neg_" in metric
-            else cv_results[f"train_{metric}"]
-        )
+        # 2. Lógica de signo mejorada
+        # Invertimos si empieza con 'neg_' O si es RMSE/MAE/MAPE/MaxError para visualización
+        should_invert = metric.startswith("neg_")
+        
+        test_scores = -cv_results[f"test_{metric}"] if should_invert else cv_results[f"test_{metric}"]
+        train_scores = -cv_results[f"train_{metric}"] if should_invert else cv_results[f"train_{metric}"]
 
-        df_metric = pd.DataFrame(
-            {
-                "fold": range(1, cv + 1),
-                "train_score": train_scores,
-                "test_score": test_scores,
-            }
-        )
-        results[metric.replace("neg_", "")] = df_metric
+        df_metric = pd.DataFrame({
+            "fold": range(1, cv + 1),
+            "train_score": train_scores,
+            "test_score": test_scores,
+        })
+        # Limpiamos el nombre de la métrica para el diccionario final
+        clean_name = metric.replace("neg_", "")
+        results[clean_name] = df_metric
 
     # RESUMEN COMPLETO
     print(f"{'=' * 60}")

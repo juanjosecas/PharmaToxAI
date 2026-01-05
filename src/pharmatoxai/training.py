@@ -437,7 +437,7 @@ def _get_param_grid(grid: Dict[str, list]) -> Dict[str, list]:
     return {f"regressor__regressor__{k}": v for k, v in grid.items()}
 
 
-def train_model(
+def train_regression_model(
     X_train: pd.DataFrame,
     y_train: pd.Series,
     model_type: str = "random_forest",
@@ -529,6 +529,16 @@ def train_model(
     )
 
     return cv_model
+
+
+# Legacy alias for backward compatibility
+def train_model(*args, **kwargs):
+    """
+    Legacy function name. Use train_regression_model() instead.
+    
+    This function is maintained for backward compatibility only.
+    """
+    return train_regression_model(*args, **kwargs)
 
 
 def grid_search_cv(

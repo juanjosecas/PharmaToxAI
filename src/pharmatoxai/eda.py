@@ -4,7 +4,7 @@ Inspection, summaries, correlations, projections, plots, scaffolds.
 """
 
 from collections import Counter
-from typing import Dict, List, Optional, Any, Iterable
+from typing import Dict, List, Optional, Any, Iterable, Tuple
 import numpy as np
 import pandas as pd
 
@@ -1044,3 +1044,311 @@ def draw_fingerprint_bit(smiles: str, bit_id: int, radius: int = 2):
         highlightBonds=bonds_to_highlight,
         size=(400, 400),
     )
+
+
+# ============================================================
+# Target Transformation Analysis
+# ============================================================
+
+
+def analyze_target_transformations(
+    y: pd.Series,
+    transformations: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """
+    Analyze different transformations for a continuous target variable.
+
+    Tests multiple sklearn transformers and evaluates which one best normalizes
+    the distribution (closest to normal distribution based on Shapiro-Wilk test
+    and Anderson-Darling test).
+
+    Args:
+        y: Target variable (pandas Series) - must be continuous
+        transformations: List of transformation names to test.
+                        Default: ['none', 'log1p', 'sqrt', 'boxcox', 'yeojohnson',
+                                 'quantile_normal', 'quantile_uniform']
+
+    Returns:
+        Dictionary with:
+            - 'recommendation': Best transformation name
+            - 'scores': DataFrame with normality scores for each transformation
+            - 'transformers': Dict mapping transformation names to fitted sklearn objects
+            - 'transformed_data': Dict mapping transformation names to transformed arrays
+
+    Example:
+        >>> result = analyze_target_transformations(df['Activity'])
+        >>> print(f"Best transformation: {result['recommendation']}")
+        >>> print(result['scores'])
+    """
+    from sklearn.preprocessing import (
+        PowerTransformer,
+        QuantileTransformer,
+        FunctionTransformer,
+    )
+    from scipy import stats
+    import warnings
+
+    if transformations is None:
+        transformations = [
+            "none",
+            "log1p",
+            "sqrt",
+            "boxcox",
+            "yeojohnson",
+            "quantile_normal",
+            "quantile_uniform",
+        ]
+
+    # Clean data
+    y_clean = y.dropna()
+    if len(y_clean) == 0:
+        raise ValueError("Target variable is empty after removing NaN values")
+
+    y_array = y_clean.values.reshape(-1, 1)
+
+    results = {}
+    transformers = {}
+    transformed_data = {}
+
+    for trans_name in transformations:
+        try:
+            if trans_name == "none":
+                transformer = FunctionTransformer(func=None)
+                y_transformed = y_array.copy()
+                transformer.fit(y_array)
+
+            elif trans_name == "log1p":
+                if (y_array < 0).any():
+                    continue
+                transformer = FunctionTransformer(
+                    func=np.log1p, inverse_func=np.expm1, validate=True
+                )
+                y_transformed = transformer.fit_transform(y_array)
+
+            elif trans_name == "sqrt":
+                if (y_array < 0).any():
+                    continue
+                transformer = FunctionTransformer(
+                    func=np.sqrt, inverse_func=lambda x: x**2, validate=True
+                )
+                y_transformed = transformer.fit_transform(y_array)
+
+            elif trans_name == "boxcox":
+                if (y_array <= 0).any():
+                    continue
+                transformer = PowerTransformer(method="box-cox", standardize=True)
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    y_transformed = transformer.fit_transform(y_array)
+
+            elif trans_name == "yeojohnson":
+                transformer = PowerTransformer(method="yeo-johnson", standardize=True)
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    y_transformed = transformer.fit_transform(y_array)
+
+            elif trans_name == "quantile_normal":
+                n_quantiles = min(len(y_clean), 1000)
+                transformer = QuantileTransformer(
+                    output_distribution="normal",
+                    n_quantiles=n_quantiles,
+                    random_state=42,
+                )
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    y_transformed = transformer.fit_transform(y_array)
+
+            elif trans_name == "quantile_uniform":
+                n_quantiles = min(len(y_clean), 1000)
+                transformer = QuantileTransformer(
+                    output_distribution="uniform",
+                    n_quantiles=n_quantiles,
+                    random_state=42,
+                )
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    y_transformed = transformer.fit_transform(y_array)
+
+            else:
+                continue
+
+            # Calculate normality statistics
+            y_flat = y_transformed.flatten()
+
+            # Shapiro-Wilk test (p-value: higher = more normal)
+            if len(y_flat) < 5000:
+                _, shapiro_p = stats.shapiro(y_flat)
+            else:
+                shapiro_p = np.nan
+
+            # Anderson-Darling test (statistic: lower = more normal)
+            anderson_result = stats.anderson(y_flat, dist="norm")
+            anderson_stat = anderson_result.statistic
+
+            # Skewness and kurtosis (closer to 0 and 3 respectively = more normal)
+            skewness = stats.skew(y_flat)
+            kurt = stats.kurtosis(y_flat)
+
+            # Composite normality score (lower is better)
+            # Normalize components to similar scales
+            score = abs(skewness) + abs(kurt) / 3.0 + anderson_stat / 10.0
+            if not np.isnan(shapiro_p):
+                score = score - shapiro_p  # Higher p-value is better
+
+            results[trans_name] = {
+                "shapiro_p": shapiro_p,
+                "anderson_stat": anderson_stat,
+                "skewness": skewness,
+                "kurtosis": kurt,
+                "normality_score": score,
+            }
+
+            transformers[trans_name] = transformer
+            transformed_data[trans_name] = y_flat
+
+        except Exception as e:
+            continue
+
+    if not results:
+        raise ValueError("No valid transformations could be applied to the data")
+
+    # Create results DataFrame
+    scores_df = pd.DataFrame(results).T
+    scores_df = scores_df.sort_values("normality_score")
+
+    # Best transformation
+    recommendation = scores_df.index[0]
+
+    return {
+        "recommendation": recommendation,
+        "scores": scores_df,
+        "transformers": transformers,
+        "transformed_data": transformed_data,
+    }
+
+
+def plot_target_transformations(
+    y: pd.Series,
+    transformation_results: Optional[Dict[str, Any]] = None,
+    transformations: Optional[List[str]] = None,
+    figsize: tuple = (15, 10),
+) -> None:
+    """
+    Plot histograms comparing different transformations of the target variable.
+
+    Shows the original distribution and various transformed distributions side by side
+    with normality statistics.
+
+    Args:
+        y: Target variable (pandas Series)
+        transformation_results: Results from analyze_target_transformations()
+                               If None, will compute automatically
+        transformations: List of specific transformations to plot
+                        If None, plots all available from results
+        figsize: Figure size (width, height)
+
+    Returns:
+        None (displays plot)
+
+    Example:
+        >>> results = analyze_target_transformations(df['Activity'])
+        >>> plot_target_transformations(df['Activity'], results)
+    """
+    if transformation_results is None:
+        transformation_results = analyze_target_transformations(y, transformations)
+
+    transformed_data = transformation_results["transformed_data"]
+    scores = transformation_results["scores"]
+    recommendation = transformation_results["recommendation"]
+
+    if transformations is None:
+        transformations = list(transformed_data.keys())
+
+    n_trans = len(transformations)
+    n_cols = 3
+    n_rows = int(np.ceil(n_trans / n_cols))
+
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=figsize)
+    axes = axes.flatten() if n_trans > 1 else [axes]
+
+    for idx, trans_name in enumerate(transformations):
+        if trans_name not in transformed_data:
+            continue
+
+        ax = axes[idx]
+        y_transformed = transformed_data[trans_name]
+
+        # Plot histogram with KDE
+        ax.hist(y_transformed, bins=30, alpha=0.7, color="steelblue", edgecolor="black")
+
+        # Add title with normality score
+        if trans_name in scores.index:
+            score_info = scores.loc[trans_name]
+            title = f"{trans_name}"
+            if trans_name == recommendation:
+                title += " ★ RECOMMENDED"
+                ax.set_facecolor("#ffffcc")
+
+            subtitle = (
+                f"\nSkew: {score_info['skewness']:.3f} | "
+                f"Kurt: {score_info['kurtosis']:.3f}"
+            )
+            if not np.isnan(score_info["shapiro_p"]):
+                subtitle += f"\nShapiro p: {score_info['shapiro_p']:.4f}"
+
+            ax.set_title(title + subtitle, fontsize=10, weight="bold")
+        else:
+            ax.set_title(trans_name)
+
+        ax.set_xlabel("Value")
+        ax.set_ylabel("Frequency")
+        ax.grid(alpha=0.3)
+
+    # Hide empty subplots
+    for idx in range(n_trans, len(axes)):
+        axes[idx].axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+
+def recommend_and_transform_target(
+    y: pd.Series,
+    verbose: bool = True,
+) -> Tuple[Any, np.ndarray, Dict[str, Any]]:
+    """
+    Analyze, recommend, and apply the best transformation for a continuous target.
+
+    This is a convenience function that combines analysis and transformation in one step.
+
+    Args:
+        y: Target variable (pandas Series)
+        verbose: If True, print recommendation and statistics
+
+    Returns:
+        Tuple of:
+            - transformer: Fitted sklearn transformer object
+            - y_transformed: Transformed target values (1D numpy array)
+            - analysis_results: Full analysis results from analyze_target_transformations()
+
+    Example:
+        >>> transformer, y_trans, results = recommend_and_transform_target(df['Activity'])
+        >>> # Later, to inverse transform predictions:
+        >>> y_pred_original = transformer.inverse_transform(y_pred.reshape(-1, 1)).flatten()
+    """
+    analysis_results = analyze_target_transformations(y)
+
+    recommendation = analysis_results["recommendation"]
+    transformer = analysis_results["transformers"][recommendation]
+    y_transformed = analysis_results["transformed_data"][recommendation]
+
+    if verbose:
+        print(f"Recommended transformation: {recommendation}")
+        print("\nNormality scores (lower is better):")
+        print(analysis_results["scores"][["skewness", "kurtosis", "normality_score"]])
+        print(
+            f"\nSelected '{recommendation}' with normality score: "
+            f"{analysis_results['scores'].loc[recommendation, 'normality_score']:.4f}"
+        )
+
+    return transformer, y_transformed, analysis_results

@@ -48,7 +48,8 @@ _EXPORTS: Dict[str, str] = {
     "scaffold_overlap": "pharmatoxai.splitting",
     "tanimoto_distance": "pharmatoxai.splitting",
     "get_default_params": "pharmatoxai.training",
-    "train_model": "pharmatoxai.training",
+    "train_model": "pharmatoxai.training",  # Legacy name, kept for backward compatibility
+    "train_regression_model": "pharmatoxai.training",
     "train_qsar_model": "pharmatoxai.training",
     "train_classification_model": "pharmatoxai.training_classification",
     "train_model_classification": "pharmatoxai.training_classification",
@@ -108,6 +109,9 @@ _EXPORTS: Dict[str, str] = {
     "plot_top_scaffolds": "pharmatoxai.eda",
     "scaffold_diversity": "pharmatoxai.eda",
     "intra_scaffold_similarity": "pharmatoxai.eda",
+    "analyze_target_transformations": "pharmatoxai.eda",
+    "plot_target_transformations": "pharmatoxai.eda",
+    "recommend_and_transform_target": "pharmatoxai.eda",
 }
 
 __all__ = sorted(_EXPORTS.keys())

@@ -79,6 +79,17 @@ def train_qsar_model(
     from xgboost import XGBRegressor
     from lightgbm import LGBMRegressor
 
+    # silencing warnings for cleaner output
+    import warnings
+    warnings.filterwarnings("ignore")
+
+    # silencing warnings from xgboost and lightgbm
+    import logging
+    logging.getLogger("xgboost").setLevel(logging.ERROR)
+    logging.getLogger("lightgbm").setLevel(logging.ERROR)
+
+
+
     # 1. Radical NaN cleanup - only keep complete cases in y
     mask = y.notnull()
     X_clean = X[mask].copy()

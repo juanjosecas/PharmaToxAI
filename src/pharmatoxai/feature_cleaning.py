@@ -1,51 +1,128 @@
 """
+feature_cleaning.py
+
 Descriptor preprocessing utilities for QSAR/QSPR modeling.
 
-This module provides simple functions for cleaning numeric descriptor data.
-No modeling, no feature engineering, no chemistry decisions.
+Pure numeric cleaning utilities:
+- No modeling
+- No chemistry decisions
+- No feature engineering
+- Deterministic behavior
+- Train/test-safe imputation (train median only)
+
+Public API (kept stable):
+- clean_descriptors(...)
+- DataCleaner(...).load_features(...)
+- DataCleaner(...).run_pipeline(...)
 """
 
-from typing import List, Tuple, Dict
+from __future__ import annotations
+
+from typing import List, Tuple, Dict, Optional
+
 import numpy as np
 import pandas as pd
 
 
-# removes custom columns
+# -----------------------------------------------------------------------------
+# Low-level utilities (stateless)
+# -----------------------------------------------------------------------------
 def remove_columns(X: pd.DataFrame, columns_to_remove: List[str]) -> pd.DataFrame:
     """
     Remove specified columns from the DataFrame.
 
     Args:
-        X: Input DataFrame with numeric descriptors
+        X: Input DataFrame
         columns_to_remove: List of column names to remove
+
     Returns:
         DataFrame with specified columns removed
-
-    Example:
-        cleaned = remove_columns(X, ["MolWt", "LogP"])
     """
     X_clean = X.copy()
-    X_clean = X_clean.drop(columns=columns_to_remove, errors="ignore")
-    return X_clean
+    return X_clean.drop(columns=columns_to_remove, errors="ignore")
 
 
-def remove_nan_inf(X: pd.DataFrame) -> pd.DataFrame:
+def enforce_numeric(X: pd.DataFrame) -> pd.DataFrame:
     """
-    Replace infinities with NaN and drop columns containing any NaN.
+    Keep numeric columns only and force float64.
+
+    Why:
+        - Prevents pandas/numpy weird dtypes (object/structured) that can break
+          downstream stats and ML pipelines.
+    """
+    X_num = X.select_dtypes(include=[np.number]).copy()
+    # Force float64 for numerical stability and predictable behavior
+    return X_num.astype(np.float64)
+
+
+def replace_inf_with_nan(X: pd.DataFrame) -> pd.DataFrame:
+    """
+    Replace +/-inf with NaN.
+    """
+    Xc = X.copy()
+    return Xc.replace([np.inf, -np.inf], np.nan)
+
+
+def drop_cols_by_nan_frac(X: pd.DataFrame, max_nan_frac: float) -> pd.DataFrame:
+    """
+    Drop columns whose NaN fraction is strictly greater than max_nan_frac.
 
     Args:
-        X: Input DataFrame with numeric descriptors
+        max_nan_frac: fraction in [0,1]. Example: 0.2 means allow up to 20% NaN.
+    """
+    if not (0.0 <= max_nan_frac <= 1.0):
+        raise ValueError("max_nan_frac must be in [0, 1]")
+
+    nan_frac = X.isna().mean(axis=0)
+    cols_keep = nan_frac[nan_frac <= max_nan_frac].index
+    return X.loc[:, cols_keep]
+
+
+def remove_nan_inf(
+    X: pd.DataFrame,
+    max_nan_frac: float = 0.2,
+) -> pd.DataFrame:
+    """
+    Replace infinities with NaN and drop columns exceeding max_nan_frac NaNs.
+
+    Note:
+        - This function does NOT impute; it only removes columns.
+        - Row filtering is not done here (you can decide that elsewhere).
+
+    Args:
+        X: Input DataFrame
+        max_nan_frac: max allowed NaN fraction per column
 
     Returns:
-        DataFrame with columns containing NaN or inf removed
-
-    Example:
-        cleaned = remove_nan_inf(X)
+        DataFrame with bad columns removed
     """
-    X_clean = X.copy()
-    X_clean = X_clean.replace([np.inf, -np.inf], np.nan)
-    X_clean = X_clean.dropna(axis=1, how="any")
-    return X_clean
+    Xc = replace_inf_with_nan(X)
+    Xc = drop_cols_by_nan_frac(Xc, max_nan_frac=max_nan_frac)
+    return Xc
+
+
+def impute_median_train(
+    X_train: pd.DataFrame,
+    X_other: Optional[pd.DataFrame] = None,
+) -> Tuple[pd.DataFrame, Optional[pd.DataFrame]]:
+    """
+    Median imputation using TRAIN only (no leakage).
+
+    Args:
+        X_train: train matrix
+        X_other: optional other matrix (e.g., test) aligned to train columns
+
+    Returns:
+        (X_train_imputed, X_other_imputed or None)
+    """
+    medians = X_train.median(axis=0)
+    X_train_imp = X_train.fillna(medians)
+
+    if X_other is not None:
+        X_other_imp = X_other.fillna(medians)
+        return X_train_imp, X_other_imp
+
+    return X_train_imp, None
 
 
 def remove_low_variance(X: pd.DataFrame, threshold: float = 0.0) -> pd.DataFrame:
@@ -53,176 +130,165 @@ def remove_low_variance(X: pd.DataFrame, threshold: float = 0.0) -> pd.DataFrame
     Remove columns with variance at or below threshold.
 
     Args:
-        X: Input DataFrame with numeric descriptors
-        threshold: Variance threshold (default: 0.0)
-
-    Returns:
-        DataFrame with low-variance columns removed
-
-    Example:
-        cleaned = remove_low_variance(X, threshold=0.01)
+        threshold: variance threshold (ddof=0)
     """
-    X_clean = X.copy()
-    variances = X_clean.var(ddof=0)
-    columns_to_keep = variances[variances > threshold].index
-    return X_clean[columns_to_keep]
+    variances = X.var(axis=0, ddof=0)
+    cols_keep = variances[variances > threshold].index
+    return X.loc[:, cols_keep]
 
 
 def remove_correlated(X: pd.DataFrame, threshold: float = 0.95) -> pd.DataFrame:
     """
-    Remove one column from each pair with absolute correlation above threshold.
+    Remove one column from each pair with abs(corr) > threshold.
 
-    Uses upper triangle strategy to ensure deterministic removal.
-    For each correlated pair, removes the second column (higher index).
-
-    Args:
-        X: Input DataFrame with numeric descriptors
-        threshold: Correlation threshold (default: 0.95)
-
-    Returns:
-        DataFrame with highly correlated columns removed
-
-    Example:
-        cleaned = remove_correlated(X, threshold=0.9)
+    Strategy:
+        - Compute abs correlation
+        - Use upper triangle
+        - Drop columns that correlate above threshold with any earlier column
     """
-    X_clean = X.copy()
-    corr_matrix = X_clean.corr().abs()
-
-    upper_triangle = corr_matrix.where(
-        np.triu(np.ones(corr_matrix.shape), k=1).astype(bool)
-    )
-
-    columns_to_drop = [
-        column
-        for column in upper_triangle.columns
-        if any(upper_triangle[column] > threshold)
-    ]
-
-    return X_clean.drop(columns=columns_to_drop)
+    corr = X.corr().abs()
+    upper = corr.where(np.triu(np.ones(corr.shape), k=1).astype(bool))
+    to_drop = [c for c in upper.columns if (upper[c] > threshold).any()]
+    return X.drop(columns=to_drop)
 
 
 def clean_vif(X: pd.DataFrame, vif_threshold: float = 10.0) -> pd.DataFrame:
     """
-    Remove columns with Variance Inflation Factor (VIF) above threshold.
+    Remove columns with VIF above threshold (iterative).
+
+    Notes:
+        - VIF is expensive O(p^3)-ish depending on solver.
+        - Prefer using this only after variance+correlation filtering.
 
     Args:
-        X: Input DataFrame with numeric descriptors
-        vif_threshold: VIF threshold (default: 10.0)
-
-    Returns:
-        DataFrame with high-VIF columns removed
-
-    Example:
-        cleaned = clean_vif(X, vif_threshold=5.0)
+        vif_threshold: drop the feature with max VIF until all <= threshold
     """
     from statsmodels.stats.outliers_influence import variance_inflation_factor
 
-    X_clean = X.copy()
-    while True:
-        vif_data = pd.DataFrame()
-        vif_data["VIF"] = [
-            variance_inflation_factor(X_clean.values, i)
-            for i in range(X_clean.shape[1])
-        ]
-        vif_data["Feature"] = X_clean.columns
+    Xc = X.copy()
 
-        max_vif = vif_data["VIF"].max()
-        if max_vif > vif_threshold:
-            feature_to_drop = vif_data.loc[
-                vif_data["VIF"] == max_vif, "Feature"
-            ].values[0]
-            X_clean = X_clean.drop(columns=[feature_to_drop])
-        else:
+    # If only 1 feature, VIF isn't meaningful; just return it
+    if Xc.shape[1] <= 1:
+        return Xc
+
+    while True:
+        vifs = pd.Series(
+            [variance_inflation_factor(Xc.values, i) for i in range(Xc.shape[1])],
+            index=Xc.columns,
+        )
+
+        max_vif = float(vifs.max())
+        if max_vif <= vif_threshold:
             break
 
-    return X_clean
+        # Drop the worst offender (deterministic: first idxmax)
+        worst = str(vifs.idxmax())
+        Xc = Xc.drop(columns=[worst])
+
+        if Xc.shape[1] <= 1:
+            break
+
+    return Xc
 
 
 def clean_descriptors(
     X: pd.DataFrame,
+    max_nan_frac: float = 0.2,
     var_threshold: float = 0.0,
     corr_threshold: float = 0.95,
-    vif_threshold: float = None,
+    vif_threshold: Optional[float] = None,
 ) -> pd.DataFrame:
     """
-    Apply full descriptor cleaning pipeline.
+    Stateless descriptor cleaning for a single matrix (no train/test split).
 
-    Steps applied in order:
-    1. Remove NaN and inf values
-    2. Remove low-variance columns
-    3. Remove correlated columns
-    4. Remove high-VIF columns (if vif_threshold is not None)
+    Order:
+        numeric -> NaN/inf column drop -> low variance -> correlation -> VIF
 
     Args:
-        X: Input DataFrame with numeric descriptors
-        var_threshold: Variance threshold (default: 0.0)
-        corr_threshold: Correlation threshold (default: 0.95)
-        vif_threshold: VIF threshold (default: None, if None skip VIF step)
+        X: input descriptor matrix
+        max_nan_frac: drop columns with NaN fraction > this
+        var_threshold: variance filter threshold
+        corr_threshold: correlation filter threshold
+        vif_threshold: if not None, apply VIF pruning
 
     Returns:
-        Cleaned DataFrame
-
-    Example:
-        cleaned = clean_descriptors(
-            X,
-            var_threshold=0.01,
-            corr_threshold=0.9,
-            vif_threshold=5.0,
-        )
+        Cleaned numeric DataFrame
     """
-    X_clean = remove_nan_inf(X)
-    X_clean = remove_low_variance(X_clean, threshold=var_threshold)
-    X_clean = remove_correlated(X_clean, threshold=corr_threshold)
+    Xc = enforce_numeric(X)
+    Xc = remove_nan_inf(Xc, max_nan_frac=max_nan_frac)
+    Xc = remove_low_variance(Xc, threshold=var_threshold)
+    Xc = remove_correlated(Xc, threshold=corr_threshold)
     if vif_threshold is not None:
-        X_clean = clean_vif(X_clean, vif_threshold=vif_threshold)
+        Xc = clean_vif(Xc, vif_threshold=vif_threshold)
+    return Xc
 
-    return X_clean
 
-
+# -----------------------------------------------------------------------------
+# Train/Test-safe cleaner (stateful wrapper)
+# -----------------------------------------------------------------------------
 class DataCleaner:
     """
-    Simple modular cleaning for QSAR train/test datasets.
-    Handles df_features with 'source' column (train/test).
-    Each cleaning step is optional. Fully customizable ignore columns.
+    Modular cleaning for QSAR train/test datasets.
+    Handles a combined df_features with 'source' column (train/test).
+
+    Key properties:
+        - Numeric-only
+        - Drops high-NaN columns BEFORE imputation
+        - Median imputation uses TRAIN only
+        - Feature selection steps (variance/correlation) fit on TRAIN only
+        - Test is always aligned to final TRAIN feature set
 
     Example:
         cleaner = DataCleaner(smiles_col="SMILES", target_col="Activity")
         df_features = cleaner.load_features(train_df, test_df)
-        df_clean, results = cleaner.run_pipeline(df_features)
+        df_clean, results = cleaner.run_pipeline(
+            df_features,
+            max_nan_frac=0.2,
+            impute=True,
+            variance=True,
+            correlation=True,
+            outliers=False,
+        )
     """
 
     def __init__(
         self,
         smiles_col: str = "smiles",
         target_col: str = "target",
-        ignore_cols: List[str] = None,
+        ignore_cols: Optional[List[str]] = None,
     ):
         self.smiles_col = smiles_col
         self.target_col = target_col
-        # Flexible ignore columns
+
+        # Always ignore these if present
         default_ignore = [smiles_col, target_col, "Scaffold", "source"]
-        self.ignore_cols = ignore_cols or default_ignore
-        if ignore_cols:
-            self.ignore_cols = list(set(default_ignore + ignore_cols))  # unique
-        self.results = {}
 
-    def load_features(
-        self, train_df: pd.DataFrame, test_df: pd.DataFrame
-    ) -> pd.DataFrame:
+        # Merge + unique
+        self.ignore_cols = list(set(default_ignore + (ignore_cols or [])))
+
+        # Stores metadata about what happened
+        self.results: Dict = {}
+
+    def load_features(self, train_df: pd.DataFrame, test_df: pd.DataFrame) -> pd.DataFrame:
         """
-        Load train+test into a single feature DataFrame with a source column.
+        Load train+test into a single numeric feature DataFrame with a 'source' column.
 
-        Example:
-            df_features = cleaner.load_features(train_df, test_df)
+        Policy:
+            - Use numeric columns from TRAIN
+            - Keep only features present in TEST
+            - Drop ignore_cols
         """
-        # Only numeric common features
-        num_cols_train = train_df.select_dtypes(include=[np.number]).columns
-        common_features = [col for col in num_cols_train if col in test_df.columns]
-        feature_cols = [col for col in common_features if col not in self.ignore_cols]
+        # Numeric columns in train
+        num_cols_train = train_df.select_dtypes(include=[np.number]).columns.tolist()
 
-        print(
-            f"Common numeric features: {len(feature_cols)} (ignored {len(self.ignore_cols)} columns)"
-        )
+        # Common columns with test
+        common = [c for c in num_cols_train if c in test_df.columns]
+
+        # Exclude ignore
+        feature_cols = [c for c in common if c not in self.ignore_cols]
+
+        self.results["feature_cols_initial"] = feature_cols
+        self.results["ignore_cols"] = self.ignore_cols
 
         df_features = pd.concat(
             [
@@ -232,182 +298,172 @@ class DataCleaner:
             ignore_index=True,
         )
 
-        self.results["feature_cols"] = feature_cols
-        self.results["ignore_cols"] = self.ignore_cols
         return df_features
-
-    def impute_median(self, df_features: pd.DataFrame) -> pd.DataFrame:
-        """
-        Impute with TRAIN median only (no data leakage).
-
-        Example:
-            df_features = cleaner.impute_median(df_features)
-        """
-        train_data = df_features[df_features["source"] == "train"]
-        X_cols = train_data.columns.drop("source")
-
-        for col in X_cols:
-            median_val = train_data[col].median()
-            df_features[col] = df_features[col].fillna(median_val)
-
-        print("Median imputation from train completed")
-        return df_features
-
-    def variance_filter(
-        self, df_features: pd.DataFrame, threshold: float = 0.01, apply: bool = True
-    ) -> pd.DataFrame:
-        """
-        Remove low variance features (optional).
-
-        Example:
-            df_features = cleaner.variance_filter(df_features, threshold=0.02)
-        """
-        if not apply:
-            return df_features
-        from sklearn.feature_selection import VarianceThreshold
-        X = df_features.drop("source", axis=1)
-        selector = VarianceThreshold(threshold=threshold)
-        X_filtered = selector.fit_transform(X)
-
-        selected_cols = X.columns[selector.get_support()].tolist()
-        df_filtered = pd.DataFrame(X_filtered, columns=selected_cols, index=df_features.index)
-        df_filtered["source"] = df_features["source"]
-
-        print(f"Variance filter: {len(selected_cols)} from {len(X.columns)-1}")
-        self.results["variance_kept"] = selected_cols
-        return df_filtered
-
-    def correlation_filter(
-        self,
-        df_features: pd.DataFrame,
-        threshold: float = 0.95,
-        apply: bool = True,
-    ) -> pd.DataFrame:
-        """
-        Remove highly correlated features (optional).
-
-        Example:
-            df_features = cleaner.correlation_filter(df_features, threshold=0.9)
-        """
-        if not apply:
-            return df_features
-
-        X = df_features.drop("source", axis=1)
-        corr_matrix = X.corr().abs()
-        upper_tri = corr_matrix.where(
-            np.triu(np.ones(corr_matrix.shape), k=1).astype(bool)
-        )
-        to_drop = [col for col in upper_tri.columns if any(upper_tri[col] > threshold)]
-
-        df_filtered = X.drop(columns=to_drop)
-        df_filtered["source"] = df_features["source"]
-
-        print(f"Corr filter: removed {len(to_drop)} correlated features")
-        self.results["corr_dropped"] = to_drop
-        return df_filtered
-
-    def outlier_removal(
-        self,
-        df_features: pd.DataFrame,
-        contamination: float = 0.05,
-        apply: bool = True,
-    ) -> pd.DataFrame:
-        """
-        Remove outliers from TRAIN only (optional, no test contamination).
-
-        Example:
-            df_features = cleaner.outlier_removal(df_features, contamination=0.03)
-        """
-        if not apply:
-            return df_features
-        from sklearn.ensemble import IsolationForest
-        train_data = df_features[df_features["source"] == "train"].drop(
-            "source", axis=1
-        )
-        iso = IsolationForest(contamination=contamination, random_state=42)
-        outlier_labels = iso.fit_predict(train_data)
-        inlier_mask = outlier_labels == 1
-
-        # Keep test intact, filter only train
-        df_clean = df_features[df_features["source"] != "train"].copy()
-        train_clean = df_features[df_features["source"] == "train"].iloc[inlier_mask]
-        df_clean = pd.concat([df_clean, train_clean], ignore_index=True)
-
-        print(f"Outliers: removed {contamination*100:.0f}% from train only")
-        return df_clean
 
     def run_pipeline(
         self,
         df_features: pd.DataFrame,
+        # NEW: max NaN tolerated before imputation
+        max_nan_frac: float = 0.2,
+        # steps
         impute: bool = True,
         variance: bool = True,
         correlation: bool = True,
-        outliers: bool = True,
+        outliers: bool = False,
+        # thresholds
         var_thresh: float = 0.01,
         corr_thresh: float = 0.95,
+        # outliers config (kept simple)
+        outlier_contamination: float = 0.05,
+        outlier_random_state: int = 42,
     ) -> Tuple[pd.DataFrame, Dict]:
         """
         Complete but modular feature-cleaning pipeline.
 
-        Steps are applied conditionally in a numerically stable order:
-            imputation → variance filter → correlation filter → outlier removal
+        Applied in a stable order:
+            numeric → drop high-NaN cols → impute (train median) → variance → correlation → optional outliers
+
+        Args:
+            df_features: combined dataframe with 'source' column
+            max_nan_frac: if a column has NaN fraction > this, drop it (before imputation)
+            impute: median imputation (train-only)
+            variance: variance filtering (fit on train)
+            correlation: correlation filtering (fit on train)
+            outliers: remove outliers from train only (IsolationForest)
+            var_thresh: variance threshold
+            corr_thresh: correlation threshold
+            outlier_contamination: IsolationForest contamination
+            outlier_random_state: seed
 
         Returns:
-            - full cleaned dataframe (including 'source')
-            - dictionary with train/test splits and metadata
+            (df_clean_with_source, results_dict)
         """
-        import logging
-
-        logger = logging.getLogger(__name__)
-
         if "source" not in df_features.columns:
             raise ValueError("Column 'source' is required ('train' / 'test').")
 
         df = df_features.copy()
 
         # ------------------
-        # Pipeline steps
+        # Split
         # ------------------
+        train = df[df["source"] == "train"].drop(columns="source")
+        test = df[df["source"] == "test"].drop(columns="source")
 
+        # ------------------
+        # Numeric enforcement + inf handling + NaN column drop
+        # ------------------
+        train = enforce_numeric(train)
+        test = enforce_numeric(test)
+
+        train = remove_nan_inf(train, max_nan_frac=max_nan_frac)
+
+        # Align test strictly to remaining train columns (and same order)
+        test = test.reindex(columns=train.columns)
+
+        self.results["after_naninf_features"] = train.columns.tolist()
+        self.results["max_nan_frac"] = max_nan_frac
+
+        # ------------------
+        # Impute (train median only)
+        # ------------------
         if impute:
-            df = self.impute_median(df)
+            train, test = impute_median_train(train, test)
+            self.results["imputation"] = "median_train"
+        else:
+            self.results["imputation"] = "none"
 
+        # ------------------
+        # Variance filter (fit on train)
+        # ------------------
         if variance:
-            df = self.variance_filter(df, var_thresh)
+            cols_keep = remove_low_variance(train, threshold=var_thresh).columns.tolist()
+            train = train[cols_keep]
+            test = test[cols_keep]
+            self.results["variance_kept"] = cols_keep
+            self.results["var_thresh"] = var_thresh
 
+        # ------------------
+        # Correlation filter (fit on train)
+        # ------------------
         if correlation:
-            df = self.correlation_filter(df, corr_thresh)
+            cols_keep = remove_correlated(train, threshold=corr_thresh).columns.tolist()
+            train = train[cols_keep]
+            test = test[cols_keep]
+            self.results["corr_kept"] = cols_keep
+            self.results["corr_thresh"] = corr_thresh
 
+        # ------------------
+        # Optional outlier removal (train only)
+        # ------------------
         if outliers:
-            df = self.outlier_removal(df)
+            from sklearn.ensemble import IsolationForest
+
+            iso = IsolationForest(
+                contamination=outlier_contamination,
+                random_state=outlier_random_state,
+                n_jobs=-1,
+            )
+            mask = iso.fit_predict(train) == 1  # 1=inlier, -1=outlier
+            train = train.loc[mask].copy()
+
+            self.results["outliers"] = {
+                "enabled": True,
+                "contamination": outlier_contamination,
+                "random_state": outlier_random_state,
+                "n_removed_train": int((~mask).sum()),
+            }
+        else:
+            self.results["outliers"] = {"enabled": False}
 
         # ------------------
-        # Final splits
+        # Rebuild combined df
         # ------------------
-
-        train_clean = df[df["source"] == "train"].drop(columns="source")
-        test_clean  = df[df["source"] == "test"].drop(columns="source")
+        df_clean = pd.concat(
+            [
+                train.assign(source="train"),
+                test.assign(source="test"),
+            ],
+            ignore_index=True,
+        )
 
         results = {
-            "train_clean": train_clean,
-            "test_clean": test_clean,
-            "final_features": train_clean.columns.tolist(),
-            **dict(self.results),  # copia defensiva
+            "train_clean": train,
+            "test_clean": test,
+            "final_features": train.columns.tolist(),
+            **dict(self.results),
         }
 
-        logger.info("Pipeline completed")
-        logger.info(f"Final train shape: {train_clean.shape}")
-        logger.info(f"Final test shape: {test_clean.shape}")
-
-        return df, results
+        return df_clean, results
 
 
-# Example usage:
-
+# -----------------------------------------------------------------------------
+# Example usage (kept as a comment)
+# -----------------------------------------------------------------------------
 """
-from pharmatoxai.feature_cleaning import DataCleaner
+from pharmatoxai.feature_cleaning import DataCleaner, clean_descriptors
 
-cleaner = QSARDataCleaner(smiles_col='SMILES', target_col='Activity')
+# Stateless single-matrix cleaning
+X_clean = clean_descriptors(
+    X,
+    max_nan_frac=0.2,
+    var_threshold=0.01,
+    corr_threshold=0.95,
+    vif_threshold=None,
+)
+
+# Train/test safe cleaning
+cleaner = DataCleaner(smiles_col="SMILES", target_col="Activity")
 df_features = cleaner.load_features(train_df, test_df)
-df_clean, results = cleaner.run_pipeline(df_features, impute=True, variance=True, correlation=True, outliers=True)
+df_clean, results = cleaner.run_pipeline(
+    df_features,
+    max_nan_frac=0.2,   # NEW: drop cols with >20% NaN BEFORE impute
+    impute=True,
+    variance=True,
+    correlation=True,
+    outliers=False,
+    var_thresh=0.01,
+    corr_thresh=0.95,
+)
+X_train_clean = results["train_clean"]
+X_test_clean  = results["test_clean"]
 """

@@ -299,9 +299,19 @@ print(f"Contains benzene: {alerts['Benzene']}")
 6. **Evaluate structural alerts** to identify potentially reactive or problematic compounds
 7. **Document your workflow** for reproducibility and transparency
 
-## OECD QSAR Reporting
+## Documentation and Guides
 
-For guidance on preparing QSAR model reports following OECD principles and the QMRF (QSAR Model Reporting Format), see:
+### QSAR Workflow Guide
+
+📘 **[WORKFLOW_QSAR_GENERAL.md](WORKFLOW_QSAR_GENERAL.md)** - Complete QSAR workflow guide (in Spanish) covering:
+- Step-by-step workflow from data loading to model deployment
+- PharmaToxAI functions for each workflow phase
+- Metrics interpretation and results analysis
+- Common problems and solutions (overfitting, underfitting, data leakage)
+- Best practices and validation checklist
+- Result reporting guidelines
+
+### OECD QSAR Reporting
 
 📄 **[OECD_QSAR_REPORTS.md](OECD_QSAR_REPORTS.md)** - Comprehensive guide (in Spanish) covering:
 - OECD QSAR validation principles

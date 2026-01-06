@@ -11,8 +11,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
 
 import pandas as pd
 import numpy as np
-from pharmatoxai.training_classification import train_classification_model
-from pharmatoxai.evaluation_classification import evaluate_classification_model
+from pharmatoxai.training import train_classification_model
+from pharmatoxai.evaluation import evaluate_classification_model
 
 def main():
     print("="*70)

@@ -100,6 +100,9 @@ def standard_smiles(
     smiles_col: str = "SMILES",
     n_jobs: int = -1,
     chunksize: int = 1000,
+    deduplicate: bool = True,
+    deduplicate_method: str = "median",
+    target_col: Optional[str] = None,
     **kwargs,
 ) -> pd.DataFrame:
     """
@@ -128,9 +131,18 @@ def standard_smiles(
     # Aplanar lista de resultados
     df["SMILES_clean"] = [item for sublist in results for item in sublist]
 
-    # Reporte y limpieza
+    # Eliminar filas inválidas
     initial_count = len(df)
-    df = df.dropna(subset=["SMILES_clean"]).drop_duplicates(subset=["SMILES_clean"])
+    df = df.dropna(subset=["SMILES_clean"]).reset_index(drop=True)
+
+    # Deduplicar si es necesario
+    if deduplicate:
+        df = deduplicate_smiles(
+            df,
+            smiles_col="SMILES_clean",
+            target_col=target_col,
+            method=deduplicate_method,
+        ).reset_index(drop=True)
 
     print(f"Finalizado. Válidas y únicas: {len(df)} / {initial_count}")
     return df

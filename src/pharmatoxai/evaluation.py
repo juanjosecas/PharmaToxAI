@@ -368,140 +368,140 @@ def applicability_domain(
     return ad_flags, thresholds, artifacts
 
 
-def williams_plot(
-    X_train,
-    y_train,
-    X_test,
-    y_test,
-    y_pred_train,
-    y_pred_test,
-    pca_variance: float = 0.95,
-):
-    """
-    Standard Williams Plot for QSAR Applicability Domain.
-
-    The function automatically switches to PCA space if the original
-    feature space is ill-conditioned.
-    """
-
-    import numpy as np
-    import matplotlib.pyplot as plt
-    from sklearn.preprocessing import StandardScaler
-    from sklearn.decomposition import PCA
-    from numpy.linalg import pinv, LinAlgError
-
-    # --------------------
-    # Scale (TRAIN ONLY)
-    # --------------------
-
-    X_train = X_train.replace([np.inf, -np.inf], np.nan)
-    X_test = X_test.replace([np.inf, -np.inf], np.nan)
-
-    median = X_train.median()
-    X_train = X_train.fillna(median)
-    X_test = X_test.fillna(median)
-
-    var = X_train.var()
-    keep = var > 1e-8
-    X_train = X_train.loc[:, keep]
-    X_test = X_test.loc[:, keep]
-
-    scaler = StandardScaler()
-    Xtr_scaled = scaler.fit_transform(X_train)
-    Xte_scaled = scaler.transform(X_test)
-
-    # --------------------
-    # Try leverage in original space
-    # --------------------
-    use_pca = False
-
-    try:
-        n_train, n_features = Xtr_scaled.shape
-        XTX_inv = pinv(Xtr_scaled.T @ Xtr_scaled, rcond=1e-10)
-
-        h_train = np.sum(Xtr_scaled @ XTX_inv * Xtr_scaled, axis=1)
-        h_test = np.sum(Xte_scaled @ XTX_inv * Xte_scaled, axis=1)
-
-    except (LinAlgError, ValueError, FloatingPointError):
-        use_pca = True
-
-    # --------------------
-    # Fallback: PCA space (robust)
-    # --------------------
-    if use_pca:
-        pca = PCA(n_components=pca_variance, svd_solver="full")
-        Xtr_pca = pca.fit_transform(Xtr_scaled)
-        Xte_pca = pca.transform(Xte_scaled)
-
-        n_train, n_features = Xtr_pca.shape
-        XTX_inv = pinv(Xtr_pca.T @ Xtr_pca, rcond=1e-10)
-
-        h_train = np.sum(Xtr_pca @ XTX_inv * Xtr_pca, axis=1)
-        h_test = np.sum(Xte_pca @ XTX_inv * Xte_pca, axis=1)
-
-    # --------------------
-    # Standardized residuals
-    # --------------------
-    rmse_train = np.sqrt(np.mean((y_train - y_pred_train) ** 2))
-    std_res_test = (y_test - y_pred_test) / rmse_train
-
-    # --------------------
-    # Critical limits
-    # --------------------
-    h_star = 3 * (n_features + 1) / n_train
-    res_lim = 2.5
-
-    # --------------------
-    # Plot
-    # --------------------
-    fig, ax = plt.subplots(figsize=(9, 7))
-
-    ax.scatter(
-        h_train,
-        np.zeros_like(h_train),
-        c="lightgray",
-        s=30,
-        alpha=0.6,
-        label="Training set",
-        zorder=1,
-    )
-
-    ax.scatter(
-        h_test,
-        std_res_test,
-        c="tab:blue",
-        s=70,
-        edgecolor="black",
-        linewidth=0.5,
-        label="Test set",
-        zorder=2,
-    )
-
-    ax.axvline(h_star, color="red", ls="--", lw=2, label=f"h* = {h_star:.3f}")
-    ax.axhline(res_lim, color="red", ls="--", lw=2)
-    ax.axhline(-res_lim, color="red", ls="--", lw=2)
-
-    ax.fill_betweenx(
-        [-res_lim, res_lim],
-        0,
-        h_star,
-        color="green",
-        alpha=0.08,
-        label="AD region",
-    )
-
-    title_suffix = " (PCA space)" if use_pca else " (original space)"
-    ax.set_title(f"Williams Plot – QSAR Applicability Domain{title_suffix}")
-
-    ax.set_xlabel("Leverage $h_{ii}$")
-    ax.set_ylabel("Standardized residuals")
-    ax.legend()
-    ax.grid(alpha=0.3)
-
-    plt.tight_layout()
-    plt.show()
-
-    return h_train, h_test, std_res_test, h_star
+# def williams_plot(
+#     X_train,
+#     y_train,
+#     X_test,
+#     y_test,
+#     y_pred_train,
+#     y_pred_test,
+#     pca_variance: float = 0.95,
+# ):
+#     """
+#     Standard Williams Plot for QSAR Applicability Domain.
+# 
+#     The function automatically switches to PCA space if the original
+#     feature space is ill-conditioned.
+#     """
+# 
+#     import numpy as np
+#     import matplotlib.pyplot as plt
+#     from sklearn.preprocessing import StandardScaler
+#     from sklearn.decomposition import PCA
+#     from numpy.linalg import pinv, LinAlgError
+# 
+#     # --------------------
+#     # Scale (TRAIN ONLY)
+#     # --------------------
+# 
+#     X_train = X_train.replace([np.inf, -np.inf], np.nan)
+#     X_test = X_test.replace([np.inf, -np.inf], np.nan)
+# 
+#     median = X_train.median()
+#     X_train = X_train.fillna(median)
+#     X_test = X_test.fillna(median)
+# 
+#     var = X_train.var()
+#     keep = var > 1e-8
+#     X_train = X_train.loc[:, keep]
+#     X_test = X_test.loc[:, keep]
+# 
+#     scaler = StandardScaler()
+#     Xtr_scaled = scaler.fit_transform(X_train)
+#     Xte_scaled = scaler.transform(X_test)
+# 
+#     # --------------------
+#     # Try leverage in original space
+#     # --------------------
+#     use_pca = False
+# 
+#     try:
+#         n_train, n_features = Xtr_scaled.shape
+#         XTX_inv = pinv(Xtr_scaled.T @ Xtr_scaled, rcond=1e-10)
+# 
+#         h_train = np.sum(Xtr_scaled @ XTX_inv * Xtr_scaled, axis=1)
+#         h_test = np.sum(Xte_scaled @ XTX_inv * Xte_scaled, axis=1)
+# 
+#     except (LinAlgError, ValueError, FloatingPointError):
+#         use_pca = True
+# 
+#     # --------------------
+#     # Fallback: PCA space (robust)
+#     # --------------------
+#     if use_pca:
+#         pca = PCA(n_components=pca_variance, svd_solver="full")
+#         Xtr_pca = pca.fit_transform(Xtr_scaled)
+#         Xte_pca = pca.transform(Xte_scaled)
+# 
+#         n_train, n_features = Xtr_pca.shape
+#         XTX_inv = pinv(Xtr_pca.T @ Xtr_pca, rcond=1e-10)
+# 
+#         h_train = np.sum(Xtr_pca @ XTX_inv * Xtr_pca, axis=1)
+#         h_test = np.sum(Xte_pca @ XTX_inv * Xte_pca, axis=1)
+# 
+#     # --------------------
+#     # Standardized residuals
+#     # --------------------
+#     rmse_train = np.sqrt(np.mean((y_train - y_pred_train) ** 2))
+#     std_res_test = (y_test - y_pred_test) / rmse_train
+# 
+#     # --------------------
+#     # Critical limits
+#     # --------------------
+#     h_star = 3 * (n_features + 1) / n_train
+#     res_lim = 2.5
+# 
+#     # --------------------
+#     # Plot
+#     # --------------------
+#     fig, ax = plt.subplots(figsize=(9, 7))
+# 
+#     ax.scatter(
+#         h_train,
+#         np.zeros_like(h_train),
+#         c="lightgray",
+#         s=30,
+#         alpha=0.6,
+#         label="Training set",
+#         zorder=1,
+#     )
+# 
+#     ax.scatter(
+#         h_test,
+#         std_res_test,
+#         c="tab:blue",
+#         s=70,
+#         edgecolor="black",
+#         linewidth=0.5,
+#         label="Test set",
+#         zorder=2,
+#     )
+# 
+#     ax.axvline(h_star, color="red", ls="--", lw=2, label=f"h* = {h_star:.3f}")
+#     ax.axhline(res_lim, color="red", ls="--", lw=2)
+#     ax.axhline(-res_lim, color="red", ls="--", lw=2)
+# 
+#     ax.fill_betweenx(
+#         [-res_lim, res_lim],
+#         0,
+#         h_star,
+#         color="green",
+#         alpha=0.08,
+#         label="AD region",
+#     )
+# 
+#     title_suffix = " (PCA space)" if use_pca else " (original space)"
+#     ax.set_title(f"Williams Plot – QSAR Applicability Domain{title_suffix}")
+# 
+#     ax.set_xlabel("Leverage $h_{ii}$")
+#     ax.set_ylabel("Standardized residuals")
+#     ax.legend()
+#     ax.grid(alpha=0.3)
+# 
+#     plt.tight_layout()
+#     plt.show()
+# 
+#     return h_train, h_test, std_res_test, h_star
 
 
 # ============================================================

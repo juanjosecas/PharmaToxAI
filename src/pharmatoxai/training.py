@@ -40,8 +40,10 @@ from sklearn.model_selection import GridSearchCV
 def train_qsar_model(
     X: pd.DataFrame,
     y: pd.Series,
-    model_type: str = "xgboost",
+    model_type: str = "xgboost", # 'xgboost', 'random_forest', 'lasso', 'svr', 'lgbm'
     run_rfe: bool = False,
+    transform_target: bool = True,
+    transform_method: Optional[str] = None, # 'quantile_uniform', 'quantile_normal', 'yeojohnson', 'log1p', 'sqrt', None
     tune: bool = True,
     random_state: int = 42,
 ) -> Any:
@@ -52,6 +54,8 @@ def train_qsar_model(
     optional RFE feature selection, and hyperparameter tuning via GridSearchCV.
 
     Args:
+        transform_method:
+        transform_target:
         X: Feature matrix (pandas DataFrame)
         y: Target variable (pandas Series)
         model_type: Model algorithm - 'xgboost', 'random_forest', 'lasso', 'svr'
@@ -185,38 +189,45 @@ def train_qsar_model(
     pipeline_steps.append(("regressor", base_estimator))
     feature_pipeline = Pipeline(pipeline_steps)
 
-    # 5. Automatic target transformer selection
-    # Goal: handle skewed toxicity distributions and extreme values
-    y_skew = y_clean.skew()
-    y_range = y_clean.max() - y_clean.min()
-    n_samples = len(y_clean)
+    # 5. the target transformation is from the EDA notebook
+    # quantile_uniform, sqrt, yeojohnson, log1p, none, quantile_normal
 
-    # Decision logic for target transformation
-    # Priority: PowerTransformer for strong skew, QuantileTransformer for large N, log1p for extreme ranges
-    if abs(y_skew) > 0.75:
-        # Strong skewness -> Yeo-Johnson handles any data (unlike Box-Cox which needs positive values)
-        target_transformer = PowerTransformer(method="yeo-johnson", standardize=True)
-        transformer_name = "PowerTransformer(yeo-johnson)"
-    elif n_samples > 500:
-        # Large dataset -> QuantileTransformer maps to normal distribution
-        target_transformer = QuantileTransformer(
-            output_distribution="normal",
-            n_quantiles=min(n_samples, 1000),
-            random_state=random_state,
-        )
-        transformer_name = "QuantileTransformer"
-    elif y_range > 100:
-        # Extreme range -> use PowerTransformer for robustness
-        target_transformer = PowerTransformer(method="yeo-johnson", standardize=True)
-        transformer_name = "PowerTransformer(extreme_range)"
-    else:
-        # Mild conditions -> no transformation needed
-        target_transformer = None
-        transformer_name = "None"
+    if transform_target:
+        if transform_method == "quantile_uniform":
+            target_transformer = QuantileTransformer(
+                output_distribution="uniform",
+                n_quantiles=min(len(y_clean), 500),
+                random_state=random_state,
+            )
+            transformer_name = "QuantileTransformer (uniform)"
+        elif transform_method == "quantile_normal":
+            target_transformer = QuantileTransformer(
+                output_distribution="normal",
+                n_quantiles=min(len(y_clean), 500),
+                random_state=random_state,
+            )
+            transformer_name = "QuantileTransformer (normal)"
+        elif transform_method == "yeojohnson":
+            target_transformer = PowerTransformer(method="yeo-johnson")
+            transformer_name = "Yeo-Johnson"
+        elif transform_method == "log1p":
+            target_transformer = FunctionTransformer(
+                func=np.log1p, inverse_func=np.expm1
+            )
+            transformer_name = "Log1p"
+        elif transform_method == "sqrt":
+            target_transformer = FunctionTransformer(
+                func=np.sqrt, inverse_func=lambda x: np.power(x, 2)
+            )
+            transformer_name = "Square Root"
+        elif transform_method is None: # no se hace la transformación
+            target_transformer = None
+            transformer_name = "None"
+        else:
+            raise ValueError(
+                f"Unknown transform_method: {transform_method}. Use 'quantile_uniform', 'quantile_normal', 'yeojohnson', 'log1p', or None"
+            )
 
-    print(
-        f"[train_qsar_model] Target stats: skew={y_skew:.2f}, range={y_range:.2f}, N={n_samples}"
-    )
     print(f"[train_qsar_model] Target transformer: {transformer_name}")
 
     # Wrap pipeline with TransformedTargetRegressor
@@ -442,14 +453,37 @@ def train_regression_model(
     y_train: pd.Series,
     model_type: str = "random_forest",
     tune: bool = True,
+    transformer: str | None = None,  # None, "auto", or explicit string
+    fast: bool = False,
     **kwargs,
 ) -> Any:
-    # 1. Limpieza de NaNs en Target
+    import time
+    import numpy as np
+
+    from sklearn.pipeline import Pipeline
+    from sklearn.feature_selection import VarianceThreshold
+    from sklearn.preprocessing import (
+        StandardScaler,
+        RobustScaler,
+        PowerTransformer,
+        QuantileTransformer,
+        FunctionTransformer,
+    )
+    from sklearn.compose import TransformedTargetRegressor
+    from sklearn.model_selection import GridSearchCV
+    from scipy.stats import kurtosis
+
+    # ------------------------------------------------------------------
+    # 1. Limpieza NaN en target
+    # ------------------------------------------------------------------
     if y_train.isnull().any():
         idx = y_train.dropna().index
-        X_train, y_train = X_train.loc[idx], y_train.loc[idx]
+        X_train = X_train.loc[idx]
+        y_train = y_train.loc[idx]
 
-    # 2. Configuración de Modelos (Diccionario de Clase y Grilla)
+    # ------------------------------------------------------------------
+    # 2. Configuración de modelos
+    # ------------------------------------------------------------------
     configs = {
         "xgboost": {
             "cls": lambda: __import__("xgboost").XGBRegressor(
@@ -465,9 +499,14 @@ def train_regression_model(
         "random_forest": {
             "cls": lambda: __import__(
                 "sklearn.ensemble"
-            ).ensemble.RandomForestRegressor(n_jobs=-1, random_state=42),
+            ).ensemble.RandomForestRegressor(
+                n_jobs=-1, random_state=42
+            ),
             "scale": "none",
-            "grid": {"max_depth": [10, 20, None], "min_samples_leaf": [1, 2, 4]},
+            "grid": {
+                "max_depth": [10, 20, None],
+                "min_samples_leaf": [1, 2, 4],
+            },
         },
         "svr": {
             "cls": lambda: __import__("sklearn.svm").svm.SVR(cache_size=1000),
@@ -481,6 +520,35 @@ def train_regression_model(
             "scale": "auto",
             "grid": {"alpha": [0.1, 1.0, 10.0]},
         },
+        "lasso": {
+            "cls": lambda: __import__("sklearn.linear_model").linear_model.Lasso(
+                random_state=42, max_iter=5000
+            ),
+            "scale": "auto",
+            "grid": {"alpha": [0.01, 0.1, 1.0, 10.0]},
+        },
+        "lgbm": {
+            "cls": lambda: __import__("lightgbm").LGBMRegressor(
+                n_jobs=-1, random_state=42
+            ),
+            "scale": "none",
+            "grid": {
+                "max_depth": [3, 5, 7],
+                "learning_rate": [0.01, 0.1],
+                "n_estimators": [100, 300],
+            },
+        },
+        "catboost": {
+            "cls": lambda: __import__("catboost").CatBoostRegressor(
+                random_seed=42, verbose=0
+            ),
+            "scale": "none",
+            "grid": {
+                "depth": [3, 5, 7],
+                "learning_rate": [0.01, 0.1],
+                "iterations": [100, 300],
+            },
+        },
     }
 
     if model_type not in configs:
@@ -488,31 +556,92 @@ def train_regression_model(
 
     cfg = configs[model_type]
 
-    # 3. Escalado dinámico basado en la distribución de las features
-    # Calculamos la kurtosis promedio de las columnas con varianza
+    # ------------------------------------------------------------------
+    # 3. Feature pipeline (variance + scaling si corresponde)
+    # ------------------------------------------------------------------
     selector = VarianceThreshold(threshold=0.01)
     X_v = selector.fit_transform(X_train)
+
     avg_kurt = np.mean([kurtosis(X_v[:, i]) for i in range(X_v.shape[1])])
 
-    # Si hay colas pesadas (outliers químicos), RobustScaler es mandatorio
-    scaler = RobustScaler() if avg_kurt > 3.0 else StandardScaler()
+    if cfg["scale"] == "auto":
+        scaler = RobustScaler() if avg_kurt > 3.0 else StandardScaler()
+        steps = [("var", selector), ("scaler", scaler)]
+    else:
+        scaler = None
+        steps = [("var", selector)]
 
-    steps = [("variance_selector", selector), ("scaler", scaler)]
     base_estimator = cfg["cls"]().set_params(**kwargs)
     steps.append(("regressor", base_estimator))
 
     feature_pipeline = Pipeline(steps)
 
-    # 5. Meta-Regresor con Transformación de Target
-    model = TransformedTargetRegressor(
-        regressor=feature_pipeline, transformer=_get_target_transformer(y_train)
-    )
+    # ------------------------------------------------------------------
+    # 4. Target transformer (interno, sin helpers)
+    # ------------------------------------------------------------------
+    def build_target_transformer(kind, y):
+        if kind is None:
+            return None
+        if kind == "log1p":
+            return FunctionTransformer(np.log1p, inverse_func=np.expm1)
+        if kind == "sqrt":
+            return FunctionTransformer(np.sqrt, inverse_func=lambda x: x**2)
+        if kind == "yeojohnson":
+            return PowerTransformer(method="yeo-johnson", standardize=True)
+        if kind == "quantile_uniform":
+            return QuantileTransformer(
+                output_distribution="uniform",
+                n_quantiles=min(len(y), 1000),
+                random_state=42,
+            )
+        if kind == "quantile_normal":
+            return QuantileTransformer(
+                output_distribution="normal",
+                n_quantiles=min(len(y), 1000),
+                random_state=42,
+            )
+        raise ValueError(f"Transformer '{kind}' no soportado")
 
-    # 6. Optimización
+    if transformer == "auto":
+        skew = y_train.skew()
+        if abs(skew) > 0.75:
+            target_transformer = PowerTransformer(
+                method="yeo-johnson", standardize=True
+            )
+        elif len(y_train) > 500:
+            target_transformer = QuantileTransformer(
+                output_distribution="normal",
+                n_quantiles=min(len(y_train), 1000),
+                random_state=42,
+            )
+        else:
+            target_transformer = None
+    else:
+        target_transformer = build_target_transformer(transformer, y_train)
+
+    if target_transformer is not None:
+        model = TransformedTargetRegressor(
+            regressor=feature_pipeline,
+            transformer=target_transformer,
+        )
+    else:
+        model = feature_pipeline
+
+    # ------------------------------------------------------------------
+    # 5. GridSearch (param names correctos)
+    # ------------------------------------------------------------------
     if tune and cfg["grid"]:
+        if isinstance(model, TransformedTargetRegressor):
+            param_grid = {
+                f"regressor__regressor__{k}": v
+                for k, v in cfg["grid"].items()
+            }
+        else:
+            param_grid = {f"regressor__{k}": v for k, v in cfg["grid"].items()}
+
         cv_model = GridSearchCV(
             model,
-            param_grid=_get_param_grid(cfg["grid"]),
+            param_grid=param_grid,
             cv=5,
             scoring="neg_mean_squared_error",
             n_jobs=-1,
@@ -520,15 +649,21 @@ def train_regression_model(
     else:
         cv_model = model
 
-    # 7. Fit
+    # ------------------------------------------------------------------
+    # 6. Fit
+    # ------------------------------------------------------------------
     start = time.perf_counter()
     cv_model.fit(X_train, y_train)
 
     print(
-        f"--- {model_type.upper()} | Time: {time.perf_counter()-start:.2f}s | Scaler: {scaler.__class__.__name__} ---"
+        f"--- {model_type.upper()} | "
+        f"Time: {time.perf_counter() - start:.2f}s | "
+        f"Scaler: {scaler.__class__.__name__ if scaler else 'None'} | "
+        f"Target: {transformer} ---"
     )
 
     return cv_model
+
 
 
 # Legacy alias for backward compatibility

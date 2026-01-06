@@ -17,6 +17,13 @@
             </Attribute>
           </value>
         </entry>
+        <entry key="/datasets/PKPD/CLrenal_cleaned.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
         <entry key="/datasets/PKPD/CLrenal_outliers_cleaned.csv">
           <value>
             <Attribute>
@@ -74,6 +81,27 @@
           </value>
         </entry>
         <entry key="/datasets/PKPD/half_life_obach.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="/datasets/permeabilities/SkinPerm_test_clean.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="/datasets/permeabilities/logPermeability_SkinPix_cleaned.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="/datasets/permeabilities/skin_SkinPix_logKp_cleaned.csv">
           <value>
             <Attribute>
               <option name="separator" value="," />

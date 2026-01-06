@@ -18,7 +18,6 @@ from sklearn.metrics import (
     mean_squared_error,
     mean_absolute_error,
     mean_absolute_percentage_error,
-    max_error,
     explained_variance_score,
 )
 from sklearn.svm import SVR
@@ -769,7 +768,6 @@ def cross_validate_model(
         "neg_rmse": "neg_root_mean_squared_error",
         "neg_mae": "neg_mean_absolute_error",
         "neg_mape": "neg_mean_absolute_percentage_error",
-        "max_error": "max_error", # Cambio aquí: sin 'neg_'
         "explained_variance": "explained_variance",
     }
 
@@ -817,7 +815,6 @@ def cross_validate_model(
                 results["rmse"]["test_score"].mean(),
                 results["mae"]["test_score"].mean(),
                 results["mape"]["test_score"].mean() * 100,
-                results["max_error"]["test_score"].mean(),
                 results["explained_variance"]["test_score"].mean(),
             ],
             "Test_Std": [
@@ -825,7 +822,6 @@ def cross_validate_model(
                 results["rmse"]["test_score"].std(),
                 results["mae"]["test_score"].std(),
                 results["mape"]["test_score"].std() * 100,
-                results["max_error"]["test_score"].std(),
                 results["explained_variance"]["test_score"].std(),
             ],
             "Train_Mean": [
@@ -833,7 +829,6 @@ def cross_validate_model(
                 results["rmse"]["train_score"].mean(),
                 results["mae"]["train_score"].mean(),
                 results["mape"]["train_score"].mean() * 100,
-                results["max_error"]["train_score"].mean(),
                 results["explained_variance"]["train_score"].mean(),
             ],
             "Overfitting(Gap)": [

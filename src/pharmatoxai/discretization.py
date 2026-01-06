@@ -32,9 +32,11 @@ def discretize_endpoint(
         data: Array-like or pandas Series with continuous values
         strategy: Discretization strategy ('binary', 'multiclass', 'quantile')
         thresholds: List of threshold values or number of quantiles.
-                   For 'binary': single value [threshold]
-                   For 'multiclass': list of boundaries [t1, t2, t3, ...]
-                   For 'quantile': list with single int [n_bins]
+                   For 'binary': single value [threshold]. Default: [30]
+                   For 'multiclass': list of boundaries [t1, t2, t3, ...]. Required.
+                   For 'quantile': list with single int [n_bins]. Default: [4] (quartiles)
+                   Note: Default threshold of 30 is a conventional value in PK studies;
+                   always specify thresholds appropriate for your endpoint and units.
         labels: Optional list of category names. If None, uses integers.
                 Length must match number of resulting classes.
     
@@ -116,9 +118,14 @@ def discretize_endpoint(
     # Handle thresholds parameter
     if thresholds is None:
         if strategy == 'binary':
-            thresholds = [30]  # Default threshold
+            # Default threshold of 30 is a conventional value used in pharmacokinetics
+            # for endpoints like clearance (mL/min/kg). Users should specify thresholds
+            # appropriate for their specific endpoint and units.
+            thresholds = [30]
         elif strategy == 'quantile':
-            thresholds = [4]  # Default: quartiles
+            # Default to quartiles (4 bins) as this provides balanced granularity
+            # for exploratory analysis while maintaining statistical power in each bin.
+            thresholds = [4]
         else:  # multiclass
             raise ValueError("thresholds parameter is required for 'multiclass' strategy")
     

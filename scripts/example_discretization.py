@@ -7,10 +7,15 @@ targets for QSAR modeling.
 """
 
 import sys
-sys.path.insert(0, '/home/runner/work/PharmaToxAI/PharmaToxAI/src')
-
+from pathlib import Path
 import numpy as np
 import pandas as pd
+
+# Add src to path for local testing (relative to script location)
+script_dir = Path(__file__).parent
+project_root = script_dir.parent
+sys.path.insert(0, str(project_root / 'src'))
+
 from pharmatoxai.discretization import discretize_endpoint
 
 

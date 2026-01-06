@@ -978,72 +978,72 @@ def structural_outlier_df(
     return df
 
 
-# return an image object of a molecule
-def smiles_to_image(smiles: str):
-    """
-    Convert a SMILES string to a molecular image.
+# # return an image object of a molecule
+# def smiles_to_image(smiles: str):
+#     """
+#     Convert a SMILES string to a molecular image.
+# 
+#     Args:
+#         smiles: SMILES representation of the molecule
+# 
+#     Returns:
+#         Image object of the molecule
+# 
+#     """
+#     from rdkit import Chem
+#     from rdkit.Chem import Draw
+# 
+#     # Generar objeto RDKit Mol
+#     mol = Chem.MolFromSmiles(smiles)
+#     if not mol:
+#         return None
+# 
+#     # Retornar imagen PIL directamente
+#     return Draw.MolToImage(mol)
 
-    Args:
-        smiles: SMILES representation of the molecule
 
-    Returns:
-        Image object of the molecule
-
-    """
-    from rdkit import Chem
-    from rdkit.Chem import Draw
-
-    # Generar objeto RDKit Mol
-    mol = Chem.MolFromSmiles(smiles)
-    if not mol:
-        return None
-
-    # Retornar imagen PIL directamente
-    return Draw.MolToImage(mol)
-
-
-def draw_fingerprint_bit(smiles: str, bit_id: int, radius: int = 2):
-    """
-    Colorea el fragmento responsable de un bit específico en un Morgan Fingerprint.
-    """
-
-    from rdkit import Chem
-    from rdkit.Chem import AllChem, Draw
-
-    mol = Chem.MolFromSmiles(smiles)
-    if not mol:
-        return None
-
-    # Info para recuperar el mapeo de bits a átomos
-    bit_info = {}
-    _ = AllChem.GetMorganFingerprintAsBitVect(mol, radius=radius, bitInfo=bit_info)
-
-    if bit_id not in bit_info:
-        # El bit no está presente en la molécula
-        return Draw.MolToImage(mol)
-
-    # Obtener el primer ejemplo (enlace/átomo central) del bit
-    # bit_info[bit_id] devuelve tuplas (atom_idx, radius)
-    atom_idx, r = bit_info[bit_id][0]
-
-    # Obtener el entorno del bit
-    if r > 0:
-        env = Chem.FindAtomEnvironmentOfRadiusN(mol, r, atom_idx)
-        amap = {}
-        submol = Chem.PathToSubmol(mol, env, atomMap=amap)
-        atoms_to_highlight = list(amap.keys())
-        bonds_to_highlight = env
-    else:
-        atoms_to_highlight = [atom_idx]
-        bonds_to_highlight = []
-
-    # Generar la imagen con los highlights
-    return Draw.MolToImage(
-        mol,
-        highlightAtoms=atoms_to_highlight,
-        highlightBonds=bonds_to_highlight,
-        size=(400, 400),
-    )
+# def draw_fingerprint_bit(smiles: str, bit_id: int, radius: int = 2):
+#     """
+#     Colorea el fragmento responsable de un bit específico en un Morgan Fingerprint.
+#     """
+# 
+#     from rdkit import Chem
+#     from rdkit.Chem import AllChem, Draw
+# 
+#     mol = Chem.MolFromSmiles(smiles)
+#     if not mol:
+#         return None
+# 
+#     # Info para recuperar el mapeo de bits a átomos
+#     bit_info = {}
+#     _ = AllChem.GetMorganFingerprintAsBitVect(mol, radius=radius, bitInfo=bit_info)
+# 
+#     if bit_id not in bit_info:
+#         # El bit no está presente en la molécula
+#         return Draw.MolToImage(mol)
+# 
+#     # Obtener el primer ejemplo (enlace/átomo central) del bit
+#     # bit_info[bit_id] devuelve tuplas (atom_idx, radius)
+#     atom_idx, r = bit_info[bit_id][0]
+# 
+#     # Obtener el entorno del bit
+#     if r > 0:
+#         env = Chem.FindAtomEnvironmentOfRadiusN(mol, r, atom_idx)
+#         amap = {}
+#         submol = Chem.PathToSubmol(mol, env, atomMap=amap)
+#         atoms_to_highlight = list(amap.keys())
+#         bonds_to_highlight = env
+#     else:
+#         atoms_to_highlight = [atom_idx]
+#         bonds_to_highlight = []
+# 
+#     # Generar la imagen con los highlights
+#     return Draw.MolToImage(
+#         mol,
+#         highlightAtoms=atoms_to_highlight,
+#         highlightBonds=bonds_to_highlight,
+#         size=(400, 400),
+#     )
 
 
 # ============================================================

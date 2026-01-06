@@ -393,60 +393,60 @@ def calculate_padel_dataframe(
 # ==========================================================
 
 
-def calculate_features(
-    df: pd.DataFrame,
-    smiles_col: str = "SMILES",
-    backend: str | List[str] = "rdkit",
-    rdkit_all: bool = False,
-    mordred_3d: bool = False,
-) -> pd.DataFrame:
-    """
-    Unified feature-generation interface for molecular descriptors.
-
-    Supports multiple backends:
-        - "rdkit"   : curated or full RDKit descriptors
-        - "mordred" : Mordred descriptor set
-        - "padel"   : PaDEL descriptor set
-
-    Multiple backends can be combined. Feature names are prefixed
-    per backend and collisions are explicitly rejected.
-
-    Returns:
-        DataFrame with all requested features appended.
-    """
-
-    backends = [backend] if isinstance(backend, str) else backend
-    supported = {"rdkit", "mordred", "padel"}
-
-    if not set(backends).issubset(supported):
-        raise ValueError(f"Unsupported backend(s): {backend}")
-
-    result_df = df.copy()
-    existing_cols = set(result_df.columns)
-
-    for b in backends:
-        if b == "rdkit":
-            feat = calculate_descriptors_dataframe(result_df, smiles_col, rdkit_all)
-            new = feat.drop(columns=result_df.columns, errors="ignore")
-            new = _prefix_columns(new, existing_cols, "RDKit_")
-
-        elif b == "mordred":
-            feat = calculate_mordred_dataframe(result_df, smiles_col, mordred_3d)
-            new = feat.drop(columns=result_df.columns, errors="ignore")
-            new = _prefix_columns(new, existing_cols, "Mordred_")
-
-        elif b == "padel":
-            feat = calculate_padel_dataframe(result_df, smiles_col)
-            new = feat.drop(columns=result_df.columns, errors="ignore")
-            new = _prefix_columns(new, existing_cols, "PaDEL_")
-
-        result_df = _merge_features(result_df, new)
-        existing_cols = set(result_df.columns)
-
-    logger.info(
-        f"Features calculated using {backends} (total columns: {result_df.shape[1]})"
-    )
-    return result_df
+# def calculate_features(
+#     df: pd.DataFrame,
+#     smiles_col: str = "SMILES",
+#     backend: str | List[str] = "rdkit",
+#     rdkit_all: bool = False,
+#     mordred_3d: bool = False,
+# ) -> pd.DataFrame:
+#     """
+#     Unified feature-generation interface for molecular descriptors.
+# 
+#     Supports multiple backends:
+#         - "rdkit"   : curated or full RDKit descriptors
+#         - "mordred" : Mordred descriptor set
+#         - "padel"   : PaDEL descriptor set
+# 
+#     Multiple backends can be combined. Feature names are prefixed
+#     per backend and collisions are explicitly rejected.
+# 
+#     Returns:
+#         DataFrame with all requested features appended.
+#     """
+# 
+#     backends = [backend] if isinstance(backend, str) else backend
+#     supported = {"rdkit", "mordred", "padel"}
+# 
+#     if not set(backends).issubset(supported):
+#         raise ValueError(f"Unsupported backend(s): {backend}")
+# 
+#     result_df = df.copy()
+#     existing_cols = set(result_df.columns)
+# 
+#     for b in backends:
+#         if b == "rdkit":
+#             feat = calculate_descriptors_dataframe(result_df, smiles_col, rdkit_all)
+#             new = feat.drop(columns=result_df.columns, errors="ignore")
+#             new = _prefix_columns(new, existing_cols, "RDKit_")
+# 
+#         elif b == "mordred":
+#             feat = calculate_mordred_dataframe(result_df, smiles_col, mordred_3d)
+#             new = feat.drop(columns=result_df.columns, errors="ignore")
+#             new = _prefix_columns(new, existing_cols, "Mordred_")
+# 
+#         elif b == "padel":
+#             feat = calculate_padel_dataframe(result_df, smiles_col)
+#             new = feat.drop(columns=result_df.columns, errors="ignore")
+#             new = _prefix_columns(new, existing_cols, "PaDEL_")
+# 
+#         result_df = _merge_features(result_df, new)
+#         existing_cols = set(result_df.columns)
+# 
+#     logger.info(
+#         f"Features calculated using {backends} (total columns: {result_df.shape[1]})"
+#     )
+#     return result_df
 
 
 # ==========================================================

@@ -545,79 +545,79 @@ def calculate_alerts(smiles: str) -> Dict[str, int] | None:
 
     return alerts
 
-def smarts_df(df, smiles_col: str) -> Dict[int, dict]:
-    """
-    Calculate SMARTS-based alerts for a dataframe column of SMILES strings.
+# def smarts_df(df, smiles_col: str) -> Dict[int, dict]:
+#     """
+#     Calculate SMARTS-based alerts for a dataframe column of SMILES strings.
+# 
+#     adds the triggered smarts columns to the dataframe
+# 
+#     Args:
+#         df: DataFrame containing SMILES strings.
+#         smiles_col: Name of the column with SMILES strings.
+# 
+#     Returns:
+#         Dictionary mapping DataFrame index to triggered SMARTS alerts.
+# 
+#     """
+#     import pandas as pd
+# 
+#     from rdkit import Chem
+# 
+#     results = {}
+#     for idx, row in df.iterrows():
+#         smiles = row[smiles_col]
+#         alerts = calculate_alerts(smiles)
+#         results[idx] = alerts
+# 
+#     # Create DataFrame from results
+#     alerts_df = pd.DataFrame.from_dict(results, orient='index').fillna(0).astype(int)
+# 
+#     # Merge with original DataFrame
+#     df.reset_index(drop=True, inplace=True)
+#     alerts_df.reset_index(drop=True, inplace=True)
+#     df_alerts = pd.concat([df, alerts_df], axis=1)
+# 
+#     return df_alerts
 
-    adds the triggered smarts columns to the dataframe
 
-    Args:
-        df: DataFrame containing SMILES strings.
-        smiles_col: Name of the column with SMILES strings.
-
-    Returns:
-        Dictionary mapping DataFrame index to triggered SMARTS alerts.
-
-    """
-    import pandas as pd
-
-    from rdkit import Chem
-
-    results = {}
-    for idx, row in df.iterrows():
-        smiles = row[smiles_col]
-        alerts = calculate_alerts(smiles)
-        results[idx] = alerts
-
-    # Create DataFrame from results
-    alerts_df = pd.DataFrame.from_dict(results, orient='index').fillna(0).astype(int)
-
-    # Merge with original DataFrame
-    df.reset_index(drop=True, inplace=True)
-    alerts_df.reset_index(drop=True, inplace=True)
-    df_alerts = pd.concat([df, alerts_df], axis=1)
-
-    return df_alerts
-
-
-def chemical_garbage(smiles: str) -> bool:
-    """
-    Detecta PAINS y otras estructuras problemáticas (basura química).
-    
-    Returns:
-        True si es basura (debe filtrarse), False si es aceptable.
-    """
-
-    from rdkit import Chem
-    from rdkit.Chem import FilterCatalog
-
-    mol = Chem.MolFromSmiles(smiles)
-    if not mol:
-        return True # SMILES inválido es basura por definición
-
-    # Cargar catálogo de PAINS (incluye A, B y C)
-    params = FilterCatalog.FilterCatalogParams()
-    params.AddCatalog(FilterCatalog.FilterCatalogParams.FilterCategory.PAINS)
-    catalog = FilterCatalog.FilterCatalog(params)
-
-    # 1. Chequeo de PAINS
-    if catalog.HasMatch(mol):
-        return True
-
-    # 2. Filtro manual de grupos altamente reactivos o inestables
-    # Haluros de ácido, aldehídos (reactivos), peróxidos, grupos nitroso
-    unwanted_smarts = [
-        '[C;H1,H2]=O',           # Aldehídos
-        'C(=O)[Cl,Br,I]',        # Haluros de ácido
-        'O-O',                   # Peróxidos
-        '[N;!R]-[N;!R]=O',       # Nitrosos
-        '[S&D2,S&D3,S&D4]-S',    # Disulfuros y polisulfuros
-        '[P,S,Cl,Br,I]-[P,S,Cl,Br,I]' # Enlaces heteroátomo-heteroátomo lábiles
-    ]
-    
-    for smarts in unwanted_smarts:
-        pattern = Chem.MolFromSmarts(smarts)
-        if mol.HasSubstructMatch(pattern):
-            return True
-
-    return False
+# def chemical_garbage(smiles: str) -> bool:
+#     """
+#     Detecta PAINS y otras estructuras problemáticas (basura química).
+#     
+#     Returns:
+#         True si es basura (debe filtrarse), False si es aceptable.
+#     """
+# 
+#     from rdkit import Chem
+#     from rdkit.Chem import FilterCatalog
+# 
+#     mol = Chem.MolFromSmiles(smiles)
+#     if not mol:
+#         return True # SMILES inválido es basura por definición
+# 
+#     # Cargar catálogo de PAINS (incluye A, B y C)
+#     params = FilterCatalog.FilterCatalogParams()
+#     params.AddCatalog(FilterCatalog.FilterCatalogParams.FilterCategory.PAINS)
+#     catalog = FilterCatalog.FilterCatalog(params)
+# 
+#     # 1. Chequeo de PAINS
+#     if catalog.HasMatch(mol):
+#         return True
+# 
+#     # 2. Filtro manual de grupos altamente reactivos o inestables
+#     # Haluros de ácido, aldehídos (reactivos), peróxidos, grupos nitroso
+#     unwanted_smarts = [
+#         '[C;H1,H2]=O',           # Aldehídos
+#         'C(=O)[Cl,Br,I]',        # Haluros de ácido
+#         'O-O',                   # Peróxidos
+#         '[N;!R]-[N;!R]=O',       # Nitrosos
+#         '[S&D2,S&D3,S&D4]-S',    # Disulfuros y polisulfuros
+#         '[P,S,Cl,Br,I]-[P,S,Cl,Br,I]' # Enlaces heteroátomo-heteroátomo lábiles
+#     ]
+#     
+#     for smarts in unwanted_smarts:
+#         pattern = Chem.MolFromSmarts(smarts)
+#         if mol.HasSubstructMatch(pattern):
+#             return True
+# 
+#     return False

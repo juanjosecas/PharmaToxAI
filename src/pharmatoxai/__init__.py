@@ -51,6 +51,9 @@ _EXPORTS: Dict[str, str] = {
     "train_model": "pharmatoxai.training",  # Legacy name, kept for backward compatibility
     "train_regression_model": "pharmatoxai.training",
     "train_qsar_model": "pharmatoxai.training",
+    "train_multiple_models": "pharmatoxai.training",
+    "create_ensemble": "pharmatoxai.training",
+    "ensemble_predict_with_interval": "pharmatoxai.training",
     "train_classification_model": "pharmatoxai.training_classification",
     "train_model_classification": "pharmatoxai.training_classification",
     "get_default_params_classification": "pharmatoxai.training_classification",

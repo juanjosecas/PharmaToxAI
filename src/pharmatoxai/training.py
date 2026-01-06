@@ -1144,3 +1144,242 @@ loaded_experiment = load_complete_experiment('experiment_complete/permeability_m
 model_loaded = loaded_experiment['model']
 y_pred = model_loaded.predict(loaded_experiment['X_test'])
 """
+
+
+# =======================
+# ==== Multi-model training and ensemble ====
+# =======================
+
+
+def train_multiple_models(
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    model_types: list = None,
+    tune: bool = True,
+    transform_target: bool = True,
+    transform_method: Optional[str] = None,
+    run_rfe: bool = False,
+    random_state: int = 42,
+    **kwargs
+) -> Dict[str, Any]:
+    """
+    Train multiple QSAR models sequentially and return all trained models.
+    
+    This function trains one model after another using the existing train_qsar_model
+    function. Each model is trained independently on the same data.
+    
+    Args:
+        X_train: Feature matrix (pandas DataFrame)
+        y_train: Target variable (pandas Series)
+        model_types: List of model types to train. If None, trains default set
+                    ['xgboost', 'random_forest', 'lasso', 'lgbm']
+        tune: If True, perform GridSearchCV hyperparameter tuning for each model
+        transform_target: If True, apply target transformation
+        transform_method: Method for target transformation ('quantile_uniform', 
+                         'quantile_normal', 'yeojohnson', 'log1p', 'sqrt', None)
+        run_rfe: If True, apply Recursive Feature Elimination before training
+        random_state: Random seed for reproducibility
+        **kwargs: Additional parameters passed to train_qsar_model
+    
+    Returns:
+        Dictionary with model_type as keys and trained models as values
+        
+    Example:
+        >>> models = train_multiple_models(
+        ...     X_train, y_train, 
+        ...     model_types=['xgboost', 'random_forest', 'lasso'],
+        ...     tune=True
+        ... )
+        >>> xgb_model = models['xgboost']
+        >>> rf_model = models['random_forest']
+    """
+    if model_types is None:
+        model_types = ['xgboost', 'random_forest', 'lasso', 'lgbm']
+    
+    trained_models = {}
+    
+    print(f"[train_multiple_models] Training {len(model_types)} models sequentially...")
+    print(f"[train_multiple_models] Models to train: {', '.join(model_types)}")
+    print(f"{'=' * 70}")
+    
+    for i, model_type in enumerate(model_types, 1):
+        print(f"\n[{i}/{len(model_types)}] Training {model_type.upper()}...")
+        print(f"{'-' * 70}")
+        
+        try:
+            model = train_qsar_model(
+                X=X_train,
+                y=y_train,
+                model_type=model_type,
+                run_rfe=run_rfe,
+                transform_target=transform_target,
+                transform_method=transform_method,
+                tune=tune,
+                random_state=random_state,
+                **kwargs
+            )
+            
+            trained_models[model_type] = model
+            print(f"[train_multiple_models] ✓ {model_type.upper()} training completed successfully")
+            
+        except Exception as e:
+            print(f"[train_multiple_models] ✗ Error training {model_type}: {str(e)}")
+            print(f"[train_multiple_models] Skipping {model_type} and continuing with next model")
+            continue
+    
+    print(f"\n{'=' * 70}")
+    print(f"[train_multiple_models] Training complete!")
+    print(f"[train_multiple_models] Successfully trained {len(trained_models)}/{len(model_types)} models")
+    print(f"[train_multiple_models] Models: {', '.join(trained_models.keys())}")
+    
+    return trained_models
+
+
+def create_ensemble(
+    models: Dict[str, Any],
+    model_names: list = None
+) -> Dict[str, Any]:
+    """
+    Create an ensemble from a dictionary of trained models.
+    
+    This function allows selecting specific models from a collection of trained
+    models to create an ensemble. If no specific models are selected, all
+    models in the dictionary are used.
+    
+    Args:
+        models: Dictionary with model names as keys and trained models as values
+        model_names: List of model names to include in the ensemble. If None,
+                    all models in the dictionary are included
+    
+    Returns:
+        Dictionary containing:
+        - 'models': Dictionary of selected models
+        - 'model_names': List of model names in the ensemble
+        - 'n_models': Number of models in the ensemble
+        
+    Example:
+        >>> all_models = train_multiple_models(X_train, y_train)
+        >>> ensemble = create_ensemble(all_models, model_names=['xgboost', 'random_forest'])
+        >>> print(f"Ensemble has {ensemble['n_models']} models")
+    """
+    if model_names is None:
+        model_names = list(models.keys())
+    
+    selected_models = {}
+    
+    for name in model_names:
+        if name not in models:
+            print(f"[create_ensemble] Warning: Model '{name}' not found in models dictionary. Skipping.")
+            continue
+        selected_models[name] = models[name]
+    
+    if not selected_models:
+        raise ValueError("No valid models selected for ensemble. Check model names.")
+    
+    ensemble = {
+        'models': selected_models,
+        'model_names': list(selected_models.keys()),
+        'n_models': len(selected_models)
+    }
+    
+    print(f"[create_ensemble] Ensemble created with {ensemble['n_models']} models:")
+    for name in ensemble['model_names']:
+        print(f"  - {name}")
+    
+    return ensemble
+
+
+def ensemble_predict_with_interval(
+    ensemble: Dict[str, Any],
+    X: pd.DataFrame,
+    confidence: float = 0.95,
+    aggregation: str = 'mean'
+) -> Dict[str, np.ndarray]:
+    """
+    Make predictions using an ensemble of models and compute prediction intervals.
+    
+    This function generates predictions from each model in the ensemble and
+    combines them to produce a final prediction with confidence intervals.
+    The interval represents the uncertainty across different models.
+    
+    Args:
+        ensemble: Ensemble dictionary created by create_ensemble()
+        X: Feature matrix for prediction (pandas DataFrame)
+        confidence: Confidence level for prediction interval (default: 0.95)
+        aggregation: Method to aggregate predictions ('mean' or 'median')
+    
+    Returns:
+        Dictionary containing:
+        - 'predictions': Final aggregated predictions
+        - 'lower_bound': Lower bound of prediction interval
+        - 'upper_bound': Upper bound of prediction interval
+        - 'std': Standard deviation across models
+        - 'individual_predictions': Dictionary with predictions from each model
+        
+    Example:
+        >>> ensemble = create_ensemble(models, model_names=['xgboost', 'random_forest'])
+        >>> results = ensemble_predict_with_interval(ensemble, X_test, confidence=0.95)
+        >>> y_pred = results['predictions']
+        >>> lower = results['lower_bound']
+        >>> upper = results['upper_bound']
+        >>> print(f"Prediction: {y_pred[0]:.2f} [{lower[0]:.2f}, {upper[0]:.2f}]")
+    """
+    if 'models' not in ensemble:
+        raise ValueError("Invalid ensemble dictionary. Use create_ensemble() to create a valid ensemble.")
+    
+    models = ensemble['models']
+    model_names = ensemble['model_names']
+    
+    print(f"[ensemble_predict] Generating predictions from {len(models)} models...")
+    
+    # Collect predictions from each model
+    individual_predictions = {}
+    predictions_array = []
+    
+    for name in model_names:
+        model = models[name]
+        try:
+            y_pred = model.predict(X)
+            individual_predictions[name] = y_pred
+            predictions_array.append(y_pred)
+            print(f"[ensemble_predict]   ✓ {name}: {len(y_pred)} predictions")
+        except Exception as e:
+            print(f"[ensemble_predict]   ✗ Error with {name}: {str(e)}")
+            continue
+    
+    if not predictions_array:
+        raise ValueError("No successful predictions from any model in the ensemble.")
+    
+    # Convert to numpy array for easier manipulation (shape: n_models x n_samples)
+    predictions_array = np.array(predictions_array)
+    
+    # Aggregate predictions
+    if aggregation == 'mean':
+        final_predictions = np.mean(predictions_array, axis=0)
+    elif aggregation == 'median':
+        final_predictions = np.median(predictions_array, axis=0)
+    else:
+        raise ValueError(f"Unknown aggregation method: {aggregation}. Use 'mean' or 'median'.")
+    
+    # Calculate standard deviation across models
+    std_predictions = np.std(predictions_array, axis=0)
+    
+    # Calculate prediction intervals using normal approximation
+    from scipy.stats import norm
+    z_score = norm.ppf((1 + confidence) / 2)
+    margin = z_score * std_predictions
+    
+    lower_bound = final_predictions - margin
+    upper_bound = final_predictions + margin
+    
+    print(f"[ensemble_predict] Aggregation: {aggregation}")
+    print(f"[ensemble_predict] Confidence level: {confidence * 100}%")
+    print(f"[ensemble_predict] Mean std across predictions: {np.mean(std_predictions):.4f}")
+    
+    return {
+        'predictions': final_predictions,
+        'lower_bound': lower_bound,
+        'upper_bound': upper_bound,
+        'std': std_predictions,
+        'individual_predictions': individual_predictions
+    }

@@ -2,7 +2,7 @@
 Model training utilities with GridSearch and cross-validation.
 """
 
-from typing import Dict, Any, Tuple, Optional
+from typing import Dict, Any, Tuple, Optional, List
 import numpy as np
 import pandas as pd
 import time
@@ -1155,7 +1155,7 @@ y_pred = model_loaded.predict(loaded_experiment['X_test'])
 def train_multiple_models(
     X_train: pd.DataFrame,
     y_train: pd.Series,
-    model_types: Optional[list] = None,
+    model_types: Optional[List[str]] = None,
     tune: bool = True,
     transform_target: bool = True,
     transform_method: Optional[str] = None,
@@ -1238,7 +1238,7 @@ def train_multiple_models(
 
 def create_ensemble(
     models: Dict[str, Any],
-    model_names: Optional[list] = None
+    model_names: Optional[List[str]] = None
 ) -> Dict[str, Any]:
     """
     Create an ensemble from a dictionary of trained models.
@@ -1302,6 +1302,11 @@ def ensemble_predict_with_interval(
     This function generates predictions from each model in the ensemble and
     combines them to produce a final prediction with confidence intervals.
     The interval represents the uncertainty across different models.
+    
+    Note: Prediction intervals are calculated using a normal approximation based
+    on the standard deviation of predictions across models. This is appropriate
+    when models produce reasonably consistent predictions. For highly divergent
+    models, the actual coverage may differ from the nominal confidence level.
     
     Args:
         ensemble: Ensemble dictionary created by create_ensemble()

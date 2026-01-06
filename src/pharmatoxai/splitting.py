@@ -68,7 +68,10 @@ def random_split(df, test_size=0.2, random_state=42):
     train_idx, test_idx = train_test_split(df.index, test_size=test_size, random_state=random_state)
     return _get_return_values(df, train_idx, test_idx)
 
-def split_dataset(df, target_col, mol_col="mol", method="stratified", test_size=0.2, n_bins=10, random_state=42):
+
+# python
+def split_dataset(df, target_col, mol_col="mol", method="stratified", test_size=0.2, n_bins=10, random_state=42,
+                  target_type="regression") -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
     """
     Dispatch split strategy by name.
 
@@ -77,14 +80,35 @@ def split_dataset(df, target_col, mol_col="mol", method="stratified", test_size=
             df, target_col="Activity", method="scaffold"
         )
     """
-    methods = {
-        "stratified": lambda: stratified_split(df, target_col, test_size, n_bins, random_state),
-        "scaffold":   lambda: scaffold_split(df, mol_col, test_size, random_state),
-        "random":     lambda: random_split(df, test_size, random_state)
-    }
+    if target_type == "regression":
+        methods = {
+            "stratified": lambda: stratified_split(df, target_col, test_size, n_bins, random_state),
+            "scaffold": lambda: scaffold_split(df, mol_col, test_size, random_state),
+            "random": lambda: random_split(df, test_size, random_state)
+        }
+    elif target_type == "classification":
+        # Añadir 'stratified' para clasificación: estratificar directamente sobre las etiquetas
+        methods = {
+            "stratified": lambda: (
+                # 1) eliminar filas sin target
+                (lambda df_clean:
+                 # 2) hacer train_test_split estratificando por las etiquetas
+                 (lambda train_idx, test_idx: _get_return_values(df, train_idx, test_idx))(
+                     *train_test_split(df_clean.index, test_size=test_size, stratify=df_clean[target_col],
+                                       random_state=random_state)
+                 )
+                 )(df.dropna(subset=[target_col]))
+            ),
+            "scaffold": lambda: scaffold_split(df, mol_col, test_size, random_state),
+            "random": lambda: random_split(df, test_size, random_state)
+        }
+    else:
+        raise ValueError(f"Tipo de objetivo {target_type} no soportado.")
+
     if method not in methods:
         raise ValueError(f"Método {method} no soportado.")
     return methods[method]()
+
 
 def scaffold_overlap(train_df: pd.DataFrame, test_df: pd.DataFrame, mol_col: str = "mol") -> dict:
     """

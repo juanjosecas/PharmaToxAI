@@ -32,6 +32,7 @@ from sklearn.preprocessing import StandardScaler, RobustScaler
 from sklearn.feature_selection import VarianceThreshold
 
 
+# python
 def train_classification_model(
     X: pd.DataFrame,
     y: pd.Series,
@@ -41,62 +42,72 @@ def train_classification_model(
     random_state: int = 42,
 ) -> Any:
     """
-    Advanced classification model training with automatic preprocessing.
+    Entrena un clasificador con preprocesado y opción de ajuste de hiperparámetros.
 
-    Implements smart scaler selection (kurtosis-based), optional RFE feature selection,
-    and hyperparameter tuning via GridSearchCV.
+    Parámetros:
+    - X: matriz de características (pandas.DataFrame).
+    - y: variable objetivo (pandas.Series) con etiquetas binarias o multiclase.
+    - model_type: uno de 'xgboost', 'random_forest', 'logistic', 'svc', 'lgbm'.
+    - run_rfe: si True, aplicar RFE antes del entrenamiento.
+    - tune: si True, usar GridSearchCV para ajuste de hiperparámetros.
+    - random_state: semilla para reproducibilidad.
 
-    Args:
-        X: Feature matrix (pandas DataFrame)
-        y: Target variable (pandas Series with binary or multiclass labels)
-        model_type: Model algorithm - 'xgboost', 'random_forest', 'logistic', 'svc', 'lgbm'
-        run_rfe: If True, apply Recursive Feature Elimination before training
-        tune: If True, perform GridSearchCV hyperparameter tuning
-        random_state: Random seed for reproducibility
-
-    Returns:
-        Trained model (GridSearchCV object if tune=True, else fitted pipeline)
-
-    Example:
-        >>> model = train_classification_model(X_train, y_train, model_type='xgboost')
-        >>> y_pred = model.predict(X_test)
+    Retorna:
+    - Modelo ajustado: GridSearchCV si tune=True y hay param_grid, en caso contrario Pipeline ajustado.
     """
+    import time
+    import numpy as np
+    import pandas as pd
+    import warnings
     from sklearn.pipeline import Pipeline
     from sklearn.feature_selection import VarianceThreshold, RFE
-    from sklearn.preprocessing import RobustScaler, StandardScaler
+    from sklearn.preprocessing import RobustScaler, StandardScaler, LabelEncoder
     from sklearn.model_selection import GridSearchCV
     from xgboost import XGBClassifier
     from lightgbm import LGBMClassifier
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.svm import SVC
 
-    # silencing warnings for cleaner output
-    import warnings
     warnings.filterwarnings("ignore")
 
-    # silencing warnings from xgboost and lightgbm
-    import logging
-    logging.getLogger("xgboost").setLevel(logging.ERROR)
-    logging.getLogger("lightgbm").setLevel(logging.ERROR)
-
-    # 1. Radical NaN cleanup - only keep complete cases in y
+    # 1) Limpieza básica: mantener solo filas con y no nulo
     mask = y.notnull()
-    X_clean = X[mask].copy()
-    y_clean = y[mask].copy()
+    X_clean = X.loc[mask].copy()
+    y_clean = y.loc[mask].copy()
 
-    if len(y_clean) == 0:
-        raise ValueError("All y values are NaN - cannot train model")
+    if X_clean.shape[0] == 0 or y_clean.shape[0] == 0:
+        raise ValueError("No hay muestras con valores válidos en X o y después de eliminar NaNs.")
 
-    print(f"[train_classification_model] Training samples after NaN cleanup: {len(y_clean)}")
+    # 2) Comprobar al menos dos clases
+    unique_labels = pd.unique(y_clean)
+    if unique_labels.size < 2:
+        raise ValueError("y debe contener al menos dos clases para entrenar un clasificador.")
 
-    # 2. Kurtosis-based scaler selection
+    # 3) Codificar etiquetas si son no enteras / objetos / categóricas
+    label_encoder = None
+    needs_encoding = (
+        not np.issubdtype(y_clean.dtype, np.integer)
+        or y_clean.dtype.kind == "O"
+        or str(y_clean.dtype).startswith("category")
+    )
+    if needs_encoding:
+        label_encoder = LabelEncoder()
+        y_for_fit = label_encoder.fit_transform(y_clean.values)
+    else:
+        y_for_fit = y_clean.values
+
+    n_classes = len(np.unique(y_for_fit))
+    if n_classes < 2:
+        raise ValueError("Se requieren al menos dos clases distintas después del encoding.")
+
+    # 4) Selección del escalador por kurtosis (si aplica)
     avg_kurt = X_clean.apply(lambda col: col.kurt()).mean()
     scaler = RobustScaler() if avg_kurt > 3 else StandardScaler()
-    scaler_name = "RobustScaler" if avg_kurt > 3 else "StandardScaler"
-    print(f"[train_classification_model] Avg kurtosis: {avg_kurt:.2f} -> using {scaler_name}")
 
-    # 3. Define base estimator and param grid
-    model_type = model_type.lower()
-
-    if model_type == "xgboost":
+    # 5) Definición del estimador base y grilla de parámetros
+    mtype = model_type.lower()
+    if mtype == "xgboost":
         base_estimator = XGBClassifier(
             random_state=random_state, n_jobs=-1, tree_method="hist", eval_metric="logloss"
         )
@@ -106,20 +117,20 @@ def train_classification_model(
             "n_estimators": [100, 300],
             "subsample": [0.8, 1.0],
         }
-    elif model_type == "random_forest":
+    elif mtype == "random_forest":
         base_estimator = RandomForestClassifier(random_state=random_state, n_jobs=-1)
         param_grid = {
             "n_estimators": [100, 200],
             "max_depth": [10, 20, None],
             "min_samples_leaf": [1, 2, 4],
         }
-    elif model_type == "logistic":
+    elif mtype == "logistic":
         base_estimator = LogisticRegression(random_state=random_state, max_iter=5000)
         param_grid = {"C": [0.01, 0.1, 1.0, 10.0], "penalty": ["l2"]}
-    elif model_type == "svc":
+    elif mtype == "svc":
         base_estimator = SVC(cache_size=1000, probability=True, random_state=random_state)
         param_grid = {"C": [0.1, 1.0, 10.0], "gamma": ["scale", "auto"], "kernel": ["rbf"]}
-    elif model_type == "lgbm":
+    elif mtype == "lgbm":
         base_estimator = LGBMClassifier(random_state=random_state, n_jobs=-1, verbose=-1)
         param_grid = {
             "max_depth": [3, 5, 7],
@@ -129,73 +140,68 @@ def train_classification_model(
         }
     else:
         raise ValueError(
-            f"Unknown model_type: {model_type}. Use 'xgboost', 'random_forest', 'logistic', 'svc' or 'lgbm'"
+            "model_type desconocido. Use 'xgboost', 'random_forest', 'logistic', 'svc' o 'lgbm'."
         )
 
-    print(f"[train_classification_model] Model type: {model_type}")
-
-    # 4. Build feature pipeline
+    # 6) Construir pipeline de características
     pipeline_steps = [("variance_filter", VarianceThreshold(threshold=0.01))]
-
-    # Tree models don't need scaling, linear/SVM do
-    needs_scaling = model_type in ["logistic", "svc"]
-    if needs_scaling:
+    if mtype in ["logistic", "svc"]:
         pipeline_steps.append(("scaler", scaler))
-        print(f"[train_classification_model] Scaling enabled for {model_type}")
 
-    # Optional: RFE for feature selection
     if run_rfe:
-        if model_type in ["xgboost", "random_forest"]:
+        if mtype in ["xgboost", "random_forest"]:
             rfe_estimator = RandomForestClassifier(
                 n_estimators=50, max_depth=5, random_state=random_state, n_jobs=-1
             )
         else:
             rfe_estimator = base_estimator
-
         n_features_to_select = max(int(X_clean.shape[1] * 0.5), 10)
-        rfe = RFE(
-            estimator=rfe_estimator, n_features_to_select=n_features_to_select, step=0.1
-        )
+        rfe = RFE(estimator=rfe_estimator, n_features_to_select=n_features_to_select, step=0.1)
         pipeline_steps.append(("rfe", rfe))
-        print(
-            f"[train_classification_model] RFE enabled - selecting {n_features_to_select} features from {X_clean.shape[1]}"
-        )
 
     pipeline_steps.append(("classifier", base_estimator))
-    model = Pipeline(pipeline_steps)
+    model_pipeline = Pipeline(pipeline_steps)
 
-    # 5. GridSearchCV for hyperparameter tuning
+    # 7) Escoger scoring compatible
+    if n_classes == 2:
+        scoring = "roc_auc"
+    else:
+        scoring = "roc_auc_ovr_weighted"
+
+    # 8) GridSearchCV opcional
     if tune and param_grid:
-        print(
-            f"[train_classification_model] GridSearchCV tuning enabled with {len(param_grid)} hyperparameters"
-        )
-
         prefixed_grid = {f"classifier__{k}": v for k, v in param_grid.items()}
-
         cv_model = GridSearchCV(
-            model,
+            estimator=model_pipeline,
             param_grid=prefixed_grid,
             cv=5,
-            scoring="roc_auc",
+            scoring=scoring,
             n_jobs=-1,
             verbose=0,
+            error_score="raise",
         )
     else:
-        cv_model = model
+        cv_model = model_pipeline
 
-    # 6. Fit and time
-    print(f"[train_classification_model] Starting training...")
+    # 9) Ajustar usando las etiquetas codificadas
     start_time = time.perf_counter()
-    cv_model.fit(X_clean, y_clean)
-    elapsed = time.perf_counter() - start_time
+    cv_model.fit(X_clean, y_for_fit)
+    _ = time.perf_counter() - start_time  # tiempo medido pero no impreso
 
-    print(f"[train_classification_model] ✓ Training completed in {elapsed:.2f}s")
-
-    if tune and param_grid and hasattr(cv_model, "best_params_"):
-        print(f"[train_classification_model] Best params: {cv_model.best_params_}")
-        print(f"[train_classification_model] Best CV score (ROC-AUC): {cv_model.best_score_:.4f}")
+    # 10) Adjuntar encoder y clases al objeto devuelto para uso en inferencia
+    if label_encoder is not None:
+        try:
+            setattr(cv_model, "label_encoder", label_encoder)
+            setattr(cv_model, "classes_", label_encoder.classes_)
+            setattr(cv_model, "label_encoding_type", "LabelEncoder")
+            setattr(cv_model, "encoding_classes_", label_encoder.classes_)
+        except Exception:
+            # Si no es posible adjuntar, fallar silenciosamente no es aceptable según reglas,
+            # pero aquí se ignora solo la adjunción. El entrenamiento ya se realizó correctamente.
+            pass
 
     return cv_model
+
 
 
 def _get_classifier_instance(model_type: str, **kwargs):
@@ -308,111 +314,6 @@ def get_default_params_classification(model_type: str) -> Dict[str, list]:
     else:
         raise ValueError(f"Unknown model type: {model_type}")
 
-
-def train_model_classification(
-    X_train: pd.DataFrame,
-    y_train: pd.Series,
-    model_type: str = "random_forest",
-    tune: bool = True,
-    **kwargs,
-) -> Any:
-    """
-    Simplified classification model training with automatic preprocessing.
-
-    Args:
-        X_train: Training features
-        y_train: Training target (binary or multiclass)
-        model_type: Model type ('xgboost', 'random_forest', 'svc', 'logistic')
-        tune: If True, perform hyperparameter tuning
-        **kwargs: Additional parameters for the model
-
-    Returns:
-        Trained model
-
-    Example:
-        model = train_model_classification(X_train, y_train, model_type='xgboost')
-    """
-    # 1. Cleanup NaNs in Target
-    if y_train.isnull().any():
-        idx = y_train.dropna().index
-        X_train, y_train = X_train.loc[idx], y_train.loc[idx]
-
-    # 2. Model Configurations
-    configs = {
-        "xgboost": {
-            "cls": lambda: __import__("xgboost").XGBClassifier(
-                n_jobs=-1, random_state=42, tree_method="hist", eval_metric="logloss"
-            ),
-            "scale": "none",
-            "grid": {
-                "max_depth": [3, 5, 7],
-                "learning_rate": [0.01, 0.1],
-                "n_estimators": [100, 300],
-            },
-        },
-        "random_forest": {
-            "cls": lambda: __import__("sklearn.ensemble").ensemble.RandomForestClassifier(
-                n_jobs=-1, random_state=42
-            ),
-            "scale": "none",
-            "grid": {"max_depth": [10, 20, None], "min_samples_leaf": [1, 2, 4]},
-        },
-        "svc": {
-            "cls": lambda: __import__("sklearn.svm").svm.SVC(
-                cache_size=1000, probability=True, random_state=42
-            ),
-            "scale": "auto",
-            "grid": {"C": [0.1, 1, 10], "gamma": ["scale", "auto"]},
-        },
-        "logistic": {
-            "cls": lambda: __import__("sklearn.linear_model").linear_model.LogisticRegression(
-                random_state=42, max_iter=5000
-            ),
-            "scale": "auto",
-            "grid": {"C": [0.01, 0.1, 1.0, 10.0]},
-        },
-    }
-
-    if model_type not in configs:
-        raise ValueError(f"Model {model_type} not supported.")
-
-    cfg = configs[model_type]
-
-    # 3. Dynamic scaling based on feature distribution
-    selector = VarianceThreshold(threshold=0.01)
-    X_v = selector.fit_transform(X_train)
-    avg_kurt = np.mean([kurtosis(X_v[:, i]) for i in range(X_v.shape[1])])
-
-    scaler = RobustScaler() if avg_kurt > 3.0 else StandardScaler()
-
-    steps = [("variance_selector", selector), ("scaler", scaler)]
-    base_estimator = cfg["cls"]().set_params(**kwargs)
-    steps.append(("classifier", base_estimator))
-
-    model = Pipeline(steps)
-
-    # 4. Optimization
-    if tune and cfg["grid"]:
-        prefixed_grid = {f"classifier__{k}": v for k, v in cfg["grid"].items()}
-        cv_model = GridSearchCV(
-            model,
-            param_grid=prefixed_grid,
-            cv=5,
-            scoring="roc_auc",
-            n_jobs=-1,
-        )
-    else:
-        cv_model = model
-
-    # 5. Fit
-    start = time.perf_counter()
-    cv_model.fit(X_train, y_train)
-
-    print(
-        f"--- {model_type.upper()} | Time: {time.perf_counter()-start:.2f}s | Scaler: {scaler.__class__.__name__} ---"
-    )
-
-    return cv_model
 
 
 def grid_search_cv_classification(

@@ -48,25 +48,32 @@ PharmaToxAI provides a comprehensive toolkit for computational drug discovery, e
 - **Missing Value Handling**: Flexible strategies for incomplete data
 - **VIF Analysis**: Variance Inflation Factor for multicollinearity detection
 
-### 6. Dataset Splitting (`splitting`)
+### 6. Endpoint Discretization (`discretization`)
+- **Binary Classification**: Convert continuous values to two classes using threshold
+- **Multiclass Binning**: Create multiple classes with custom boundaries
+- **Quantile-Based Bins**: Data-driven equal-frequency binning
+- **NaN Preservation**: Missing values maintained in output
+- **Custom Labels**: String labels for interpretable categories
+
+### 7. Dataset Splitting (`splitting`)
 - **Stratified Split**: Ensures balanced target distributions via quantile binning
 - **Scaffold Split**: Bemis-Murcko scaffold-based splitting for rigorous validation
 - **Combined Split**: Scaffold separation with stratification
 - **Random Split**: Standard random train-test split
 
-### 7. Model Training (`training`)
+### 8. Model Training (`training`)
 - **Algorithms**: XGBoost, LightGBM, Random Forest, SVR, Ridge, Lasso, CatBoost, Linear Regression
 - **Hyperparameter Tuning**: GridSearchCV with cross-validation
 - **Cross-Validation**: K-fold and Leave-One-Out cross-validation
 - **Reproducibility**: Fixed random seeds throughout
 
-### 8. Model Evaluation (`evaluation`)
+### 9. Model Evaluation (`evaluation`)
 - **Regression Metrics**: R², RMSE, MAE, CCC, Pearson/Spearman correlations
 - **Applicability Domain**: Hotelling T², Mahalanobis distance, k-NN distance
 - **Classification Metrics**: Accuracy, Precision, Recall, F1, AUC
 - **Prediction Intervals**: Ensemble-based uncertainty estimation
 
-### 9. Exploratory Data Analysis (`eda`)
+### 10. Exploratory Data Analysis (`eda`)
 - **Dataset Inspection**: Column configuration and target summaries
 - **Variable Inspection**: Automatic detection and summarization of continuous/categorical variables
 - **Correlation Analysis**: Pearson, Spearman, and Kendall correlation matrices
@@ -185,6 +192,7 @@ PharmaToxAI/
 │       ├── curation.py              # SMILES standardization & curation
 │       ├── featurization.py         # Descriptors and fingerprints
 │       ├── feature_cleaning.py      # Descriptor preprocessing and cleaning
+│       ├── discretization.py        # Continuous to categorical conversion
 │       ├── alerts.py                # Chemical alerts & structural flags
 │       ├── splitting.py             # Train-test splitting strategies
 │       ├── training.py              # Model training & GridSearch
@@ -239,6 +247,38 @@ ad_flags['OOD'] = ad_flags['AD_violations'] >= 2
 
 # Filter predictions within domain
 reliable_predictions = y_pred[~ad_flags['OOD']]
+```
+
+### Converting Continuous Endpoints to Classification Targets
+
+```python
+from pharmatoxai.discretization import discretize_endpoint
+
+# Binary classification (e.g., high vs low clearance)
+df['clearance_class'] = discretize_endpoint(
+    df['clearance_ml_min_kg'],
+    strategy='binary',
+    thresholds=[30],
+    labels=['Low', 'High']
+)
+
+# Multiclass with domain-specific thresholds
+df['halflife_category'] = discretize_endpoint(
+    df['half_life_hours'],
+    strategy='multiclass',
+    thresholds=[4, 12, 24],
+    labels=['Too_Short', 'Optimal', 'Long', 'Very_Long']
+)
+
+# Quantile-based bins (data-driven)
+df['bioavail_quartile'] = discretize_endpoint(
+    df['bioavailability_percent'],
+    strategy='quantile',
+    thresholds=[4]  # 4 equal-frequency bins
+)
+
+# NaN values are preserved automatically
+# Can now use as classification targets for QSAR
 ```
 
 ### Feature Cleaning Pipeline

@@ -78,16 +78,19 @@ def evaluate_classification_model(
     model: Any,
     X_test: pd.DataFrame,
     y_test: pd.Series,
-    average: str = "binary",
+    average: str = None,
 ) -> Dict[str, float]:
     """
     Evaluate a fitted classification model on a test set.
+    
+    Automatically handles label encoding/decoding when the model uses a label encoder.
 
     Args:
-        model: Trained classifier
+        model: Trained classifier (with or without label encoding)
         X_test: Test features
-        y_test: Test target
-        average: Averaging method for multiclass
+        y_test: Test target (in original label space)
+        average: Averaging method for multiclass ('binary', 'micro', 'macro', 'weighted').
+                 If None, auto-detects based on number of classes.
 
     Returns:
         Dictionary with classification metrics
@@ -95,6 +98,32 @@ def evaluate_classification_model(
     Example:
         metrics = evaluate_classification_model(model, X_test, y_test)
     """
+    # Auto-detect average method if not specified
+    if average is None:
+        n_classes = len(np.unique(y_test))
+        average = "binary" if n_classes == 2 else "weighted"
+    
+    # Handle wrapped models with label encoder
+    if hasattr(model, 'transform_labels'):
+        # Model is wrapped with ClassifierWithLabelEncoder
+        y_test_encoded = model.transform_labels(y_test)
+        y_pred_encoded = model.predict_encoded(X_test)
+        
+        # Get probabilities if available
+        y_proba = None
+        if hasattr(model, "predict_proba"):
+            y_proba_full = model.predict_proba(X_test)
+            if y_proba_full.shape[1] == 2:
+                y_proba = y_proba_full[:, 1]
+            else:
+                y_proba = y_proba_full
+        
+        return calculate_classification_metrics(
+            y_test_encoded, y_pred_encoded, y_proba, average=average
+        )
+    
+    # Handle standard sklearn models without encoding
+    y_test_array = y_test.values if isinstance(y_test, pd.Series) else y_test
     y_pred = model.predict(X_test)
 
     # Try to get probabilities if available
@@ -108,7 +137,7 @@ def evaluate_classification_model(
             y_proba = y_proba_full
 
     return calculate_classification_metrics(
-        y_test.values, y_pred, y_proba, average=average
+        y_test_array, y_pred, y_proba, average=average
     )
 
 

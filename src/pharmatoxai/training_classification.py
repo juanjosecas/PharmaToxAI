@@ -28,8 +28,120 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from scipy.stats import kurtosis
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler, RobustScaler
+from sklearn.preprocessing import StandardScaler, RobustScaler, LabelEncoder
 from sklearn.feature_selection import VarianceThreshold
+
+
+class ClassifierWithLabelEncoder:
+    """
+    Wrapper for classification models that handles label encoding transparently.
+    
+    This wrapper ensures predictions return original label space automatically,
+    making it seamless for users to work with string or categorical labels.
+    """
+    
+    def __init__(self, model, label_encoder=None):
+        """
+        Initialize wrapper with a fitted model and optional label encoder.
+        
+        Args:
+            model: Fitted sklearn classifier or GridSearchCV object
+            label_encoder: LabelEncoder used during training (optional)
+        """
+        self.model = model
+        self.label_encoder = label_encoder
+        self._is_encoded = label_encoder is not None
+        
+        # Store original classes for reference
+        if self._is_encoded:
+            self.classes_ = label_encoder.classes_
+        elif hasattr(model, 'classes_'):
+            self.classes_ = model.classes_
+        else:
+            self.classes_ = None
+    
+    def predict(self, X):
+        """
+        Predict class labels, automatically returning original label space.
+        
+        Args:
+            X: Feature matrix
+            
+        Returns:
+            Predictions in original label space (before encoding)
+        """
+        y_pred_encoded = self.model.predict(X)
+        
+        if self._is_encoded:
+            return self.label_encoder.inverse_transform(y_pred_encoded)
+        return y_pred_encoded
+    
+    def predict_proba(self, X):
+        """
+        Predict class probabilities.
+        
+        Args:
+            X: Feature matrix
+            
+        Returns:
+            Class probabilities
+        """
+        return self.model.predict_proba(X)
+    
+    def predict_encoded(self, X):
+        """
+        Predict class labels in encoded space (numeric).
+        
+        Useful for internal operations that require encoded labels.
+        
+        Args:
+            X: Feature matrix
+            
+        Returns:
+            Predictions in encoded label space (numeric)
+        """
+        return self.model.predict(X)
+    
+    def transform_labels(self, y):
+        """
+        Transform labels from original to encoded space.
+        
+        Args:
+            y: Labels in original space
+            
+        Returns:
+            Labels in encoded space (numeric)
+        """
+        if self._is_encoded:
+            if isinstance(y, pd.Series):
+                return self.label_encoder.transform(y.values)
+            return self.label_encoder.transform(y)
+        return y
+    
+    def inverse_transform_labels(self, y):
+        """
+        Transform labels from encoded to original space.
+        
+        Args:
+            y: Labels in encoded space
+            
+        Returns:
+            Labels in original space
+        """
+        if self._is_encoded:
+            if isinstance(y, pd.Series):
+                return self.label_encoder.inverse_transform(y.values)
+            return self.label_encoder.inverse_transform(y)
+        return y
+    
+    def __getattr__(self, name):
+        """
+        Delegate attribute access to underlying model.
+        """
+        return getattr(self.model, name)
+    
+    def __repr__(self):
+        return f"ClassifierWithLabelEncoder(model={self.model}, encoded={self._is_encoded})"
 
 
 # python
@@ -72,6 +184,10 @@ def train_classification_model(
     warnings.filterwarnings("ignore")
 
     # 1) Limpieza básica: mantener solo filas con y no nulo
+    # Convert y to pandas Series if it isn't already
+    if not isinstance(y, pd.Series):
+        y = pd.Series(y)
+    
     mask = y.notnull()
     X_clean = X.loc[mask].copy()
     y_clean = y.loc[mask].copy()
@@ -188,19 +304,14 @@ def train_classification_model(
     cv_model.fit(X_clean, y_for_fit)
     _ = time.perf_counter() - start_time  # tiempo medido pero no impreso
 
-    # 10) Adjuntar encoder y clases al objeto devuelto para uso en inferencia
-    if label_encoder is not None:
-        try:
-            setattr(cv_model, "label_encoder", label_encoder)
-            setattr(cv_model, "classes_", label_encoder.classes_)
-            setattr(cv_model, "label_encoding_type", "LabelEncoder")
-            setattr(cv_model, "encoding_classes_", label_encoder.classes_)
-        except Exception:
-            # Si no es posible adjuntar, fallar silenciosamente no es aceptable según reglas,
-            # pero aquí se ignora solo la adjunción. El entrenamiento ya se realizó correctamente.
-            pass
+    # 10) Envolver el modelo con ClassifierWithLabelEncoder para manejo automático de etiquetas
+    wrapped_model = ClassifierWithLabelEncoder(cv_model, label_encoder)
+    
+    return wrapped_model
 
-    return cv_model
+
+# Alias for backward compatibility
+train_model_classification = train_classification_model
 
 
 
@@ -324,26 +435,50 @@ def grid_search_cv_classification(
     cv: int = 5,
     scoring: str = "roc_auc",
     n_jobs: int = -1,
+    random_state: int = 42,
 ) -> Tuple[Any, Dict[str, Any]]:
     """
     Perform grid search with cross-validation for classification.
+    
+    Automatically handles label encoding for non-numeric labels and returns
+    a wrapped model that transforms predictions back to original label space.
 
     Args:
         X_train: Training features
-        y_train: Training target
+        y_train: Training target (can be strings, numeric, or categorical)
         model_type: Type of model ('xgboost', 'svc', 'lgbm', 'random_forest', 'logistic')
         param_grid: Hyperparameter grid (uses defaults if None)
         cv: Number of cross-validation folds
         scoring: Scoring metric
         n_jobs: Number of parallel jobs
+        random_state: Random state for reproducibility
 
     Returns:
-        Tuple of (best model, best parameters)
+        Tuple of (best model wrapped with label encoder, best parameters)
 
     Example:
         model, params = grid_search_cv_classification(X_train, y_train, model_type="svc")
     """
-    base_model = _get_classifier_instance(model_type)
+    # Convert y_train to pandas Series if needed for consistent dtype checking
+    if not isinstance(y_train, pd.Series):
+        y_train = pd.Series(y_train)
+    
+    # Check if labels need encoding
+    label_encoder = None
+    y_train_values = y_train.values if hasattr(y_train, 'values') else y_train
+    needs_encoding = (
+        not np.issubdtype(pd.Series(y_train_values).dtype, np.integer)
+        or pd.Series(y_train_values).dtype.kind == "O"
+        or str(pd.Series(y_train_values).dtype).startswith("category")
+    )
+    
+    if needs_encoding:
+        label_encoder = LabelEncoder()
+        y_train_encoded = label_encoder.fit_transform(y_train_values)
+    else:
+        y_train_encoded = y_train_values
+    
+    base_model = _get_classifier_instance(model_type, random_state=random_state)
 
     if param_grid is None:
         param_grid = get_default_params_classification(model_type)
@@ -352,6 +487,11 @@ def grid_search_cv_classification(
         raise ValueError(
             "Parameter grid is empty. Please provide valid hyperparameters for grid search."
         )
+    
+    # Adjust scoring for multiclass if needed
+    n_classes = len(np.unique(y_train_encoded))
+    if scoring == "roc_auc" and n_classes > 2:
+        scoring = "roc_auc_ovr_weighted"
 
     grid_search = GridSearchCV(
         estimator=base_model,
@@ -362,14 +502,17 @@ def grid_search_cv_classification(
         verbose=1,
     )
 
-    grid_search.fit(X_train, y_train)
+    grid_search.fit(X_train, y_train_encoded)
 
     print(f"\nBest parameters for {model_type}:")
     for param, value in grid_search.best_params_.items():
         print(f"  {param}: {value}")
     print(f"Best CV score: {grid_search.best_score_:.4f}")
+    
+    # Wrap the best estimator with label encoder if needed
+    wrapped_model = ClassifierWithLabelEncoder(grid_search.best_estimator_, label_encoder)
 
-    return grid_search.best_estimator_, grid_search.best_params_
+    return wrapped_model, grid_search.best_params_
 
 
 def cross_validate_classification(
@@ -381,11 +524,14 @@ def cross_validate_classification(
 ) -> Dict[str, pd.DataFrame]:
     """
     Perform cross-validation with multiple classification metrics.
+    
+    Note: This function expects an untrained base estimator (not a trained model).
+    For wrapped ClassifierWithLabelEncoder models, pass the underlying model.
 
     Args:
-        model: Trained classifier
+        model: Untrained classifier (e.g., RandomForestClassifier())
         X: Feature matrix
-        y: Target variable
+        y: Target variable (original labels, will be encoded if needed)
         cv: Number of cross-validation folds
         return_train_score: If True, return training scores
 
@@ -393,8 +539,27 @@ def cross_validate_classification(
         Dictionary with cross-validation results and summary
 
     Example:
-        results = cross_validate_classification(model, X_train, y_train, cv=5)
+        from sklearn.ensemble import RandomForestClassifier
+        base_model = RandomForestClassifier(random_state=42)
+        results = cross_validate_classification(base_model, X_train, y_train, cv=5)
     """
+    # Convert y to pandas Series if needed
+    if not isinstance(y, pd.Series):
+        y = pd.Series(y)
+    
+    # Check if we need to encode labels
+    needs_encoding = (
+        not np.issubdtype(y.dtype, np.integer)
+        or y.dtype.kind == "O"
+        or str(y.dtype).startswith("category")
+    )
+    
+    if needs_encoding:
+        label_encoder = LabelEncoder()
+        y_encoded = label_encoder.fit_transform(y.values)
+    else:
+        y_encoded = y.values
+    
     scoring = {
         "accuracy": "accuracy",
         "balanced_accuracy": "balanced_accuracy",
@@ -403,11 +568,16 @@ def cross_validate_classification(
         "f1": "f1",
         "roc_auc": "roc_auc",
     }
+    
+    # Adjust scoring for multiclass
+    n_classes = len(np.unique(y_encoded))
+    if n_classes > 2:
+        scoring["roc_auc"] = "roc_auc_ovr_weighted"
 
     cv_results = cross_validate(
         model,
         X,
-        y,
+        y_encoded,
         cv=cv,
         scoring=scoring,
         n_jobs=-1,

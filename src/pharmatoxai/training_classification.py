@@ -524,11 +524,14 @@ def cross_validate_classification(
 ) -> Dict[str, pd.DataFrame]:
     """
     Perform cross-validation with multiple classification metrics.
+    
+    Note: This function expects an untrained base estimator (not a trained model).
+    For wrapped ClassifierWithLabelEncoder models, pass the underlying model.
 
     Args:
-        model: Trained classifier
+        model: Untrained classifier (e.g., RandomForestClassifier())
         X: Feature matrix
-        y: Target variable
+        y: Target variable (original labels, will be encoded if needed)
         cv: Number of cross-validation folds
         return_train_score: If True, return training scores
 
@@ -536,8 +539,27 @@ def cross_validate_classification(
         Dictionary with cross-validation results and summary
 
     Example:
-        results = cross_validate_classification(model, X_train, y_train, cv=5)
+        from sklearn.ensemble import RandomForestClassifier
+        base_model = RandomForestClassifier(random_state=42)
+        results = cross_validate_classification(base_model, X_train, y_train, cv=5)
     """
+    # Convert y to pandas Series if needed
+    if not isinstance(y, pd.Series):
+        y = pd.Series(y)
+    
+    # Check if we need to encode labels
+    needs_encoding = (
+        not np.issubdtype(y.dtype, np.integer)
+        or y.dtype.kind == "O"
+        or str(y.dtype).startswith("category")
+    )
+    
+    if needs_encoding:
+        label_encoder = LabelEncoder()
+        y_encoded = label_encoder.fit_transform(y.values)
+    else:
+        y_encoded = y.values
+    
     scoring = {
         "accuracy": "accuracy",
         "balanced_accuracy": "balanced_accuracy",
@@ -546,11 +568,16 @@ def cross_validate_classification(
         "f1": "f1",
         "roc_auc": "roc_auc",
     }
+    
+    # Adjust scoring for multiclass
+    n_classes = len(np.unique(y_encoded))
+    if n_classes > 2:
+        scoring["roc_auc"] = "roc_auc_ovr_weighted"
 
     cv_results = cross_validate(
         model,
         X,
-        y,
+        y_encoded,
         cv=cv,
         scoring=scoring,
         n_jobs=-1,

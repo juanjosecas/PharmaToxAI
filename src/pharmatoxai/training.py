@@ -10,6 +10,7 @@ import pickle
 import joblib
 import os
 from datetime import datetime
+from scipy.stats import norm
 
 from sklearn.model_selection import GridSearchCV, cross_val_score, cross_validate
 from sklearn.metrics import (
@@ -1154,7 +1155,7 @@ y_pred = model_loaded.predict(loaded_experiment['X_test'])
 def train_multiple_models(
     X_train: pd.DataFrame,
     y_train: pd.Series,
-    model_types: list = None,
+    model_types: Optional[list] = None,
     tune: bool = True,
     transform_target: bool = True,
     transform_method: Optional[str] = None,
@@ -1237,7 +1238,7 @@ def train_multiple_models(
 
 def create_ensemble(
     models: Dict[str, Any],
-    model_names: list = None
+    model_names: Optional[list] = None
 ) -> Dict[str, Any]:
     """
     Create an ensemble from a dictionary of trained models.
@@ -1365,7 +1366,6 @@ def ensemble_predict_with_interval(
     std_predictions = np.std(predictions_array, axis=0)
     
     # Calculate prediction intervals using normal approximation
-    from scipy.stats import norm
     z_score = norm.ppf((1 + confidence) / 2)
     margin = z_score * std_predictions
     

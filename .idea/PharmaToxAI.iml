@@ -7,6 +7,8 @@
       <excludeFolder url="file://$MODULE_DIR$/pharmatoxai.egg-info" />
       <excludeFolder url="file://$MODULE_DIR$/src/pharmatoxai.egg-info" />
       <excludeFolder url="file://$MODULE_DIR$/src/pharmatoxai/.ipynb_checkpoints" />
+      <excludeFolder url="file://$MODULE_DIR$/.virtual_documents" />
+      <excludeFolder url="file://$MODULE_DIR$/.vscode" />
     </content>
     <orderEntry type="jdk" jdkName="pharmatoxai" jdkType="Python SDK" />
     <orderEntry type="sourceFolder" forTests="false" />

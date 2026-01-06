@@ -106,7 +106,7 @@ def evaluate_classification_model(
     # Handle wrapped models with label encoder
     if hasattr(model, 'transform_labels'):
         # Model is wrapped with ClassifierWithLabelEncoder
-        y_test_encoded = model.transform_labels(y_test if isinstance(y_test, (pd.Series, np.ndarray)) else y_test)
+        y_test_encoded = model.transform_labels(y_test)
         y_pred_encoded = model.predict_encoded(X_test)
         
         # Get probabilities if available

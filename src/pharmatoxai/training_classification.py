@@ -184,6 +184,10 @@ def train_classification_model(
     warnings.filterwarnings("ignore")
 
     # 1) Limpieza básica: mantener solo filas con y no nulo
+    # Convert y to pandas Series if it isn't already
+    if not isinstance(y, pd.Series):
+        y = pd.Series(y)
+    
     mask = y.notnull()
     X_clean = X.loc[mask].copy()
     y_clean = y.loc[mask].copy()
@@ -455,19 +459,24 @@ def grid_search_cv_classification(
     Example:
         model, params = grid_search_cv_classification(X_train, y_train, model_type="svc")
     """
+    # Convert y_train to pandas Series if needed for consistent dtype checking
+    if not isinstance(y_train, pd.Series):
+        y_train = pd.Series(y_train)
+    
     # Check if labels need encoding
     label_encoder = None
+    y_train_values = y_train.values if hasattr(y_train, 'values') else y_train
     needs_encoding = (
-        not np.issubdtype(y_train.dtype, np.integer)
-        or y_train.dtype.kind == "O"
-        or str(y_train.dtype).startswith("category")
+        not np.issubdtype(pd.Series(y_train_values).dtype, np.integer)
+        or pd.Series(y_train_values).dtype.kind == "O"
+        or str(pd.Series(y_train_values).dtype).startswith("category")
     )
     
     if needs_encoding:
         label_encoder = LabelEncoder()
-        y_train_encoded = label_encoder.fit_transform(y_train.values)
+        y_train_encoded = label_encoder.fit_transform(y_train_values)
     else:
-        y_train_encoded = y_train.values
+        y_train_encoded = y_train_values
     
     base_model = _get_classifier_instance(model_type, random_state=random_state)
 

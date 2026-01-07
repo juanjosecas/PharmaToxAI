@@ -1,0 +1,10 @@
+# Ignore experiment outputs
+experiments/
+experiment_*/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python

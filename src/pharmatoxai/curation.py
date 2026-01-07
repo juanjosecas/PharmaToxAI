@@ -403,3 +403,7 @@ def cas_to_smiles(cas: str) -> Optional[str]:
     except Exception:
         # Return None for any conversion failure (invalid CAS, network error, etc.)
         return None
+
+
+# Alias for backward compatibility
+stdsmi = standard_smiles

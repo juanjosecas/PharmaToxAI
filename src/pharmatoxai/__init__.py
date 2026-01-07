@@ -20,6 +20,7 @@ _EXPORTS: Dict[str, str] = {
     "load_data": "pharmatoxai.data_io",
     "validate_dataframe": "pharmatoxai.data_io",
     "PharmaToxCurator": "pharmatoxai.curation",
+    "standard_smiles": "pharmatoxai.curation",
     "stdsmi": "pharmatoxai.curation",
     "deduplicate_smiles": "pharmatoxai.curation",
     "remove_outliers": "pharmatoxai.curation",

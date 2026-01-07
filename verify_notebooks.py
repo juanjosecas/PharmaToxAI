@@ -204,5 +204,6 @@ def verify_notebooks():
     return all_issues
 
 if __name__ == '__main__':
+    import sys as _sys
     issues = verify_notebooks()
-    exit(0 if not issues else 1)
+    _sys.exit(0 if not issues else 1)

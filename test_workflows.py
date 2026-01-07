@@ -77,7 +77,7 @@ def test_quick_workflow():
             verbose=True,
         )
         
-        print("\n✓ Workflow completed successfully!")
+        print("\n[OK] Workflow completed successfully!")
         print(f"\nResults summary:")
         print(f"  R² = {results['metrics']['r2']:.4f}")
         print(f"  RMSE = {results['metrics']['rmse']:.4f}")
@@ -93,7 +93,7 @@ def test_quick_workflow():
         return True
         
     except Exception as e:
-        print(f"\n✗ Workflow failed with error: {str(e)}")
+        print(f"\n[ERROR] Workflow failed with error: {str(e)}")
         traceback.print_exc()
         return False
 
@@ -145,14 +145,14 @@ def test_compare_models():
             show_plot=False  # Disable plot for automated testing
         )
         
-        print("\n✓ Model comparison completed successfully!")
+        print("\n[OK] Model comparison completed successfully!")
         print(f"\nComparison DataFrame shape: {comparison.shape}")
         print(f"Best model (by R²): {comparison.index[0]}")
         
         return True
         
     except Exception as e:
-        print(f"\n✗ Model comparison failed with error: {str(e)}")
+        print(f"\n[ERROR] Model comparison failed with error: {str(e)}")
         traceback.print_exc()
         return False
 
@@ -171,13 +171,13 @@ if __name__ == '__main__':
     print("\n" + "=" * 70)
     print("TEST SUMMARY")
     print("=" * 70)
-    print(f"quick_qsar_workflow: {'✓ PASS' if test1_passed else '✗ FAIL'}")
-    print(f"compare_models_visual: {'✓ PASS' if test2_passed else '✗ FAIL'}")
+    print(f"quick_qsar_workflow: {'[OK] PASS' if test1_passed else '[ERROR] FAIL'}")
+    print(f"compare_models_visual: {'[OK] PASS' if test2_passed else '[ERROR] FAIL'}")
     print("=" * 70)
     
     if test1_passed and test2_passed:
-        print("\n✓ All tests passed!")
+        print("\n[OK] All tests passed!")
         exit(0)
     else:
-        print("\n✗ Some tests failed!")
+        print("\n[ERROR] Some tests failed!")
         exit(1)

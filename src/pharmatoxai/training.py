@@ -55,6 +55,7 @@ def train_qsar_model(
     transform_method: Optional[str] = None, # 'quantile_uniform', 'quantile_normal', 'yeojohnson', 'log1p', 'sqrt', None
     tune: bool = True,
     random_state: int = 42,
+    verbose: bool = True,
 ) -> Any:
     """
     Advanced QSAR model training with automatic preprocessing and target transformation.
@@ -63,14 +64,16 @@ def train_qsar_model(
     optional RFE feature selection, and hyperparameter tuning via GridSearchCV.
 
     Args:
-        transform_method:
-        transform_target:
         X: Feature matrix (pandas DataFrame)
         y: Target variable (pandas Series)
-        model_type: Model algorithm - 'xgboost', 'random_forest', 'lasso', 'svr'
+        model_type: Model algorithm - 'xgboost', 'random_forest', 'lasso', 'svr', 'lgbm'
         run_rfe: If True, apply Recursive Feature Elimination before training
+        transform_target: If True, apply target transformation
+        transform_method: Target transformation method ('quantile_uniform', 'quantile_normal', 
+                         'yeojohnson', 'log1p', 'sqrt', None)
         tune: If True, perform GridSearchCV hyperparameter tuning
         random_state: Random seed for reproducibility
+        verbose: If True, print progress information (default: True)
 
     Returns:
         Trained model (GridSearchCV object if tune=True, else fitted pipeline)
@@ -111,7 +114,8 @@ def train_qsar_model(
     if len(y_clean) == 0:
         raise ValueError("All y values are NaN - cannot train model")
 
-    print(f"[train_qsar_model] Training samples after NaN cleanup: {len(y_clean)}")
+    if verbose:
+        print(f"[train_qsar_model] Training samples after NaN cleanup: {len(y_clean)}")
 
     # 2. Kurtosis-based scaler selection
     # High kurtosis (>3) indicates heavy tails/outliers -> use RobustScaler
@@ -119,7 +123,8 @@ def train_qsar_model(
     avg_kurt = X_clean.apply(lambda col: col.kurt()).mean()
     scaler = RobustScaler() if avg_kurt > 3 else StandardScaler()
     scaler_name = "RobustScaler" if avg_kurt > 3 else "StandardScaler"
-    print(f"[train_qsar_model] Avg kurtosis: {avg_kurt:.2f} -> using {scaler_name}")
+    if verbose:
+        print(f"[train_qsar_model] Avg kurtosis: {avg_kurt:.2f} -> using {scaler_name}")
 
     # 3. Define base estimator and param grid
     model_type = model_type.lower()
@@ -161,7 +166,8 @@ def train_qsar_model(
             f"Unknown model_type: {model_type}. Use 'xgboost', 'random_forest', 'lasso', 'svr' or 'lgbm'"
         )
 
-    print(f"[train_qsar_model] Model type: {model_type}")
+    if verbose:
+        print(f"[train_qsar_model] Model type: {model_type}")
 
     # 4. Build feature pipeline
     # Always remove near-zero variance features (chemical descriptors that don't vary)
@@ -171,7 +177,8 @@ def train_qsar_model(
     needs_scaling = model_type in ["lasso", "svr"]
     if needs_scaling:
         pipeline_steps.append(("scaler", scaler))
-        print(f"[train_qsar_model] Scaling enabled for {model_type}")
+        if verbose:
+            print(f"[train_qsar_model] Scaling enabled for {model_type}")
 
     # Optional: RFE for feature selection (slow but removes irrelevant chemical fragments)
     # Note: RFE with tree models is expensive - consider using feature_importances_ post-hoc instead
@@ -191,9 +198,10 @@ def train_qsar_model(
             estimator=rfe_estimator, n_features_to_select=n_features_to_select, step=0.1
         )
         pipeline_steps.append(("rfe", rfe))
-        print(
-            f"[train_qsar_model] RFE enabled - selecting {n_features_to_select} features from {X_clean.shape[1]}"
-        )
+        if verbose:
+            print(
+                f"[train_qsar_model] RFE enabled - selecting {n_features_to_select} features from {X_clean.shape[1]}"
+            )
 
     pipeline_steps.append(("regressor", base_estimator))
     feature_pipeline = Pipeline(pipeline_steps)
@@ -237,7 +245,8 @@ def train_qsar_model(
                 f"Unknown transform_method: {transform_method}. Use 'quantile_uniform', 'quantile_normal', 'yeojohnson', 'log1p', or None"
             )
 
-    print(f"[train_qsar_model] Target transformer: {transformer_name}")
+    if verbose:
+        print(f"[train_qsar_model] Target transformer: {transformer_name}")
 
     # Wrap pipeline with TransformedTargetRegressor
     if target_transformer is not None:
@@ -249,9 +258,10 @@ def train_qsar_model(
 
     # 6. GridSearchCV for hyperparameter tuning
     if tune and param_grid:
-        print(
-            f"[train_qsar_model] GridSearchCV tuning enabled with {len(param_grid)} hyperparameters"
-        )
+        if verbose:
+            print(
+                f"[train_qsar_model] GridSearchCV tuning enabled with {len(param_grid)} hyperparameters"
+            )
 
         # Important: prefix parameters correctly for nested pipeline
         # Structure: TransformedTargetRegressor -> Pipeline -> regressor
@@ -276,14 +286,16 @@ def train_qsar_model(
         cv_model = model
 
     # 7. Fit and time
-    print(f"[train_qsar_model] Starting training...")
+    if verbose:
+        print(f"[train_qsar_model] Starting training...")
     start_time = time.perf_counter()
     cv_model.fit(X_clean, y_clean)
     elapsed = time.perf_counter() - start_time
 
-    print(f"[train_qsar_model] ✓ Training completed in {elapsed:.2f}s")
+    if verbose:
+        print(f"[train_qsar_model] ✓ Training completed in {elapsed:.2f}s")
 
-    if tune and param_grid and hasattr(cv_model, "best_params_"):
+    if tune and param_grid and hasattr(cv_model, "best_params_") and verbose:
         print(f"[train_qsar_model] Best params: {cv_model.best_params_}")
         print(f"[train_qsar_model] Best CV score (neg_MSE): {cv_model.best_score_:.4f}")
 
@@ -464,6 +476,7 @@ def train_regression_model(
     tune: bool = True,
     transformer: str | None = None,  # None, "auto", or explicit string
     fast: bool = False,
+    verbose: bool = True,
     **kwargs,
 ) -> Any:
     import time
@@ -664,12 +677,13 @@ def train_regression_model(
     start = time.perf_counter()
     cv_model.fit(X_train, y_train)
 
-    print(
-        f"--- {model_type.upper()} | "
-        f"Time: {time.perf_counter() - start:.2f}s | "
-        f"Scaler: {scaler.__class__.__name__ if scaler else 'None'} | "
-        f"Target: {transformer} ---"
-    )
+    if verbose:
+        print(
+            f"--- {model_type.upper()} | "
+            f"Time: {time.perf_counter() - start:.2f}s | "
+            f"Scaler: {scaler.__class__.__name__ if scaler else 'None'} | "
+            f"Target: {transformer} ---"
+        )
 
     return cv_model
 
@@ -1165,6 +1179,7 @@ def train_multiple_models(
     transform_method: Optional[str] = None,
     run_rfe: bool = False,
     random_state: int = 42,
+    verbose: bool = True,
     **kwargs
 ) -> Dict[str, Any]:
     """
@@ -1184,6 +1199,7 @@ def train_multiple_models(
                          'quantile_normal', 'yeojohnson', 'log1p', 'sqrt', None)
         run_rfe: If True, apply Recursive Feature Elimination before training
         random_state: Random seed for reproducibility
+        verbose: If True, print progress information (default: True)
         **kwargs: Additional parameters passed to train_qsar_model
     
     Returns:
@@ -1203,13 +1219,15 @@ def train_multiple_models(
     
     trained_models = {}
     
-    print(f"[train_multiple_models] Training {len(model_types)} models sequentially...")
-    print(f"[train_multiple_models] Models to train: {', '.join(model_types)}")
-    print(f"{'=' * 70}")
+    if verbose:
+        print(f"[train_multiple_models] Training {len(model_types)} models sequentially...")
+        print(f"[train_multiple_models] Models to train: {', '.join(model_types)}")
+        print(f"{'=' * 70}")
     
     for i, model_type in enumerate(model_types, 1):
-        print(f"\n[{i}/{len(model_types)}] Training {model_type.upper()}...")
-        print(f"{'-' * 70}")
+        if verbose:
+            print(f"\n[{i}/{len(model_types)}] Training {model_type.upper()}...")
+            print(f"{'-' * 70}")
         
         try:
             model = train_qsar_model(
@@ -1221,21 +1239,25 @@ def train_multiple_models(
                 transform_method=transform_method,
                 tune=tune,
                 random_state=random_state,
+                verbose=verbose,
                 **kwargs
             )
             
             trained_models[model_type] = model
-            print(f"[train_multiple_models] ✓ {model_type.upper()} training completed successfully")
+            if verbose:
+                print(f"[train_multiple_models] ✓ {model_type.upper()} training completed successfully")
             
         except Exception as e:
-            print(f"[train_multiple_models] ✗ Error training {model_type}: {str(e)}")
-            print(f"[train_multiple_models] Skipping {model_type} and continuing with next model")
+            if verbose:
+                print(f"[train_multiple_models] ✗ Error training {model_type}: {str(e)}")
+                print(f"[train_multiple_models] Skipping {model_type} and continuing with next model")
             continue
     
-    print(f"\n{'=' * 70}")
-    print(f"[train_multiple_models] Training complete!")
-    print(f"[train_multiple_models] Successfully trained {len(trained_models)}/{len(model_types)} models")
-    print(f"[train_multiple_models] Models: {', '.join(trained_models.keys())}")
+    if verbose:
+        print(f"\n{'=' * 70}")
+        print(f"[train_multiple_models] Training complete!")
+        print(f"[train_multiple_models] Successfully trained {len(trained_models)}/{len(model_types)} models")
+        print(f"[train_multiple_models] Models: {', '.join(trained_models.keys())}")
     
     return trained_models
 

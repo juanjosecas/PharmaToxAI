@@ -8,11 +8,10 @@ and exploration of new datasets.
 Inspired by the workflow patterns in first_code_idea notebooks.
 """
 
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-import seaborn as sns
 
 
 def quick_qsar_workflow(

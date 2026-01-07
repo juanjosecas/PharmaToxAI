@@ -7,6 +7,7 @@ the complete QSAR modeling pipeline.
 
 import pandas as pd
 import numpy as np
+import traceback
 from pharmatoxai.workflows import quick_qsar_workflow, compare_models_visual
 
 # Generate synthetic test data
@@ -93,7 +94,6 @@ def test_quick_workflow():
         
     except Exception as e:
         print(f"\n✗ Workflow failed with error: {str(e)}")
-        import traceback
         traceback.print_exc()
         return False
 
@@ -153,7 +153,6 @@ def test_compare_models():
         
     except Exception as e:
         print(f"\n✗ Model comparison failed with error: {str(e)}")
-        import traceback
         traceback.print_exc()
         return False
 

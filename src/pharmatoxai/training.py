@@ -2,6 +2,7 @@
 Model training utilities with GridSearch and cross-validation.
 
 This module provides training functions for both regression and classification tasks.
+Supports multiple models out-of-the-box with sensible defaults.
 """
 
 from typing import Dict, Any, Tuple, Optional, List
@@ -11,6 +12,7 @@ import time
 import pickle
 import joblib
 import os
+import sklearn
 from datetime import datetime
 from scipy.stats import norm
 
@@ -29,8 +31,15 @@ from sklearn.metrics import (
     balanced_accuracy_score,
 )
 from sklearn.svm import SVR, SVC
-from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
-from sklearn.linear_model import Ridge, Lasso, LinearRegression, LogisticRegression
+from sklearn.ensemble import (
+    RandomForestRegressor,
+    RandomForestClassifier,
+    ExtraTreesRegressor,
+    ExtraTreesClassifier,
+    GradientBoostingRegressor,
+    GradientBoostingClassifier,
+)
+from sklearn.linear_model import Ridge, Lasso, LinearRegression, LogisticRegression, ElasticNet
 from scipy.stats import skew, kurtosis
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import (
@@ -44,6 +53,224 @@ from sklearn.preprocessing import (
 from sklearn.feature_selection import VarianceThreshold
 from sklearn.compose import TransformedTargetRegressor
 from sklearn.model_selection import GridSearchCV
+
+
+# ============================================================
+# Model Registry: supported models with default configs
+# ============================================================
+
+# TODO: Add HistGradientBoosting variants when large datasets (>10k samples)
+# TODO: Consider adding stacking/voting ensembles for production models
+
+def get_regression_model_registry() -> Dict[str, Dict[str, Any]]:
+    """
+    Registry of supported regression models with default configs.
+    
+    Each model has:
+    - factory: callable that returns model instance
+    - needs_scaling: whether features need preprocessing
+    - param_grid: default hyperparameters for tuning
+    - notes: computational cost or special considerations
+    
+    Returns:
+        Dictionary mapping model names to their configurations
+    """
+    return {
+        "random_forest": {
+            "factory": lambda: RandomForestRegressor(
+                n_estimators=100, random_state=42, n_jobs=-1
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "n_estimators": [100, 200],
+                "max_depth": [10, 20, None],
+                "min_samples_leaf": [1, 2, 4],
+            },
+            "notes": "Fast, good baseline, handles non-linear relationships",
+        },
+        "extra_trees": {
+            "factory": lambda: ExtraTreesRegressor(
+                n_estimators=100, random_state=42, n_jobs=-1
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "n_estimators": [100, 200],
+                "max_depth": [10, 20, None],
+                "min_samples_leaf": [1, 2, 4],
+            },
+            "notes": "Similar to RF but faster, more randomness",
+        },
+        "gradient_boosting": {
+            "factory": lambda: GradientBoostingRegressor(
+                n_estimators=100, random_state=42
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "n_estimators": [100, 200],
+                "learning_rate": [0.01, 0.1],
+                "max_depth": [3, 5, 7],
+                "subsample": [0.8, 1.0],
+            },
+            "notes": "Sequential boosting, no parallelization, slower but often best performance",
+        },
+        "xgboost": {
+            "factory": lambda: __import__("xgboost").XGBRegressor(
+                n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist"
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "max_depth": [3, 5, 7],
+                "learning_rate": [0.01, 0.1],
+                "n_estimators": [100, 300],
+                "subsample": [0.8, 1.0],
+            },
+            "notes": "Fast gradient boosting with parallelization, industry standard",
+        },
+        "lightgbm": {
+            "factory": lambda: __import__("lightgbm").LGBMRegressor(
+                n_estimators=100, random_state=42, n_jobs=-1, verbose=-1
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "max_depth": [3, 5, 7],
+                "learning_rate": [0.01, 0.1],
+                "n_estimators": [100, 300],
+                "subsample": [0.8, 1.0],
+            },
+            "notes": "Very fast gradient boosting, memory efficient, good for large datasets",
+        },
+        "elasticnet": {
+            "factory": lambda: ElasticNet(
+                random_state=42, max_iter=5000
+            ),
+            "needs_scaling": True,
+            "param_grid": {
+                "alpha": [0.01, 0.1, 1.0, 10.0],
+                "l1_ratio": [0.1, 0.5, 0.9],
+            },
+            "notes": "Linear model with L1+L2 regularization, interpretable, fast",
+        },
+        "svr": {
+            "factory": lambda: SVR(cache_size=1000),
+            "needs_scaling": True,
+            "param_grid": {
+                "C": [0.1, 1.0, 10.0],
+                "epsilon": [0.01, 0.1],
+                "kernel": ["rbf"],
+            },
+            "notes": "Support Vector Regression, SLOW on large datasets (>5k samples), needs scaling",
+        },
+        # Legacy aliases kept for backward compatibility
+        "lasso": {
+            "factory": lambda: Lasso(random_state=42, max_iter=5000),
+            "needs_scaling": True,
+            "param_grid": {"alpha": [0.01, 0.1, 1.0, 10.0]},
+            "notes": "Linear model with L1 regularization, interpretable, feature selection",
+        },
+        "ridge": {
+            "factory": lambda: Ridge(random_state=42),
+            "needs_scaling": True,
+            "param_grid": {"alpha": [0.1, 1.0, 10.0]},
+            "notes": "Linear model with L2 regularization, fast baseline",
+        },
+    }
+
+
+def get_classification_model_registry() -> Dict[str, Dict[str, Any]]:
+    """
+    Registry of supported classification models with default configs.
+    
+    Returns:
+        Dictionary mapping model names to their configurations
+    """
+    return {
+        "random_forest": {
+            "factory": lambda: RandomForestClassifier(
+                n_estimators=100, random_state=42, n_jobs=-1
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "n_estimators": [100, 200],
+                "max_depth": [10, 20, None],
+                "min_samples_leaf": [1, 2, 4],
+            },
+            "notes": "Fast, good baseline, handles imbalanced classes well",
+        },
+        "extra_trees": {
+            "factory": lambda: ExtraTreesClassifier(
+                n_estimators=100, random_state=42, n_jobs=-1
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "n_estimators": [100, 200],
+                "max_depth": [10, 20, None],
+                "min_samples_leaf": [1, 2, 4],
+            },
+            "notes": "Similar to RF but faster training",
+        },
+        "gradient_boosting": {
+            "factory": lambda: GradientBoostingClassifier(
+                n_estimators=100, random_state=42
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "n_estimators": [100, 200],
+                "learning_rate": [0.01, 0.1],
+                "max_depth": [3, 5, 7],
+                "subsample": [0.8, 1.0],
+            },
+            "notes": "Sequential boosting, slower but often best performance",
+        },
+        "xgboost": {
+            "factory": lambda: __import__("xgboost").XGBClassifier(
+                n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist", eval_metric="logloss"
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "max_depth": [3, 5, 7],
+                "learning_rate": [0.01, 0.1],
+                "n_estimators": [100, 300],
+                "subsample": [0.8, 1.0],
+            },
+            "notes": "Fast gradient boosting, handles imbalanced classes",
+        },
+        "lightgbm": {
+            "factory": lambda: __import__("lightgbm").LGBMClassifier(
+                n_estimators=100, random_state=42, n_jobs=-1, verbose=-1
+            ),
+            "needs_scaling": False,
+            "param_grid": {
+                "max_depth": [3, 5, 7],
+                "learning_rate": [0.01, 0.1],
+                "n_estimators": [100, 300],
+                "subsample": [0.8, 1.0],
+            },
+            "notes": "Very fast, memory efficient",
+        },
+        "logistic": {
+            "factory": lambda: LogisticRegression(
+                random_state=42, max_iter=5000
+            ),
+            "needs_scaling": True,
+            "param_grid": {
+                "C": [0.01, 0.1, 1.0, 10.0],
+                "penalty": ["l2"],
+            },
+            "notes": "Interpretable baseline, fast, provides probabilities",
+        },
+        "svc": {
+            "factory": lambda: SVC(
+                cache_size=1000, probability=True, random_state=42
+            ),
+            "needs_scaling": True,
+            "param_grid": {
+                "C": [0.1, 1.0, 10.0],
+                "gamma": ["scale", "auto"],
+                "kernel": ["rbf"],
+            },
+            "notes": "Support Vector Classifier, SLOW on large datasets, needs scaling",
+        },
+    }
 
 
 def train_qsar_model(
@@ -1038,7 +1265,19 @@ def save_experiment(
             pickle.dump(thresholds, f)
         saved_files["thresholds"] = thresholds_path
 
-    # 6. METADATA
+    # 6. METADATA (enhanced with versions and params)
+    # Extract model parameters if available
+    model_params = {}
+    if hasattr(model, 'get_params'):
+        try:
+            model_params = model.get_params()
+        except:
+            pass
+    
+    # Get best params if GridSearchCV
+    if hasattr(model, 'best_params_'):
+        model_params['best_params'] = model.best_params_
+        
     metadata = {
         "experiment_name": experiment_name,
         "model_type": type(model).__name__,
@@ -1047,6 +1286,11 @@ def save_experiment(
         "n_test": len(X_test),
         "features_selected": X_train.columns.tolist(),
         "timestamp": datetime.now().isoformat(),
+        "sklearn_version": sklearn.__version__,
+        "numpy_version": np.__version__,
+        "pandas_version": pd.__version__,
+        "random_state": 42,  # default used throughout
+        "model_params": model_params,
         "saved_files": saved_files,
     }
 
@@ -2108,7 +2352,18 @@ def save_classification_experiment(
             pickle.dump(cv_results, f)
         saved_files["cv_results"] = cv_path
 
-    # 5. Metadata
+    # 5. Metadata (enhanced with versions)
+    # Extract model parameters
+    model_params = {}
+    if hasattr(model, 'get_params'):
+        try:
+            model_params = model.get_params()
+        except:
+            pass
+    
+    if hasattr(model, 'best_params_'):
+        model_params['best_params'] = model.best_params_
+    
     metadata = {
         "experiment_name": experiment_name,
         "model_type": type(model).__name__,
@@ -2117,6 +2372,11 @@ def save_classification_experiment(
         "n_test": len(X_test),
         "features_selected": X_train.columns.tolist(),
         "timestamp": datetime.now().isoformat(),
+        "sklearn_version": sklearn.__version__,
+        "numpy_version": np.__version__,
+        "pandas_version": pd.__version__,
+        "random_state": 42,
+        "model_params": model_params,
         "saved_files": saved_files,
     }
 

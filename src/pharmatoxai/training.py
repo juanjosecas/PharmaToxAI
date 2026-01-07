@@ -568,7 +568,7 @@ def train_qsar_model(
     elapsed = time.perf_counter() - start_time
 
     if verbose:
-        print(f"[train_qsar_model] ✓ Training completed in {elapsed:.2f}s")
+        print(f"[train_qsar_model] [OK] Training completed in {elapsed:.2f}s")
 
     if tune and param_grid and hasattr(cv_model, "best_params_") and verbose:
         print(f"[train_qsar_model] Best params: {cv_model.best_params_}")
@@ -703,8 +703,8 @@ def get_default_params(model_type: str) -> Dict[str, list]:
 
 def _get_target_transformer(y: pd.Series) -> Any:
     """
-    Selecciona transformador basado en skewness y presencia de outliers.
-    Implementa Log1p para datos de potencia y Yeo-Johnson para distribuciones sesgadas.
+    Select transformer based on skewness and presence of outliers.
+    Implements Log1p for power data and Yeo-Johnson for skewed distributions.
     """
     from sklearn.preprocessing import (
         PowerTransformer,
@@ -779,7 +779,7 @@ def train_regression_model(
         y_train = y_train.loc[idx]
 
     # ------------------------------------------------------------------
-    # 2. Configuración de modelos
+    # 2. Model configuration
     # ------------------------------------------------------------------
     configs = {
         "xgboost": {
@@ -1165,15 +1165,15 @@ def optimize_in_memory(
     scoring: str = "neg_mean_squared_error",
 ) -> Tuple[Any, Dict]:
     """
-    Optimiza modelo YA EN MEMORIA con grid search.
+    Optimize model ALREADY IN MEMORY with grid search.
 
     Args:
-        model: Modelo entrenado en memoria
-        X_train, y_train: Datos para optimización
-        model_type: Tipo para grid search (ej: 'xgboost')
+        model: Model trained in memory
+        X_train, y_train: Data for optimization
+        model_type: Type for grid search (e.g.: 'xgboost')
 
     Returns:
-        (modelo optimizado, mejores parámetros)
+        (optimized model, best parameters)
 
     Example:
         model_opt, params = optimize_in_memory(model, X_train, y_train, "xgboost")
@@ -1199,12 +1199,12 @@ def optimize_model(
     cv: int = 5,
 ) -> Tuple[Any, Dict]:
     """
-    Optimiza modelo desde archivo O memoria.
+    Optimize model from file OR memory.
 
     Example:
         model_opt, params = optimize_model(model, X_train, y_train, "xgboost")
     """
-    if model_path:  # Cargar de archivo
+    if model_path:  # Load from file
         import pickle
         import joblib
 
@@ -1239,25 +1239,25 @@ def save_experiment(
     compress: bool = False,
 ) -> Dict[str, str]:
     """
-    Guarda TODO para reconstruir experimento QSAR completo.
+    Save EVERYTHING to reconstruct complete QSAR experiment.
 
-    Incluye: modelo, datos, scaler, CV, AD, metadata.
+    Includes: model, data, scaler, CV, AD, metadata.
     
     TODO: Add ONNX export for deployment in production environments
     TODO: Add automatic report generation (PDF/HTML) with metrics and plots
     TODO: Consider storing feature importance rankings for interpretability
 
     Args:
-        model: Modelo entrenado
-        X_train, X_test, y_train, y_test: Datasets completos
-        scaler: Scaler usado (StandardScaler, etc.)
-        cv_results: Resultados cross_validate_model_complete()
+        model: Trained model
+        X_train, X_test, y_train, y_test: Complete datasets
+        scaler: Scaler used (StandardScaler, etc.)
+        cv_results: Results from cross_validate_model_complete()
         ad_flags, thresholds: Applicability Domain
-        feature_names: Lista nombres features
-        output_dir: Carpeta destino
+        feature_names: List of feature names
+        output_dir: Output directory
 
     Returns:
-        Dict con paths de archivos guardados
+        Dict with paths of saved files
 
     Example:
         saved = save_experiment(
@@ -1383,13 +1383,13 @@ def save_experiment(
 
 def load_experiment(experiment_path: str, print_info: bool = False) -> Dict[str, Any]:
     """
-    Carga experimento completo para reproducir.
+    Load complete experiment for reproduction.
     Args:
-        experiment_path: Carpeta del experimento guardado
-        print_info: Si True, imprime resumen del experimento cargado
+        experiment_path: Folder of saved experiment
+        print_info: If True, print summary of loaded experiment
 
     Returns:
-        Dict con modelo, datos, scaler, CV, AD, etc.
+        Dict with model, data, scaler, CV, AD, etc.
 
     Example
         loaded = load_experiment('experiment_complete/permeability_model_v1')
@@ -1398,18 +1398,18 @@ def load_experiment(experiment_path: str, print_info: bool = False) -> Dict[str,
     """
     import json
 
-    # Leer metadata
+    # Read metadata
     meta_path = os.path.join(experiment_path, "metadata.json")
     with open(meta_path, "r") as f:
         metadata = json.load(f)
 
     loaded = {}
 
-    # Cargar modelo
+    # Load model
     model_path = metadata["saved_files"]["model"]
     loaded["model"] = joblib.load(model_path)
 
-    # Cargar datos
+    # Load data
     loaded["X_train"] = pd.read_csv(metadata["saved_files"]["X_train"])
     loaded["X_test"] = pd.read_csv(metadata["saved_files"]["X_test"])
     loaded["y_train"] = pd.read_csv(metadata["saved_files"]["y_train"])["y_train"]
@@ -1543,11 +1543,11 @@ def train_multiple_models(
             
             trained_models[model_type] = model
             if verbose:
-                print(f"[train_multiple_models] ✓ {model_type.upper()} training completed successfully")
+                print(f"[train_multiple_models] [OK] {model_type.upper()} training completed successfully")
             
         except Exception as e:
             if verbose:
-                print(f"[train_multiple_models] ✗ Error training {model_type}: {str(e)}")
+                print(f"[train_multiple_models] [ERROR] Error training {model_type}: {str(e)}")
                 print(f"[train_multiple_models] Skipping {model_type} and continuing with next model")
             continue
     
@@ -1672,9 +1672,9 @@ def ensemble_predict_with_interval(
             y_pred = model.predict(X)
             individual_predictions[name] = y_pred
             predictions_array.append(y_pred)
-            print(f"[ensemble_predict]   ✓ {name}: {len(y_pred)} predictions")
+            print(f"[ensemble_predict]   [OK] {name}: {len(y_pred)} predictions")
         except Exception as e:
-            print(f"[ensemble_predict]   ✗ Error with {name}: {str(e)}")
+            print(f"[ensemble_predict]   [ERROR] Error with {name}: {str(e)}")
             continue
     
     if not predictions_array:
@@ -1840,18 +1840,18 @@ def train_classification_model(
     random_state: int = 42,
 ) -> Any:
     """
-    Entrena un clasificador con preprocesado y opción de ajuste de hiperparámetros.
+    Train a classifier with preprocessing and hyperparameter tuning option.
 
-    Parámetros:
-    - X: matriz de características (pandas.DataFrame).
-    - y: variable objetivo (pandas.Series) con etiquetas binarias o multiclase.
-    - model_type: uno de 'xgboost', 'random_forest', 'logistic', 'svc', 'lgbm'.
-    - run_rfe: si True, aplicar RFE antes del entrenamiento.
-    - tune: si True, usar GridSearchCV para ajuste de hiperparámetros.
-    - random_state: semilla para reproducibilidad.
+    Parameters:
+    - X: feature matrix (pandas.DataFrame).
+    - y: target variable (pandas.Series) with binary or multiclass labels.
+    - model_type: one of 'xgboost', 'random_forest', 'logistic', 'svc', 'lgbm'.
+    - run_rfe: if True, apply RFE before training.
+    - tune: if True, use GridSearchCV for hyperparameter tuning.
+    - random_state: seed for reproducibility.
 
-    Retorna:
-    - Modelo ajustado: GridSearchCV si tune=True y hay param_grid, en caso contrario Pipeline ajustado.
+    Returns:
+    - Fitted model: GridSearchCV if tune=True and param_grid exists, otherwise fitted Pipeline.
     """
     import warnings
     from sklearn.pipeline import Pipeline
@@ -1982,12 +1982,12 @@ def train_classification_model(
     else:
         cv_model = model_pipeline
 
-    # 9) Ajustar usando las etiquetas codificadas
+    # 9) Fit using encoded labels
     start_time = time.perf_counter()
     cv_model.fit(X_clean, y_for_fit)
-    _ = time.perf_counter() - start_time  # tiempo medido pero no impreso
+    _ = time.perf_counter() - start_time  # time measured but not printed
 
-    # 10) Envolver el modelo con ClassifierWithLabelEncoder para manejo automático de etiquetas
+    # 10) Wrap the model with ClassifierWithLabelEncoder for automatic label handling
     wrapped_model = ClassifierWithLabelEncoder(cv_model, label_encoder)
     
     return wrapped_model

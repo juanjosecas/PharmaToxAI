@@ -119,7 +119,7 @@ def quick_qsar_workflow(
     )
     
     if verbose:
-        print(f"  ✓ Valid SMILES: {len(df_clean)}/{len(df)} ({100*len(df_clean)/len(df):.1f}%)")
+        print(f"  [OK] Valid SMILES: {len(df_clean)}/{len(df)} ({100*len(df_clean)/len(df):.1f}%)")
     
     # Step 2: Fingerprint Generation
     if verbose:
@@ -137,7 +137,7 @@ def quick_qsar_workflow(
     df_feat[target_col] = df_clean[target_col]
     
     if verbose:
-        print(f"  ✓ Generated {df_feat.shape[1]-1} features")
+        print(f"  [OK] Generated {df_feat.shape[1]-1} features")
     
     # Step 3: Train/Test Split
     if verbose:
@@ -172,8 +172,8 @@ def quick_qsar_workflow(
     y_test = test_df[target_col]
     
     if verbose:
-        print(f"  ✓ Train: {len(X_train)} samples")
-        print(f"  ✓ Test: {len(X_test)} samples")
+        print(f"  [OK] Train: {len(X_train)} samples")
+        print(f"  [OK] Test: {len(X_test)} samples")
     
     # Step 4: Model Training
     if verbose:
@@ -224,7 +224,7 @@ def quick_qsar_workflow(
             df_clean, smiles_col, target_col, model_type, split_method
         )
         if verbose:
-            print(f"\n✓ Report saved to: {report_path}")
+            print(f"\n[OK] Report saved to: {report_path}")
     
     # Return results
     return {

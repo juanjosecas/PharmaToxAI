@@ -117,6 +117,8 @@ _EXPORTS: Dict[str, str] = {
     "plot_target_transformations": "pharmatoxai.eda",
     "recommend_and_transform_target": "pharmatoxai.eda",
     "discretize_endpoint": "pharmatoxai.discretization",
+    "quick_qsar_workflow": "pharmatoxai.workflows",
+    "compare_models_visual": "pharmatoxai.workflows",
 }
 
 __all__ = sorted(_EXPORTS.keys())

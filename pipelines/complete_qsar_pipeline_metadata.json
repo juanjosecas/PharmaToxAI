@@ -1,0 +1,17 @@
+{
+  "pipeline_name": "complete_qsar_pipeline",
+  "pipeline_type": "Pipeline",
+  "timestamp": "2026-01-07T19:30:37.123299",
+  "sklearn_version": "1.8.0",
+  "steps": [
+    {
+      "name": "scaler",
+      "type": "StandardScaler"
+    },
+    {
+      "name": "model",
+      "type": "RandomForestRegressor"
+    }
+  ],
+  "description": "StandardScaler + RandomForest pipeline"
+}

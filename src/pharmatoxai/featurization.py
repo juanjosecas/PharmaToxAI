@@ -538,3 +538,114 @@ def calculate_jaccard_distance(fp1: np.ndarray, fp2: np.ndarray) -> float:
     inter = np.sum(np.logical_and(fp1, fp2))
     union = np.sum(np.logical_or(fp1, fp2))
     return 1.0 if union == 0 else 1.0 - (inter / union)
+
+
+# ==========================================================
+# Lightweight descriptors for rapid EDA
+# ==========================================================
+
+
+def calculate_basic_descriptors_dataframe(
+    df: pd.DataFrame,
+    smiles_col: str = "SMILES",
+) -> pd.DataFrame:
+    """
+    Calculate a fixed set of 11 basic RDKit descriptors for rapid EDA.
+    
+    This is a lightweight alternative to calculate_2d_descriptors() for quick
+    chemical space visualization and exploration. It computes a curated subset
+    of commonly used molecular descriptors.
+    
+    Descriptors calculated:
+        - MolWt: Molecular weight
+        - LogP: Lipophilicity (Wildman-Crippen)
+        - TPSA: Topological polar surface area
+        - HBD: Hydrogen bond donors
+        - HBA: Hydrogen bond acceptors
+        - NumRings: Number of rings
+        - NumRotBonds: Number of rotatable bonds
+        - FracCSP3: Fraction of sp3 carbons
+        - NumHeavyAtoms: Number of heavy atoms
+        - FormalCharge: Total formal charge
+        - AromaticProportion: Fraction of aromatic atoms
+    
+    Args:
+        df: DataFrame with SMILES column
+        smiles_col: Name of column containing SMILES strings
+    
+    Returns:
+        DataFrame with original columns plus 11 descriptor columns
+    
+    Example:
+        >>> df = pd.DataFrame({'SMILES': ['CCO', 'c1ccccc1']})
+        >>> df_desc = calculate_basic_descriptors_dataframe(df)
+        >>> df_desc.columns
+        Index(['SMILES', 'MolWt', 'LogP', 'TPSA', 'HBD', 'HBA', 'NumRings',
+               'NumRotBonds', 'FracCSP3', 'NumHeavyAtoms', 'FormalCharge',
+               'AromaticProportion'], dtype='object')
+    
+    Note:
+        This function is optimized for speed over completeness. For comprehensive
+        descriptor calculation, use calculate_2d_descriptors() or
+        calculate_all_rdkit_2d_descriptors() instead.
+    """
+    from rdkit import Chem
+    from rdkit.Chem import Descriptors, rdMolDescriptors, Crippen, Lipinski
+    
+    if smiles_col not in df.columns:
+        raise ValueError(f"Column '{smiles_col}' not found in DataFrame")
+    
+    def _calc_descriptors(smiles):
+        """Calculate descriptors for a single SMILES string."""
+        if pd.isna(smiles):
+            return {k: np.nan for k in _BASIC_DESCRIPTOR_NAMES}
+        
+        try:
+            mol = Chem.MolFromSmiles(str(smiles))
+            if mol is None:
+                return {k: np.nan for k in _BASIC_DESCRIPTOR_NAMES}
+            
+            # Calculate formal charge
+            formal_charge = sum(atom.GetFormalCharge() for atom in mol.GetAtoms())
+            
+            # Calculate aromatic proportion
+            num_heavy = rdMolDescriptors.CalcNumHeavyAtoms(mol)
+            if num_heavy == 0:
+                aromatic_prop = 0.0
+            else:
+                num_aromatic = sum(int(atom.GetIsAromatic()) for atom in mol.GetAtoms())
+                aromatic_prop = num_aromatic / num_heavy
+            
+            return {
+                "MolWt": Descriptors.MolWt(mol),
+                "LogP": Crippen.MolLogP(mol),
+                "TPSA": rdMolDescriptors.CalcTPSA(mol),
+                "HBD": Lipinski.NumHDonors(mol),
+                "HBA": Lipinski.NumHAcceptors(mol),
+                "NumRings": rdMolDescriptors.CalcNumRings(mol),
+                "NumRotBonds": rdMolDescriptors.CalcNumRotatableBonds(mol),
+                "FracCSP3": rdMolDescriptors.CalcFractionCSP3(mol),
+                "NumHeavyAtoms": num_heavy,
+                "FormalCharge": formal_charge,
+                "AromaticProportion": aromatic_prop,
+            }
+        except Exception:
+            return {k: np.nan for k in _BASIC_DESCRIPTOR_NAMES}
+    
+    # Calculate descriptors for all SMILES
+    descriptors_list = df[smiles_col].apply(_calc_descriptors).tolist()
+    descriptors_df = pd.DataFrame(descriptors_list, index=df.index)
+    
+    # Merge with original DataFrame
+    result = pd.concat([df, descriptors_df], axis=1)
+    
+    logger.info(f"Calculated 11 basic descriptors for {len(result)} molecules")
+    return result
+
+
+# Constant for basic descriptor names
+_BASIC_DESCRIPTOR_NAMES = [
+    "MolWt", "LogP", "TPSA", "HBD", "HBA",
+    "NumRings", "NumRotBonds", "FracCSP3",
+    "NumHeavyAtoms", "FormalCharge", "AromaticProportion"
+]

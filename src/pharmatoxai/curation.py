@@ -357,3 +357,49 @@ def remove_outliers(
     df_clean = df_clean[mask | target_isna]
 
     return df_clean
+
+
+def cas_to_smiles(cas: str) -> Optional[str]:
+    """
+    Convert CAS registry number to SMILES string using the NIH CACTUS service.
+    
+    This function queries the Chemical Identifier Resolver service (cirpy)
+    to convert CAS numbers to SMILES representations. Useful for datasets
+    that only provide CAS identifiers.
+    
+    Args:
+        cas: CAS registry number (e.g., '50-00-0' for formaldehyde)
+    
+    Returns:
+        SMILES string if conversion succeeds, None otherwise
+    
+    Requires:
+        cirpy package (install with: pip install cirpy)
+    
+    Example:
+        >>> smiles = cas_to_smiles('50-00-0')
+        >>> print(smiles)
+        'C=O'
+        
+        >>> df['SMILES'] = df['CAS'].apply(cas_to_smiles)
+        >>> df = df.dropna(subset=['SMILES'])
+    
+    Note:
+        This function requires an internet connection to query the NIH CACTUS
+        Chemical Identifier Resolver service. Failures may occur due to:
+        - Invalid CAS numbers
+        - Network connectivity issues
+        - Service unavailability
+    """
+    try:
+        import cirpy
+        smiles = cirpy.resolve(cas, 'smiles')
+        return smiles
+    except ImportError:
+        raise ImportError(
+            "cirpy is required for CAS to SMILES conversion. "
+            "Install it with: pip install cirpy"
+        )
+    except Exception:
+        # Return None for any conversion failure (invalid CAS, network error, etc.)
+        return None

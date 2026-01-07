@@ -45,6 +45,18 @@ padelpy>=0.1.16
 qmdesc>=1.0.4
 
 # ============================================
+# Optional utilities
+# ============================================
+# CAS to SMILES conversion (optional)
+# cirpy>=1.0.2
+
+# Therapeutics Data Commons integration (optional)
+# PyTDC>=0.4.0
+
+# Progress bars for long operations (optional)
+tqdm>=4.65.0
+
+# ============================================
 # Notebooks
 # ============================================
 jupyter>=1.0

@@ -23,10 +23,12 @@ _EXPORTS: Dict[str, str] = {
     "stdsmi": "pharmatoxai.curation",
     "deduplicate_smiles": "pharmatoxai.curation",
     "remove_outliers": "pharmatoxai.curation",
+    "cas_to_smiles": "pharmatoxai.curation",
     "calculate_custom_descriptors": "pharmatoxai.featurization",
     "calculate_2d_descriptors": "pharmatoxai.featurization",
     "calculate_all_rdkit_2d_descriptors": "pharmatoxai.featurization",
     "calculate_descriptors_dataframe": "pharmatoxai.featurization",
+    "calculate_basic_descriptors_dataframe": "pharmatoxai.featurization",
     "get_lipinski_violations": "pharmatoxai.featurization",
     "generate_morgan_fingerprints": "pharmatoxai.featurization",
     "generate_maccs_fingerprints": "pharmatoxai.featurization",
@@ -116,7 +118,12 @@ _EXPORTS: Dict[str, str] = {
     "analyze_target_transformations": "pharmatoxai.eda",
     "plot_target_transformations": "pharmatoxai.eda",
     "recommend_and_transform_target": "pharmatoxai.eda",
+    "detect_categorical_columns": "pharmatoxai.eda",
+    "diagnose_class_imbalance": "pharmatoxai.eda",
+    "quick_chemical_space_eda": "pharmatoxai.eda",
     "discretize_endpoint": "pharmatoxai.discretization",
+    "load_tdc_dataset": "pharmatoxai.datasets",
+    "list_tdc_datasets": "pharmatoxai.datasets",
 }
 
 __all__ = sorted(_EXPORTS.keys())

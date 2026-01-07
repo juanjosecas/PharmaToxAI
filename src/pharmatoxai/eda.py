@@ -1352,3 +1352,312 @@ def recommend_and_transform_target(
         )
 
     return transformer, y_transformed, analysis_results
+
+
+# ============================================================
+# Additional EDA utilities
+# ============================================================
+
+
+def detect_categorical_columns(
+    df: pd.DataFrame,
+    threshold: int = 10,
+    exclude_cols: Optional[List[str]] = None,
+) -> List[str]:
+    """
+    Detect categorical columns in a DataFrame based on data type and cardinality.
+    
+    A column is considered categorical if:
+    - It has object/string dtype, OR
+    - It has numeric dtype but has <= threshold unique values
+    
+    Args:
+        df: Input DataFrame
+        threshold: Maximum unique values for numeric columns to be considered categorical
+        exclude_cols: Optional list of columns to exclude from detection
+    
+    Returns:
+        List of column names identified as categorical
+    
+    Example:
+        >>> df = pd.DataFrame({
+        ...     'SMILES': ['CCO', 'CCN', 'CCC'],
+        ...     'Activity': [0, 1, 1],
+        ...     'Class': ['A', 'B', 'A'],
+        ...     'Value': [1.5, 2.3, 3.1]
+        ... })
+        >>> detect_categorical_columns(df, threshold=10)
+        ['SMILES', 'Activity', 'Class']
+    
+    Note:
+        This function is useful for automatic variable type detection in
+        exploratory data analysis and preprocessing pipelines.
+    """
+    if exclude_cols is None:
+        exclude_cols = []
+    
+    categorical_cols = []
+    
+    for col in df.columns:
+        if col in exclude_cols:
+            continue
+        
+        # Check if object/string type
+        if df[col].dtype == 'object':
+            categorical_cols.append(col)
+        # Check if numeric but low cardinality
+        elif df[col].nunique() <= threshold:
+            categorical_cols.append(col)
+    
+    return categorical_cols
+
+
+def diagnose_class_imbalance(
+    df: pd.DataFrame,
+    target_col: str,
+    severe_threshold: float = 10.0,
+) -> Dict[str, Any]:
+    """
+    Diagnose class imbalance in classification targets with recommendations.
+    
+    Analyzes the distribution of classes in a categorical target variable
+    and provides metrics and recommendations for handling imbalance.
+    
+    Metrics calculated:
+        - Class counts and proportions
+        - Effective number of classes (Shannon diversity)
+        - Imbalance ratio (max_class / min_class)
+        - Severity assessment
+    
+    Args:
+        df: DataFrame containing the target variable
+        target_col: Name of the target column
+        severe_threshold: Imbalance ratio above which imbalance is considered severe
+    
+    Returns:
+        Dictionary with:
+            - class_counts: Series with class frequencies
+            - class_proportions: Series with class proportions
+            - effective_n_classes: Shannon diversity measure (float)
+            - imbalance_ratio: Ratio of largest to smallest class (float)
+            - is_severe: Boolean indicating severe imbalance
+            - recommendations: List of strings with suggested actions
+    
+    Example:
+        >>> df = pd.DataFrame({'Activity': [0]*90 + [1]*10})
+        >>> diagnosis = diagnose_class_imbalance(df, 'Activity')
+        >>> print(diagnosis['imbalance_ratio'])
+        9.0
+        >>> print(diagnosis['recommendations'])
+        ['Consider using SMOTE or ADASYN for oversampling',
+         'Use class_weight="balanced" in model training',
+         'Consider stratified splitting']
+    
+    Note:
+        Effective number of classes is calculated as exp(H) where H is
+        the Shannon entropy: H = -sum(p_i * log(p_i)). This provides
+        a measure of class diversity that accounts for both the number
+        of classes and their relative frequencies.
+    """
+    if target_col not in df.columns:
+        raise ValueError(f"Target column '{target_col}' not found in DataFrame")
+    
+    # Calculate class counts and proportions
+    class_counts = df[target_col].value_counts().sort_index()
+    class_proportions = class_counts / len(df)
+    
+    # Calculate effective number of classes (Shannon diversity)
+    # exp(-sum(p_i * log(p_i))) gives effective number of equally-abundant classes
+    probs = class_proportions.values
+    entropy = -np.sum(probs * np.log(probs + 1e-10))
+    effective_n_classes = np.exp(entropy)
+    
+    # Calculate imbalance ratio
+    max_count = class_counts.max()
+    min_count = class_counts.min()
+    imbalance_ratio = max_count / min_count if min_count > 0 else np.inf
+    
+    # Assess severity
+    is_severe = imbalance_ratio > severe_threshold
+    
+    # Generate recommendations
+    recommendations = []
+    
+    if imbalance_ratio > 5.0:
+        recommendations.append(
+            "Consider using SMOTE or ADASYN for oversampling minority classes"
+        )
+    
+    if imbalance_ratio > 3.0:
+        recommendations.append(
+            'Use class_weight="balanced" in model training to adjust for imbalance'
+        )
+    
+    if imbalance_ratio > 2.0:
+        recommendations.append(
+            "Consider stratified splitting to maintain class proportions in train/test sets"
+        )
+    
+    if is_severe:
+        recommendations.append(
+            "⚠️ Severe imbalance detected. Consider collecting more data for minority classes"
+        )
+        recommendations.append(
+            "Use appropriate metrics: F1-score, balanced accuracy, MCC instead of plain accuracy"
+        )
+    
+    if not recommendations:
+        recommendations.append("✓ Class distribution is relatively balanced")
+    
+    return {
+        "class_counts": class_counts,
+        "class_proportions": class_proportions,
+        "effective_n_classes": effective_n_classes,
+        "imbalance_ratio": imbalance_ratio,
+        "is_severe": is_severe,
+        "recommendations": recommendations,
+    }
+
+
+def quick_chemical_space_eda(
+    df: pd.DataFrame,
+    smiles_col: str = "SMILES",
+    target_col: Optional[str] = None,
+    method: str = "tsne",
+    random_state: int = 42,
+) -> Dict[str, Any]:
+    """
+    Perform rapid chemical space EDA with basic descriptors and dimensionality reduction.
+    
+    This function provides a quick workflow for initial exploration of a chemical dataset:
+    1. Calculate 11 basic RDKit descriptors
+    2. Perform dimensionality reduction (t-SNE, PCA, or UMAP)
+    3. Generate chemical space visualization
+    4. Calculate descriptor correlation matrix
+    
+    Args:
+        df: DataFrame with SMILES column
+        smiles_col: Name of column containing SMILES strings
+        target_col: Optional target column for coloring visualization
+        method: Dimensionality reduction method ('tsne', 'pca', or 'umap')
+        random_state: Random seed for reproducibility
+    
+    Returns:
+        Dictionary with:
+            - descriptors_df: DataFrame with original data plus descriptors
+            - embedding: 2D projection coordinates (numpy array)
+            - correlation_matrix: Descriptor correlation matrix (DataFrame)
+            - fig: matplotlib figure with chemical space plot
+    
+    Example:
+        >>> result = quick_chemical_space_eda(
+        ...     df, smiles_col='SMILES', target_col='Activity', method='tsne'
+        ... )
+        >>> result['fig'].savefig('chemical_space.png')
+        >>> print(result['correlation_matrix'])
+    
+    Raises:
+        ValueError: If method is not 'tsne', 'pca', or 'umap'
+        ImportError: If UMAP is requested but not installed
+    
+    Note:
+        This function uses calculate_basic_descriptors_dataframe() for fast
+        descriptor calculation. For comprehensive analysis, use the full
+        descriptor calculation functions and individual EDA tools.
+    """
+    from pharmatoxai.featurization import calculate_basic_descriptors_dataframe
+    
+    if method not in ['tsne', 'pca', 'umap']:
+        raise ValueError(f"Method must be 'tsne', 'pca', or 'umap', got '{method}'")
+    
+    # Step 1: Calculate basic descriptors
+    df_desc = calculate_basic_descriptors_dataframe(df, smiles_col=smiles_col)
+    
+    # Get descriptor columns (the 11 basic descriptors)
+    descriptor_cols = [
+        "MolWt", "LogP", "TPSA", "HBD", "HBA",
+        "NumRings", "NumRotBonds", "FracCSP3",
+        "NumHeavyAtoms", "FormalCharge", "AromaticProportion"
+    ]
+    
+    # Remove rows with NaN descriptors
+    df_clean = df_desc.dropna(subset=descriptor_cols)
+    
+    if len(df_clean) == 0:
+        raise ValueError("No valid molecules after descriptor calculation")
+    
+    # Extract descriptor matrix
+    X = df_clean[descriptor_cols].values
+    
+    # Step 2: Calculate correlation matrix
+    corr_matrix = df_clean[descriptor_cols].corr()
+    
+    # Step 3: Standardize and reduce dimensionality
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X)
+    
+    if method == 'pca':
+        reducer = PCA(n_components=2, random_state=random_state)
+        embedding = reducer.fit_transform(X_scaled)
+    elif method == 'tsne':
+        reducer = TSNE(n_components=2, random_state=random_state, perplexity=min(30, len(X_scaled)-1))
+        embedding = reducer.fit_transform(X_scaled)
+    else:  # umap
+        try:
+            from umap import UMAP
+            reducer = UMAP(n_components=2, random_state=random_state)
+            embedding = reducer.fit_transform(X_scaled)
+        except ImportError:
+            raise ImportError(
+                "UMAP is required for method='umap'. Install with: pip install umap-learn"
+            )
+    
+    # Step 4: Create visualization
+    fig, ax = plt.subplots(figsize=(10, 8))
+    
+    if target_col and target_col in df_clean.columns:
+        # Color by target
+        target_vals = df_clean[target_col].values
+        
+        # Check if categorical or continuous
+        if df_clean[target_col].dtype == 'object' or df_clean[target_col].nunique() <= 10:
+            # Categorical
+            scatter = ax.scatter(
+                embedding[:, 0], embedding[:, 1],
+                c=pd.Categorical(target_vals).codes,
+                cmap='tab10',
+                alpha=0.6,
+                s=30
+            )
+            plt.colorbar(scatter, ax=ax, label=target_col)
+        else:
+            # Continuous
+            scatter = ax.scatter(
+                embedding[:, 0], embedding[:, 1],
+                c=target_vals,
+                cmap='viridis',
+                alpha=0.6,
+                s=30
+            )
+            plt.colorbar(scatter, ax=ax, label=target_col)
+    else:
+        # No target coloring
+        ax.scatter(
+            embedding[:, 0], embedding[:, 1],
+            alpha=0.6,
+            s=30,
+            color='steelblue'
+        )
+    
+    ax.set_xlabel(f'{method.upper()} 1')
+    ax.set_ylabel(f'{method.upper()} 2')
+    ax.set_title(f'Chemical Space Visualization ({method.upper()})')
+    ax.grid(True, alpha=0.3)
+    plt.tight_layout()
+    
+    return {
+        "descriptors_df": df_desc,
+        "embedding": embedding,
+        "correlation_matrix": corr_matrix,
+        "fig": fig,
+    }

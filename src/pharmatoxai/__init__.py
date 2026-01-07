@@ -119,6 +119,13 @@ _EXPORTS: Dict[str, str] = {
     "discretize_endpoint": "pharmatoxai.discretization",
     "quick_qsar_workflow": "pharmatoxai.workflows",
     "compare_models_visual": "pharmatoxai.workflows",
+    "create_mlp_regressor": "pharmatoxai.nn_models",
+    "create_mlp_classifier": "pharmatoxai.nn_models",
+    "prepare_data_loaders": "pharmatoxai.nn_training",
+    "train_nn_regressor": "pharmatoxai.nn_training",
+    "train_nn_classifier": "pharmatoxai.nn_training",
+    "predict_nn": "pharmatoxai.nn_training",
+    "predict_proba_nn": "pharmatoxai.nn_training",
 }
 
 __all__ = sorted(_EXPORTS.keys())

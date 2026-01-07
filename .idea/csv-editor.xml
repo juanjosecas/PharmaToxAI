@@ -38,6 +38,13 @@
             </Attribute>
           </value>
         </entry>
+        <entry key="/datasets/PKPD/Clrenal_class_train_clean.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
         <entry key="/datasets/PKPD/Clrenal_regression_df_features_clean.csv">
           <value>
             <Attribute>
@@ -87,7 +94,28 @@
             </Attribute>
           </value>
         </entry>
+        <entry key="/datasets/b3db_regression.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="/datasets/b3db_regression_test_processed.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
         <entry key="/datasets/permeabilities/SkinPerm_test_clean.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
+        <entry key="/datasets/permeabilities/SkinPerm_train_clean.csv">
           <value>
             <Attribute>
               <option name="separator" value="," />

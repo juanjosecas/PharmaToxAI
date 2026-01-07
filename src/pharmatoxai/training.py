@@ -174,6 +174,9 @@ def get_regression_model_registry() -> Dict[str, Dict[str, Any]]:
             "notes": "Linear model with L2 regularization, fast baseline",
         },
     }
+    # TODO: Add automated hyperparameter optimization with Optuna for production models
+    # TODO: Consider adding neural network models (MLPRegressor) for complex non-linear relationships
+    # TODO: Add support for multi-output regression (predicting multiple endpoints simultaneously)
 
 
 def get_classification_model_registry() -> Dict[str, Dict[str, Any]]:
@@ -271,6 +274,9 @@ def get_classification_model_registry() -> Dict[str, Dict[str, Any]]:
             "notes": "Support Vector Classifier, SLOW on large datasets, needs scaling",
         },
     }
+    # TODO: Consider adding CatBoost when dealing with categorical molecular features
+    # TODO: Add HistGradientBoosting variants for very large datasets (>50k samples)
+    # TODO: Consider stacking/voting ensembles for production-grade models
 
 
 def train_qsar_model(
@@ -1193,6 +1199,10 @@ def save_experiment(
     Guarda TODO para reconstruir experimento QSAR completo.
 
     Incluye: modelo, datos, scaler, CV, AD, metadata.
+    
+    TODO: Add ONNX export for deployment in production environments
+    TODO: Add automatic report generation (PDF/HTML) with metrics and plots
+    TODO: Consider storing feature importance rankings for interpretability
 
     Args:
         model: Modelo entrenado

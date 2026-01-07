@@ -122,6 +122,10 @@ def evaluate_regression_with_train(
     
     Computes train/test metrics and provides overfitting flag based on R² gap.
     
+    TODO: Add statistical tests for overfitting (e.g., paired t-test on CV folds)
+    TODO: Add learning curves for visualizing training dynamics
+    TODO: Include prediction uncertainty estimates (e.g., conformal prediction intervals)
+    
     Args:
         model: Trained regression model
         X_train: Training features
@@ -355,6 +359,11 @@ def applicability_domain(
         4. PCA projection
         5. AD threshold calibration (train only)
         6. AD flag computation for test
+    
+    TODO: Add leverage-based AD checks (Williams plot diagnostics)
+    TODO: Implement SHAP-based feature space coverage analysis
+    TODO: Add automatic outlier removal suggestions for training set
+    TODO: Consider isolation forest for anomaly detection in chemical space
 
     Returns:
         - ad_flags : DataFrame with AD metrics and flags (test set)
@@ -754,6 +763,10 @@ def evaluate_classification_model(
 def check_class_imbalance(y: np.ndarray) -> Dict[str, Any]:
     """
     Check for class imbalance in classification target.
+    
+    TODO: Add automatic SMOTE/ADASYN suggestions based on imbalance severity
+    TODO: Compute cost-sensitive learning weights for imbalanced datasets
+    TODO: Add stratification recommendations for cross-validation
     
     Args:
         y: Target labels

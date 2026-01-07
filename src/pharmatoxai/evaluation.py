@@ -110,6 +110,67 @@ def evaluate_model(
     return calculate_metrics(y_test.values, y_pred)
 
 
+def evaluate_regression_with_train(
+    model: Any,
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    X_test: pd.DataFrame,
+    y_test: pd.Series,
+) -> Dict[str, Any]:
+    """
+    Evaluate regression model on both train and test sets to detect overfitting.
+    
+    Computes train/test metrics and provides overfitting flag based on R² gap.
+    
+    TODO: Add statistical tests for overfitting (e.g., paired t-test on CV folds)
+    TODO: Add learning curves for visualizing training dynamics
+    TODO: Include prediction uncertainty estimates (e.g., conformal prediction intervals)
+    
+    Args:
+        model: Trained regression model
+        X_train: Training features
+        y_train: Training target
+        X_test: Test features
+        y_test: Test target
+        
+    Returns:
+        Dictionary with train/test metrics and overfitting diagnostics
+        
+    Example:
+        results = evaluate_regression_with_train(model, X_train, y_train, X_test, y_test)
+        print(f"Overfitting: {results['overfitting_flag']}")
+    """
+    # Train predictions
+    y_pred_train = model.predict(X_train)
+    train_metrics = calculate_metrics(y_train.values, y_pred_train)
+    
+    # Test predictions
+    y_pred_test = model.predict(X_test)
+    test_metrics = calculate_metrics(y_test.values, y_pred_test)
+    
+    # Overfitting detection
+    r2_gap = train_metrics["R2"] - test_metrics["R2"]
+    # Flag if train R² is much better than test R² (gap > 0.15 is concerning)
+    overfitting_flag = r2_gap > 0.15
+    overfitting_severity = "high" if r2_gap > 0.3 else ("moderate" if r2_gap > 0.15 else "low")
+    
+    return {
+        "train": train_metrics,
+        "test": test_metrics,
+        "r2_gap": r2_gap,
+        "overfitting_flag": overfitting_flag,
+        "overfitting_severity": overfitting_severity,
+        "summary": {
+            "Test_R2": test_metrics["R2"],
+            "Test_RMSE": test_metrics["RMSE"],
+            "Test_MAE": test_metrics["MAE"],
+            "Train_R2": train_metrics["R2"],
+            "R2_Gap": r2_gap,
+            "Overfitting": overfitting_flag,
+        }
+    }
+
+
 # ============================================================
 # Applicability Domain — core distances
 # ============================================================
@@ -298,6 +359,11 @@ def applicability_domain(
         4. PCA projection
         5. AD threshold calibration (train only)
         6. AD flag computation for test
+    
+    TODO: Add leverage-based AD checks (Williams plot diagnostics)
+    TODO: Implement SHAP-based feature space coverage analysis
+    TODO: Add automatic outlier removal suggestions for training set
+    TODO: Consider isolation forest for anomaly detection in chemical space
 
     Returns:
         - ad_flags : DataFrame with AD metrics and flags (test set)
@@ -692,6 +758,129 @@ def evaluate_classification_model(
     return calculate_classification_metrics(
         y_test_array, y_pred, y_proba, average=average
     )
+
+
+def check_class_imbalance(y: np.ndarray) -> Dict[str, Any]:
+    """
+    Check for class imbalance in classification target.
+    
+    TODO: Add automatic SMOTE/ADASYN suggestions based on imbalance severity
+    TODO: Compute cost-sensitive learning weights for imbalanced datasets
+    TODO: Add stratification recommendations for cross-validation
+    
+    Args:
+        y: Target labels
+        
+    Returns:
+        Dictionary with imbalance statistics and warnings
+        
+    Example:
+        imbalance = check_class_imbalance(y_train)
+        if imbalance['is_imbalanced']:
+            print(f"Warning: {imbalance['warning']}")
+    """
+    unique, counts = np.unique(y, return_counts=True)
+    total = len(y)
+    
+    class_distribution = {
+        str(cls): {"count": int(count), "percentage": float(count / total * 100)}
+        for cls, count in zip(unique, counts)
+    }
+    
+    # Calculate imbalance ratio (minority / majority)
+    min_count = counts.min()
+    max_count = counts.max()
+    imbalance_ratio = min_count / max_count
+    
+    # Flag as imbalanced if minority class < 20% or ratio < 0.25
+    is_imbalanced = imbalance_ratio < 0.25 or (min_count / total) < 0.2
+    
+    warning = None
+    if is_imbalanced:
+        warning = (
+            f"Class imbalance detected! "
+            f"Minority class: {min_count} ({min_count/total*100:.1f}%), "
+            f"Majority class: {max_count} ({max_count/total*100:.1f}%). "
+            f"Consider using class_weight='balanced' or SMOTE."
+        )
+    
+    return {
+        "is_imbalanced": is_imbalanced,
+        "imbalance_ratio": float(imbalance_ratio),
+        "class_distribution": class_distribution,
+        "n_classes": len(unique),
+        "warning": warning,
+    }
+
+
+def evaluate_classification_with_train(
+    model: Any,
+    X_train: pd.DataFrame,
+    y_train: pd.Series,
+    X_test: pd.DataFrame,
+    y_test: pd.Series,
+    average: str = None,
+) -> Dict[str, Any]:
+    """
+    Evaluate classification model on both train and test sets.
+    
+    Includes overfitting detection and class imbalance check.
+    
+    Args:
+        model: Trained classification model
+        X_train: Training features
+        y_train: Training target
+        X_test: Test features
+        y_test: Test target
+        average: Averaging method for multiclass
+        
+    Returns:
+        Dictionary with train/test metrics, overfitting detection, and imbalance check
+        
+    Example:
+        results = evaluate_classification_with_train(model, X_train, y_train, X_test, y_test)
+        print(f"Overfitting: {results['overfitting_flag']}")
+        print(f"Class imbalance: {results['class_imbalance']['warning']}")
+    """
+    # Auto-detect average
+    if average is None:
+        n_classes = len(np.unique(y_test))
+        average = "binary" if n_classes == 2 else "weighted"
+    
+    # Train metrics
+    train_metrics = evaluate_classification_model(model, X_train, y_train, average)
+    
+    # Test metrics
+    test_metrics = evaluate_classification_model(model, X_test, y_test, average)
+    
+    # Overfitting detection (based on accuracy gap)
+    accuracy_gap = train_metrics["Accuracy"] - test_metrics["Accuracy"]
+    overfitting_flag = accuracy_gap > 0.15
+    overfitting_severity = "high" if accuracy_gap > 0.25 else ("moderate" if accuracy_gap > 0.15 else "low")
+    
+    # Class imbalance check
+    y_train_array = y_train.values if isinstance(y_train, pd.Series) else y_train
+    if hasattr(model, 'transform_labels'):
+        y_train_array = model.transform_labels(y_train)
+    class_imbalance = check_class_imbalance(y_train_array)
+    
+    return {
+        "train": train_metrics,
+        "test": test_metrics,
+        "accuracy_gap": accuracy_gap,
+        "overfitting_flag": overfitting_flag,
+        "overfitting_severity": overfitting_severity,
+        "class_imbalance": class_imbalance,
+        "summary": {
+            "Test_Accuracy": test_metrics["Accuracy"],
+            "Test_ROC_AUC": test_metrics.get("ROC_AUC", None),
+            "Test_F1": test_metrics["F1"],
+            "Train_Accuracy": train_metrics["Accuracy"],
+            "Accuracy_Gap": accuracy_gap,
+            "Overfitting": overfitting_flag,
+            "Class_Imbalanced": class_imbalance["is_imbalanced"],
+        }
+    }
 
 
 def get_confusion_matrix(

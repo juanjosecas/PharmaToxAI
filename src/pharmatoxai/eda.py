@@ -1565,6 +1565,10 @@ def quick_chemical_space_eda(
         descriptor calculation. For comprehensive analysis, use the full
         descriptor calculation functions and individual EDA tools.
     """
+    # Constants for t-SNE
+    DEFAULT_TSNE_PERPLEXITY = 30
+    MIN_TSNE_PERPLEXITY = 1
+    
     # Import here to avoid potential circular dependency issues
     from pharmatoxai.featurization import calculate_basic_descriptors_dataframe
     
@@ -1601,8 +1605,9 @@ def quick_chemical_space_eda(
         reducer = PCA(n_components=2, random_state=random_state)
         embedding = reducer.fit_transform(X_scaled)
     elif method == 'tsne':
-        # Ensure perplexity is at least 1 and at most n_samples-1
-        perplexity = max(1, min(30, len(X_scaled) - 1))
+        # Calculate perplexity: must be between 1 and n_samples-1
+        n_samples = len(X_scaled)
+        perplexity = max(MIN_TSNE_PERPLEXITY, min(DEFAULT_TSNE_PERPLEXITY, n_samples - 1))
         reducer = TSNE(n_components=2, random_state=random_state, perplexity=perplexity)
         embedding = reducer.fit_transform(X_scaled)
     else:  # umap

@@ -10,6 +10,17 @@ from typing import Optional, Literal
 import pandas as pd
 
 
+def _check_pytdc_installed():
+    """Check if PyTDC is installed and raise informative error if not."""
+    try:
+        import tdc
+    except ImportError:
+        raise ImportError(
+            "PyTDC is required for TDC functionality. "
+            "Install it with: pip install PyTDC"
+        )
+
+
 def load_tdc_dataset(
     name: str,
     task_type: Literal["ADME", "Tox", "HTS"] = "ADME",
@@ -96,13 +107,9 @@ def load_tdc_dataset(
         Datasets and Tasks for Drug Discovery and Development.
         arXiv:2102.09548
     """
-    try:
-        from tdc.single_pred import ADME, Tox, HTS
-    except ImportError:
-        raise ImportError(
-            "PyTDC is required for TDC dataset loading. "
-            "Install it with: pip install PyTDC"
-        )
+    _check_pytdc_installed()
+    
+    from tdc.single_pred import ADME, Tox, HTS
     
     # Map task types to TDC classes
     task_class_map = {
@@ -162,13 +169,9 @@ def list_tdc_datasets(
         This function queries TDC metadata. For the most up-to-date list,
         visit: https://tdcommons.ai/
     """
-    try:
-        from tdc.utils import retrieve_dataset_names
-    except ImportError:
-        raise ImportError(
-            "PyTDC is required for TDC dataset listing. "
-            "Install it with: pip install PyTDC"
-        )
+    _check_pytdc_installed()
+    
+    from tdc.utils import retrieve_dataset_names
     
     if task_type is None:
         # Return all task types

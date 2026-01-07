@@ -224,3 +224,9 @@ example_train_qsar_model.py
 notebooks/05_Classification_OLD.ipynb
 *.bak
 first_code_idea/refactor_notebooks.py
+
+# Saved models and pipelines (artifacts from examples/tests)
+models/
+pipelines/
+experiment_complete/
+experiment_classification/

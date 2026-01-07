@@ -25,7 +25,7 @@ def load_dataset(file_path: str) -> pd.DataFrame:
     Returns:
         DataFrame with loaded data
         
-    Supported formats: CSV, Excel (.xls/.xlsx), JSON, Parquet, Pickle, TSV/Tab
+    Supported formats: CSV, Excel (.xls/.xlsx), JSON, Parquet, Feather, Pickle, TSV/Tab
     """
     ext = os.path.splitext(file_path)[1].lower()
     if ext == ".csv":
@@ -36,12 +36,18 @@ def load_dataset(file_path: str) -> pd.DataFrame:
         return pd.read_json(file_path)
     elif ext == ".parquet":
         return pd.read_parquet(file_path)
-    elif ext == ".pkl":
+    elif ext == ".feather":
+        return pd.read_feather(file_path)
+    elif ext in [".pkl", ".pickle"]:
         return pd.read_pickle(file_path)
     elif ext in [".tsv", ".tab"]:
         return pd.read_csv(file_path, sep="\t")
     else:
         raise ValueError(f"Unsupported file format: {ext}")
+
+
+# Alias for load_dataset (used in cleaning notebooks)
+read_data = load_dataset
 
 
 def save_dataframe(df: pd.DataFrame, file_path: str) -> None:

@@ -357,3 +357,7 @@ def remove_outliers(
     df_clean = df_clean[mask | target_isna]
 
     return df_clean
+
+
+# Alias for backward compatibility
+stdsmi = standard_smiles

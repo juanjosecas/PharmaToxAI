@@ -1565,6 +1565,7 @@ def quick_chemical_space_eda(
         descriptor calculation. For comprehensive analysis, use the full
         descriptor calculation functions and individual EDA tools.
     """
+    # Import here to avoid potential circular dependency issues
     from pharmatoxai.featurization import calculate_basic_descriptors_dataframe
     
     if method not in ['tsne', 'pca', 'umap']:
@@ -1600,7 +1601,9 @@ def quick_chemical_space_eda(
         reducer = PCA(n_components=2, random_state=random_state)
         embedding = reducer.fit_transform(X_scaled)
     elif method == 'tsne':
-        reducer = TSNE(n_components=2, random_state=random_state, perplexity=min(30, len(X_scaled)-1))
+        # Ensure perplexity is at least 1 and at most n_samples-1
+        perplexity = max(1, min(30, len(X_scaled) - 1))
+        reducer = TSNE(n_components=2, random_state=random_state, perplexity=perplexity)
         embedding = reducer.fit_transform(X_scaled)
     else:  # umap
         try:

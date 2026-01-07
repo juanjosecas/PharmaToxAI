@@ -544,6 +544,13 @@ def calculate_jaccard_distance(fp1: np.ndarray, fp2: np.ndarray) -> float:
 # Lightweight descriptors for rapid EDA
 # ==========================================================
 
+# Constant for basic descriptor names
+_BASIC_DESCRIPTOR_NAMES = [
+    "MolWt", "LogP", "TPSA", "HBD", "HBA",
+    "NumRings", "NumRotBonds", "FracCSP3",
+    "NumHeavyAtoms", "FormalCharge", "AromaticProportion"
+]
+
 
 def calculate_basic_descriptors_dataframe(
     df: pd.DataFrame,
@@ -641,11 +648,3 @@ def calculate_basic_descriptors_dataframe(
     
     logger.info(f"Calculated 11 basic descriptors for {len(result)} molecules")
     return result
-
-
-# Constant for basic descriptor names
-_BASIC_DESCRIPTOR_NAMES = [
-    "MolWt", "LogP", "TPSA", "HBD", "HBA",
-    "NumRings", "NumRotBonds", "FracCSP3",
-    "NumHeavyAtoms", "FormalCharge", "AromaticProportion"
-]

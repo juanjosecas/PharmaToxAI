@@ -3,6 +3,13 @@ Minimal regression example for QSAR modeling.
 
 Shows end-to-end workflow: data loading → training → evaluation → persistence.
 Uses synthetic data for demo purposes.
+
+Installation:
+    Run from the repository root:
+    pip install -e .
+    
+    Or add src to PYTHONPATH:
+    export PYTHONPATH="${PYTHONPATH}:/path/to/PharmaToxAI/src"
 """
 
 import numpy as np
@@ -11,9 +18,7 @@ from sklearn.datasets import make_regression
 from sklearn.model_selection import train_test_split
 
 # Import pharmatoxai modules
-import sys
-sys.path.insert(0, '../src')
-
+# Note: If you get import errors, install the package with: pip install -e .
 from pharmatoxai.training import (
     train_regression_model,
     get_regression_model_registry,

@@ -56,6 +56,56 @@ from sklearn.model_selection import GridSearchCV
 
 
 # ============================================================
+# Helper functions for lazy imports of optional dependencies
+# ============================================================
+
+def _get_xgboost_regressor():
+    """Lazy import XGBoost regressor to handle optional dependency."""
+    try:
+        from xgboost import XGBRegressor
+        return XGBRegressor(n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist")
+    except ImportError:
+        raise ImportError(
+            "XGBoost is not installed. Install it with: pip install xgboost"
+        )
+
+
+def _get_lightgbm_regressor():
+    """Lazy import LightGBM regressor to handle optional dependency."""
+    try:
+        from lightgbm import LGBMRegressor
+        return LGBMRegressor(n_estimators=100, random_state=42, n_jobs=-1, verbose=-1)
+    except ImportError:
+        raise ImportError(
+            "LightGBM is not installed. Install it with: pip install lightgbm"
+        )
+
+
+def _get_xgboost_classifier():
+    """Lazy import XGBoost classifier to handle optional dependency."""
+    try:
+        from xgboost import XGBClassifier
+        return XGBClassifier(
+            n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist", eval_metric="logloss"
+        )
+    except ImportError:
+        raise ImportError(
+            "XGBoost is not installed. Install it with: pip install xgboost"
+        )
+
+
+def _get_lightgbm_classifier():
+    """Lazy import LightGBM classifier to handle optional dependency."""
+    try:
+        from lightgbm import LGBMClassifier
+        return LGBMClassifier(n_estimators=100, random_state=42, n_jobs=-1, verbose=-1)
+    except ImportError:
+        raise ImportError(
+            "LightGBM is not installed. Install it with: pip install lightgbm"
+        )
+
+
+# ============================================================
 # Model Registry: supported models with default configs
 # ============================================================
 
@@ -114,9 +164,7 @@ def get_regression_model_registry() -> Dict[str, Dict[str, Any]]:
             "notes": "Sequential boosting, no parallelization, slower but often best performance",
         },
         "xgboost": {
-            "factory": lambda: __import__("xgboost").XGBRegressor(
-                n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist"
-            ),
+            "factory": _get_xgboost_regressor,
             "needs_scaling": False,
             "param_grid": {
                 "max_depth": [3, 5, 7],
@@ -127,9 +175,7 @@ def get_regression_model_registry() -> Dict[str, Dict[str, Any]]:
             "notes": "Fast gradient boosting with parallelization, industry standard",
         },
         "lightgbm": {
-            "factory": lambda: __import__("lightgbm").LGBMRegressor(
-                n_estimators=100, random_state=42, n_jobs=-1, verbose=-1
-            ),
+            "factory": _get_lightgbm_regressor,
             "needs_scaling": False,
             "param_grid": {
                 "max_depth": [3, 5, 7],
@@ -225,9 +271,7 @@ def get_classification_model_registry() -> Dict[str, Dict[str, Any]]:
             "notes": "Sequential boosting, slower but often best performance",
         },
         "xgboost": {
-            "factory": lambda: __import__("xgboost").XGBClassifier(
-                n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist", eval_metric="logloss"
-            ),
+            "factory": _get_xgboost_classifier,
             "needs_scaling": False,
             "param_grid": {
                 "max_depth": [3, 5, 7],
@@ -238,9 +282,7 @@ def get_classification_model_registry() -> Dict[str, Dict[str, Any]]:
             "notes": "Fast gradient boosting, handles imbalanced classes",
         },
         "lightgbm": {
-            "factory": lambda: __import__("lightgbm").LGBMClassifier(
-                n_estimators=100, random_state=42, n_jobs=-1, verbose=-1
-            ),
+            "factory": _get_lightgbm_classifier,
             "needs_scaling": False,
             "param_grid": {
                 "max_depth": [3, 5, 7],
@@ -1169,7 +1211,8 @@ def optimize_model(
         try:
             with open(model_path, "rb") as f:
                 model = pickle.load(f)
-        except:
+        except (pickle.UnpicklingError, EOFError, AttributeError):
+            # Fallback to joblib if pickle fails
             model = joblib.load(model_path)
         print(f"Modelo cargado: {model_path}")
     else:  # Usar de memoria
@@ -1281,7 +1324,8 @@ def save_experiment(
     if hasattr(model, 'get_params'):
         try:
             model_params = model.get_params()
-        except:
+        except (AttributeError, TypeError, ValueError):
+            # Some models may not support get_params properly
             pass
     
     # Get best params if GridSearchCV
@@ -2368,7 +2412,8 @@ def save_classification_experiment(
     if hasattr(model, 'get_params'):
         try:
             model_params = model.get_params()
-        except:
+        except (AttributeError, TypeError, ValueError):
+            # Some models may not support get_params properly
             pass
     
     if hasattr(model, 'best_params_'):

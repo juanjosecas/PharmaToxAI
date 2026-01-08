@@ -122,6 +122,13 @@
             </Attribute>
           </value>
         </entry>
+        <entry key="/datasets/permeabilities/logBBB_test_clean.csv">
+          <value>
+            <Attribute>
+              <option name="separator" value="," />
+            </Attribute>
+          </value>
+        </entry>
         <entry key="/datasets/permeabilities/logPermeability_SkinPix_cleaned.csv">
           <value>
             <Attribute>

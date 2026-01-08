@@ -1094,29 +1094,29 @@ def cross_validate_model(
         {
             "Metric": ["R²", "RMSE", "MAE", "MAPE(%)", "Expl.Var"],
             "Test_Mean": [
-                results["r2"]["test_score"].mean(),
-                results["rmse"]["test_score"].mean(),
-                results["mae"]["test_score"].mean(),
-                results["mape"]["test_score"].mean() * 100,
-                results["explained_variance"]["test_score"].mean(),
+                results["r2"]["test_score"].mean().round(4),
+                results["rmse"]["test_score"].mean().round(4),
+                results["mae"]["test_score"].mean().round(4),
+                results["mape"]["test_score"].mean().round(4) * 100,
+                results["explained_variance"]["test_score"].mean().round(4),
             ],
             "Test_Std": [
-                results["r2"]["test_score"].std(),
-                results["rmse"]["test_score"].std(),
-                results["mae"]["test_score"].std(),
-                results["mape"]["test_score"].std() * 100,
-                results["explained_variance"]["test_score"].std(),
+                results["r2"]["test_score"].std().round(4),
+                results["rmse"]["test_score"].std().round(4),
+                results["mae"]["test_score"].std().round(4),
+                results["mape"]["test_score"].std().round(4) * 100,
+                results["explained_variance"]["test_score"].std().round(4),
             ],
             "Train_Mean": [
-                results["r2"]["train_score"].mean(),
-                results["rmse"]["train_score"].mean(),
-                results["mae"]["train_score"].mean(),
-                results["mape"]["train_score"].mean() * 100,
-                results["explained_variance"]["train_score"].mean(),
+                results["r2"]["train_score"].mean().round(4),
+                results["rmse"]["train_score"].mean().round(4),
+                results["mae"]["train_score"].mean().round(4),
+                results["mape"]["train_score"].mean().round(4) * 100,
+                results["explained_variance"]["train_score"].mean().round(4),
             ],
             "Overfitting(Gap)": [
-                results["r2"]["train_score"].mean()
-                - results["r2"]["test_score"].mean(),
+                results["r2"]["train_score"].mean().round(4)
+                - results["r2"]["test_score"].mean().round(4),
                 "-",
                 "-",
                 "-",
@@ -2181,16 +2181,16 @@ def grid_search_cv_classification(
 
 
 def cross_validate_classification(
-    model: Any,
-    X: pd.DataFrame,
-    y: pd.Series,
-    cv: int = 5,
-    return_train_score: bool = True,
-    random_state: int = 42,
+        model: Any,
+        X: pd.DataFrame,
+        y: pd.Series,
+        cv: int = 5,
+        return_train_score: bool = True,
+        random_state: int = 42,
 ) -> Dict[str, pd.DataFrame]:
     """
     Perform cross-validation with multiple classification metrics.
-    
+
     Note: This function expects an untrained base estimator (not a trained model).
     For wrapped ClassifierWithLabelEncoder models, pass the underlying model.
 
@@ -2209,36 +2209,53 @@ def cross_validate_classification(
         base_model = RandomForestClassifier(random_state=42)
         results = cross_validate_classification(base_model, X_train, y_train, cv=5)
     """
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.model_selection import cross_validate
+    from sklearn.metrics import make_scorer, precision_score, recall_score, f1_score
+    import numpy as np
+    import pandas as pd
+    from sklearn.preprocessing import LabelEncoder
+
     # Convert y to pandas Series if needed
     if not isinstance(y, pd.Series):
         y = pd.Series(y)
-    
+
     # Check if we need to encode labels
     needs_encoding = (
-        not np.issubdtype(y.dtype, np.integer)
-        or y.dtype.kind == "O"
-        or str(y.dtype).startswith("category")
+            not np.issubdtype(y.dtype, np.integer)
+            or y.dtype.kind == "O"
+            or str(y.dtype).startswith("category")
     )
-    
+
     if needs_encoding:
         label_encoder = LabelEncoder()
         y_encoded = label_encoder.fit_transform(y.values)
     else:
         y_encoded = y.values
-    
-    scoring = {
-        "accuracy": "accuracy",
-        "balanced_accuracy": "balanced_accuracy",
-        "precision": "precision",
-        "recall": "recall",
-        "f1": "f1",
-        "roc_auc": "roc_auc",
-    }
-    
-    # Adjust scoring for multiclass
+
+    # Determine if binary or multiclass
     n_classes = len(np.unique(y_encoded))
-    if n_classes > 2:
-        scoring["roc_auc"] = "roc_auc_ovr_weighted"
+
+    if n_classes == 2:
+        # Binary classification
+        scoring = {
+            "accuracy": "accuracy",
+            "balanced_accuracy": "balanced_accuracy",
+            "precision": "precision",
+            "recall": "recall",
+            "f1": "f1",
+            "roc_auc": "roc_auc",
+        }
+    else:
+        # Multiclass classification - use weighted average
+        scoring = {
+            "accuracy": "accuracy",
+            "balanced_accuracy": "balanced_accuracy",
+            "precision": make_scorer(precision_score, average='weighted', zero_division=0),
+            "recall": make_scorer(recall_score, average='weighted', zero_division=0),
+            "f1": make_scorer(f1_score, average='weighted', zero_division=0),
+            "roc_auc": "roc_auc_ovr_weighted",
+        }
 
     cv_results = cross_validate(
         model,
@@ -2268,6 +2285,7 @@ def cross_validate_classification(
     # Summary
     print(f"{'=' * 60}")
     print(f"CV CLASSIFICATION ({cv}-fold) - {type(model).__name__}")
+    print(f"N_Classes: {n_classes} ({'Binary' if n_classes == 2 else 'Multiclass'})")
     print(f"{'=' * 60}")
 
     summary = pd.DataFrame(
@@ -2300,15 +2318,19 @@ def cross_validate_classification(
             "Overfitting(Gap)": [
                 results["accuracy"]["train_score"].mean() - results["accuracy"]["test_score"].mean(),
                 results["balanced_accuracy"]["train_score"].mean() - results["balanced_accuracy"]["test_score"].mean(),
-                "-",
-                "-",
-                "-",
-                "-",
+                results["precision"]["train_score"].mean() - results["precision"]["test_score"].mean(),
+                results["recall"]["train_score"].mean() - results["recall"]["test_score"].mean(),
+                results["f1"]["train_score"].mean() - results["f1"]["test_score"].mean(),
+                results["roc_auc"]["train_score"].mean() - results["roc_auc"]["test_score"].mean(),
             ],
         }
     ).round(4)
 
     print(summary.to_string(index=False))
+
+    # Additional info for multiclass
+    if n_classes > 2:
+        print(f"\n📊 Note: Precision, Recall, and F1 use 'weighted' average for multiclass")
 
     return {
         "summary": summary,

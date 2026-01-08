@@ -64,3 +64,5 @@ dependencies:
 
       # Quantum ML descriptors
       - qmdesc>=1.0.4
+
+  - shap

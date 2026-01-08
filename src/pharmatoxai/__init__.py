@@ -133,6 +133,17 @@ _EXPORTS: Dict[str, str] = {
     "list_saved_models": "pharmatoxai.model_persistence",
     "delete_model": "pharmatoxai.model_persistence",
     "export_model_summary": "pharmatoxai.model_persistence",
+    "predict": "pharmatoxai.inference",
+    "batch_predict": "pharmatoxai.inference",
+    "load_and_predict": "pharmatoxai.inference",
+    "predict_with_uncertainty": "pharmatoxai.inference",
+    "get_model_info": "pharmatoxai.inference",
+    "validate_features": "pharmatoxai.inference",
+    "load_ensemble_models": "pharmatoxai.inference",
+    "predict_ensemble": "pharmatoxai.inference",
+    "predict_ensemble_classification": "pharmatoxai.inference",
+    "evaluate_ensemble": "pharmatoxai.inference",
+    "load_and_predict_ensemble": "pharmatoxai.inference",
 }
 
 __all__ = sorted(_EXPORTS.keys())

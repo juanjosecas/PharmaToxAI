@@ -1,3 +1,5 @@
+# mamba env create -f 'environment.yml' -n pharmatoxai
+
 name: pharmatoxai
 channels:
   - conda-forge

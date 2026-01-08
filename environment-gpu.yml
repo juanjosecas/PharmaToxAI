@@ -1,0 +1,31 @@
+# mamba env create -f 'environment.yml' -f 'environment-gpu.yml' -n pharmatoxai-gpu
+
+name: pharmatoxai-gpu
+channels:
+  - pytorch
+  - conda-forge
+  - defaults
+
+dependencies:
+  # Match base Python version
+  - python=3.11
+
+  # GPU runtime (choose the CUDA version compatible with your drivers/packages)
+  - cudatoolkit=11.8
+
+  # GPU-enabled PyTorch (install from the pytorch channel)
+  - pytorch>=2.0.0
+  - torchvision>=0.15
+  - torchaudio>=2.0
+
+  # Keep pip for packages not installed via conda
+  - pip
+  - pip:
+      # Model export / deployment
+      - onnx>=1.13.0
+      - onnxruntime-gpu>=1.15.0
+
+      # Higher-level tooling commonly used with PyTorch
+      - transformers>=4.0.0
+      - pytorch-lightning>=2.0
+      - torchmetrics>=0.11

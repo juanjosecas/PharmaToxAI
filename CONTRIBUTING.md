@@ -4,33 +4,38 @@ Thanks for your interest in contributing to PharmaToxAI.
 
 ## Development Setup
 
+To set up a development environment, clone the repository and install the required packages. You can create a virtual environment using `venv` or `conda` if desired. The recommended Python version is 3.11.
+
+"environment.yml": file with the required packages for CPU
+
+"environment-gpu.yml": file with the required packages for GPU (actually only has extra packages for CUDA support and PyTorch GPU version)
+
+Conda:
+
 ```bash
 git clone https://github.com/juanjosecas/PharmaToxAI.git
 cd PharmaToxAI
+conda create -n pharmatoxai -f environment.yml # for CPU only
+# or
+conda create -n pharmatoxai-gpu -f environment.yml -f environment-gpu.yml # for GPU support
+conda activate pharmatoxai # conda activate pharmatoxai-gpu
+
 pip install -r requirements.txt
 ```
 
-## Module Layout
+To install the package in editable mode:
 
-The library follows a QSAR workflow-aligned layout:
-
-- `pharmatoxai.data_io` - Data loading
-- `pharmatoxai.curation` - SMILES curation
-- `pharmatoxai.featurization` - Descriptors and fingerprints
-- `pharmatoxai.feature_cleaning` - Descriptor cleaning
-- `pharmatoxai.splitting` - Train/test splitting
-- `pharmatoxai.training` - Model training
-- `pharmatoxai.evaluation` - Metrics and applicability domain
-- `pharmatoxai.eda` - EDA, plots, scaffolds
-- `pharmatoxai.alerts` - Chemical alerts
-
-Use these modules directly; legacy wrapper modules were removed.
+```bash
+pip install -e .
+```
 
 ## Style Notes
 
 - Keep functions focused and composable.
 - Avoid adding new module wrappers; extend the consolidated modules instead.
 - Prefer explicit imports from module files in examples and docs.
+- Use type hints for function signatures.
+- Keep docstrings updated and informative., but avoid redundancy.
 
 ## Tests
 

@@ -29,7 +29,7 @@ dependencies:
   - xgboost>=2.0
   - lightgbm>=4.0
   - catboost>=1.2.5
-  - shap
+  - shap>=0.42.1
 
   # =========================
   # Dimensionality reduction & visualization
@@ -42,12 +42,26 @@ dependencies:
   # Chemistry core
   # =========================
   - rdkit>=2023.9.1
+  - openbabel>=3.1.1
+  - xtb-python
+
 
   # =========================
   # Jupyter
   # =========================
   - jupyter
   - ipykernel>=6.25
+
+  # ========================
+  # Utilities
+  # ========================
+  - pyyaml
+  - requests
+  - joblib
+  - black
+  - flake8
+  - isort
+  - pillow
 
   # =========================
   # System-level dependencies
@@ -65,7 +79,10 @@ dependencies:
       # PaDEL descriptors
       - padelpy>=0.1.16
 
+      # The Terapeutic Data Commons core environment dependencies of TDC
+      - PyTDC
+
+
       # Quantum ML descriptors
       - qmdesc>=1.0.4
-
 

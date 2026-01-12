@@ -673,10 +673,27 @@ def train_qsar_model(
     if tune and param_grid:
         pref = "regressor__regressor__" if transformer else "regressor__"
         grid = {f"{pref}{k}": v for k,v in param_grid.items()}
-        search_type = RandomizedSearchCV if reg_params and reg_params.get("search") == "random" else GridSearchCV
-        search = search_type(model, param_distributions=grid if search_type==RandomizedSearchCV else grid,
-                             cv=5, scoring="neg_mean_squared_error", n_jobs=-1,
-                             verbose=(1 if verbose>=2 else 0), n_iter=30 if search_type==RandomizedSearchCV else None)
+        use_random_search = reg_params and reg_params.get("search") == "random"
+        if use_random_search:
+            search = RandomizedSearchCV(
+                model,
+                param_distributions=grid,
+                cv=5,
+                scoring="neg_mean_squared_error",
+                n_jobs=-1,
+                verbose=(1 if verbose >= 2 else 0),
+                n_iter=30,
+                random_state=random_state,
+            )
+        else:
+            search = GridSearchCV(
+                model,
+                param_grid=grid,
+                cv=5,
+                scoring="neg_mean_squared_error",
+                n_jobs=-1,
+                verbose=(1 if verbose >= 2 else 0),
+            )
         final_model = search
     else:
         final_model = model

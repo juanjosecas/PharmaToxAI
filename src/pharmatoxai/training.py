@@ -9,10 +9,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime
 import os
 import pickle
-
 import joblib
 import numpy as np
 import pandas as pd
+
 import sklearn
 from scipy.stats import norm, skew
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
@@ -212,9 +212,6 @@ def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
 
     return has_gpu
 
-
-from typing import Dict
-import numpy as np
 
 
 def make_param_grid(model_type: str, mode: str = "balanced") -> Dict[str, list]:
@@ -1398,6 +1395,7 @@ def optimize_in_memory(
     scoring: str = "neg_mean_squared_error",
     param_grid: Dict = None,
     verbose: bool = True,
+    n_jobs: int = -1,
 ) -> Tuple[Any, Dict]:
     """
     Optimize a model ALREADY in memory using GridSearchCV.
@@ -1472,7 +1470,7 @@ def optimize_in_memory(
         param_grid=param_grid,
         scoring=scoring,
         cv=cv_value,
-        n_jobs=-1,
+        n_jobs=n_jobs,
         verbose=1 if verbose else 0,
         return_train_score=True,
     )
@@ -1497,6 +1495,7 @@ def optimize_model(
     model_type: str,
     model_path: str = None,
     cv: int = 5,
+    n_jobs: int = -1,
 ) -> Tuple[Any, Dict]:
     """
     Optimize model from file OR memory.
@@ -1520,7 +1519,7 @@ def optimize_model(
         print(f"Modelo en memoria: {type(model).__name__}")
 
     # Optimizar
-    return optimize_in_memory(model, X_train, y_train, model_type, cv)
+    return optimize_in_memory(model, X_train, y_train, model_type, cv, n_jobs=n_jobs)
 
 
 def save_experiment(
@@ -2702,7 +2701,7 @@ def cross_validate_classification(
     # Additional info for multiclass
     if n_classes > 2:
         print(
-            f"\n📊 Note: Precision, Recall, and F1 use 'weighted' average for multiclass"
+            f"\nNote: Precision, Recall, and F1 use 'weighted' average for multiclass"
         )
 
     return {
@@ -2886,8 +2885,8 @@ def load_classification_experiment(
             loaded["cv_results"] = pickle.load(f)
 
     if print_info:
-        print(f"✅ Classification experiment loaded: {metadata['experiment_name']}")
-        print(f"📊 {metadata['n_train']} train, {metadata['n_test']} test samples")
+        print(f"Classification experiment loaded: {metadata['experiment_name']}")
+        print(f"{metadata['n_train']} train, {metadata['n_test']} test samples")
         print(f"Model: {type(loaded['model']).__name__}")
 
     return loaded

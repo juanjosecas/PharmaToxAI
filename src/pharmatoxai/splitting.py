@@ -13,6 +13,8 @@ def _get_return_values(df, train_idx, test_idx):
     """
     return pd.Index(train_idx), pd.Index(test_idx), df.loc[train_idx], df.loc[test_idx]
 
+
+
 def stratified_split(df, target_col, test_size=0.2, n_bins=10, random_state=42):
     """
     Split with stratification over binned target values.
@@ -28,34 +30,51 @@ def stratified_split(df, target_col, test_size=0.2, n_bins=10, random_state=42):
     )
     return _get_return_values(df, train_idx, test_idx)
 
-def scaffold_split(df, mol_col="mol", test_size=0.2, random_state=42):
-    """
-    Split by Bemis-Murcko scaffolds to reduce scaffold leakage.
 
-    Example:
-        train_idx, test_idx, train_df, test_df = scaffold_split(df, mol_col="mol")
+
+def scaffold_split(
+    df: pd.DataFrame,
+    scaffold_col: str,
+    test_size: float = 0.2,
+    random_state: int = 42,
+) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
     """
-    from rdkit.Chem.Scaffolds import MurckoScaffold
-    scaffolds = {}
-    for idx, mol in zip(df.index, df[mol_col]):
-        s = MurckoScaffold.MurckoScaffoldSmiles(mol=mol) if mol else "invalid"
-        scaffolds.setdefault(s, []).append(idx)
+    Split by precomputed Bemis–Murcko scaffolds.
+
+    - No recalcula scaffolds
+    - Trata cada scaffold como unidad atómica
+    - Prioriza scaffolds grandes en train
+    """
+
+    df = df.copy()
+    df = df.dropna(subset=[scaffold_col])
+
+    if df.empty:
+        raise ValueError("DataFrame vacío luego de filtrar scaffolds.")
+
+    # Agrupar índices por scaffold
+    scaffolds = df.groupby(scaffold_col).apply(lambda x: list(x.index)).to_dict()
 
     scaffold_sets = list(scaffolds.values())
-    # Shuffle con seed local para reproducibilidad
+
+    # Shuffle reproducible
     rng = np.random.RandomState(random_state)
     rng.shuffle(scaffold_sets)
+
+    # Ordenar por tamaño descendente (greedy packing)
     scaffold_sets.sort(key=len, reverse=True)
 
-    train_indices, test_indices = [], []
+    train_indices = []
+    test_indices = []
+
     n_train_target = int(len(df) * (1 - test_size))
-    
+
     for s_set in scaffold_sets:
         if len(train_indices) + len(s_set) <= n_train_target:
             train_indices.extend(s_set)
         else:
             test_indices.extend(s_set)
-            
+
     return _get_return_values(df, train_indices, test_indices)
 
 def random_split(df, test_size=0.2, random_state=42):
@@ -69,44 +88,218 @@ def random_split(df, test_size=0.2, random_state=42):
     return _get_return_values(df, train_idx, test_idx)
 
 
-# python
-def split_dataset(df, target_col, mol_col="mol", method="stratified", test_size=0.2, n_bins=10, random_state=42,
-                  target_type="regression") -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
+def _get_scaffold(smiles: str) -> str | None:
+    if smiles is None:
+        return None
+    try:
+        from rdkit.Chem.Scaffolds import MurckoScaffold
+        from rdkit import Chem
+
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return None
+        return MurckoScaffold.MurckoScaffoldSmiles(mol=mol)
+    except Exception:
+        return None
+
+
+
+
+def scaffold_stratified_split(
+    df: pd.DataFrame,
+    scaffold_col: str,
+    target_col: str,
+    test_size: float = 0.2,
+    n_bins: int = 10,
+    random_state: int = 42,
+    agg: str = "median",
+) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
+    """
+    Scaffold-aware stratified split for regression.
+
+    - Los scaffolds no se rompen
+    - La estratificación se hace sobre un resumen del target por scaffold
+    """
+    import pandas as pd
+    from typing import Tuple
+    from sklearn.model_selection import train_test_split
+
+    df = df.copy()
+    df = df.dropna(subset=[scaffold_col, target_col])
+
+    if df.empty:
+        raise ValueError("DataFrame vacío luego de filtrar scaffold y target.")
+
+    # Resumen del target por scaffold
+    if agg == "median":
+        scaffold_y = df.groupby(scaffold_col)[target_col].median()
+    elif agg == "mean":
+        scaffold_y = df.groupby(scaffold_col)[target_col].mean()
+    else:
+        raise ValueError("agg debe ser 'median' o 'mean'")
+
+    scaffold_df = scaffold_y.to_frame("y")
+
+    # Binning para estratificación
+    scaffold_df["bin"] = pd.qcut(
+        scaffold_df["y"],
+        q=n_bins,
+        duplicates="drop",
+    )
+
+    # Split a nivel scaffold
+    scaff_train, scaff_test = train_test_split(
+        scaffold_df.index,
+        test_size=test_size,
+        stratify=scaffold_df["bin"],
+        random_state=random_state,
+    )
+
+    train_idx = df[df[scaffold_col].isin(scaff_train)].index
+    test_idx = df[df[scaffold_col].isin(scaff_test)].index
+
+    return _get_return_values(df, train_idx, test_idx)
+
+
+
+
+
+def scaffold_stratified_classification_split(
+    df: pd.DataFrame,
+    scaffold_col: str,
+    target_col: str,
+    test_size: float = 0.2,
+    random_state: int = 42,
+) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
+    """
+    Scaffold-aware stratified split for classification.
+
+    - Los scaffolds no se rompen
+    - La estratificación se hace por clase mayoritaria del scaffold
+    """
+    from collections import Counter
+
+    df = df.copy()
+    df = df.dropna(subset=[scaffold_col, target_col])
+
+    if df.empty:
+        raise ValueError("DataFrame vacío luego de filtrar scaffold y target.")
+
+    # Clase mayoritaria por scaffold
+    scaffold_label = df.groupby(scaffold_col)[target_col].apply(
+        lambda x: Counter(x).most_common(1)[0][0]
+    )
+
+    scaffold_df = scaffold_label.to_frame("label")
+
+    # Protección mínima: cada clase debe aparecer ≥2 veces
+    label_counts = scaffold_df["label"].value_counts()
+    valid_labels = label_counts[label_counts >= 2].index
+    scaffold_df = scaffold_df[scaffold_df["label"].isin(valid_labels)]
+
+    if scaffold_df.empty:
+        raise ValueError("No hay scaffolds suficientes por clase para estratificar.")
+
+    scaff_train, scaff_test = train_test_split(
+        scaffold_df.index,
+        test_size=test_size,
+        stratify=scaffold_df["label"],
+        random_state=random_state,
+    )
+
+    train_idx = df[df[scaffold_col].isin(scaff_train)].index
+    test_idx = df[df[scaffold_col].isin(scaff_test)].index
+
+    return _get_return_values(df, train_idx, test_idx)
+
+
+
+
+def split_dataset(
+    df: pd.DataFrame,
+    target_col: str,
+    scaffold_col: str,
+    method: str = "stratified",
+    test_size: float = 0.2,
+    n_bins: int = 10,
+    random_state: int = 42,
+    target_type: str = "regression",
+) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
     """
     Dispatch split strategy by name.
-
-    Example:
-        train_idx, test_idx, train_df, test_df = split_dataset(
-            df, target_col="Activity", method="scaffold"
-        )
     """
+    from typing import Tuple
+    import pandas as pd
+    from sklearn.model_selection import train_test_split
+
+    if "scaffold" in method and scaffold_col not in df.columns:
+        raise ValueError(
+            f"method='{method}' requiere columna scaffold_col='{scaffold_col}'"
+        )
+
     if target_type == "regression":
         methods = {
-            "stratified": lambda: stratified_split(df, target_col, test_size, n_bins, random_state),
-            "scaffold": lambda: scaffold_split(df, mol_col, test_size, random_state),
-            "random": lambda: random_split(df, test_size, random_state)
+            "stratified": lambda: stratified_split(
+                df, target_col, test_size, n_bins, random_state
+            ),
+            "scaffold": lambda: scaffold_split(
+                df,
+                scaffold_col=scaffold_col,
+                test_size=test_size,
+                random_state=random_state,
+            ),
+            "scaffold_stratified": lambda: scaffold_stratified_split(
+                df,
+                scaffold_col=scaffold_col,
+                target_col=target_col,
+                test_size=test_size,
+                n_bins=n_bins,
+                random_state=random_state,
+            ),
+            "random": lambda: random_split(
+                df, test_size=test_size, random_state=random_state
+            ),
         }
+
     elif target_type == "classification":
-        # Añadir 'stratified' para clasificación: estratificar directamente sobre las etiquetas
         methods = {
             "stratified": lambda: (
-                # 1) eliminar filas sin target
-                (lambda df_clean:
-                 # 2) hacer train_test_split estratificando por las etiquetas
-                 (lambda train_idx, test_idx: _get_return_values(df, train_idx, test_idx))(
-                     *train_test_split(df_clean.index, test_size=test_size, stratify=df_clean[target_col],
-                                       random_state=random_state)
-                 )
-                 )(df.dropna(subset=[target_col]))
+                (
+                    lambda df_clean: _get_return_values(
+                        df,
+                        *train_test_split(
+                            df_clean.index,
+                            test_size=test_size,
+                            stratify=df_clean[target_col],
+                            random_state=random_state,
+                        ),
+                    )
+                )(df.dropna(subset=[target_col]))
             ),
-            "scaffold": lambda: scaffold_split(df, mol_col, test_size, random_state),
-            "random": lambda: random_split(df, test_size, random_state)
+            "scaffold": lambda: scaffold_split(
+                df,
+                scaffold_col=scaffold_col,
+                test_size=test_size,
+                random_state=random_state,
+            ),
+            "scaffold_stratified": lambda: scaffold_stratified_classification_split(
+                df,
+                scaffold_col=scaffold_col,
+                target_col=target_col,
+                test_size=test_size,
+                random_state=random_state,
+            ),
+            "random": lambda: random_split(
+                df, test_size=test_size, random_state=random_state
+            ),
         }
+
     else:
-        raise ValueError(f"Tipo de objetivo {target_type} no soportado.")
+        raise ValueError(f"Tipo de objetivo '{target_type}' no soportado.")
 
     if method not in methods:
-        raise ValueError(f"Método {method} no soportado.")
+        raise ValueError(f"Método '{method}' no soportado.")
+
     return methods[method]()
 
 

@@ -191,6 +191,223 @@ def clean_vif(X: pd.DataFrame, vif_threshold: float = 10.0) -> pd.DataFrame:
     return Xc
 
 
+def remove_low_cardinality(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    min_unique: int = 5,
+    min_frac: float = 0.01,
+):
+    """
+    Remove features with low effective cardinality.
+
+    Criteria (OR):
+    - n_unique < min_unique
+    - n_unique / n_train < min_frac
+    """
+
+    n_train = len(train)
+
+    nunique = train.nunique(dropna=False)
+    frac = nunique / n_train
+
+    keep_cols = nunique[(nunique >= min_unique) & (frac >= min_frac)].index.tolist()
+
+    return (
+        train[keep_cols],
+        test[keep_cols],
+        {
+            "removed_low_cardinality": int(len(train.columns) - len(keep_cols)),
+            "kept": keep_cols,
+            "min_unique": min_unique,
+            "min_frac": min_frac,
+        },
+    )
+
+
+
+def remove_distribution_shift(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    ks_threshold: float = 0.3,
+    min_samples: int = 20,
+):
+    """
+    Remove features with strong train/test distribution shift
+    measured by Kolmogorov–Smirnov statistic.
+    """
+    from scipy.stats import ks_2samp
+
+    keep_cols = []
+    ks_scores = {}
+
+    for col in train.columns:
+        x = train[col].dropna()
+        y = test[col].dropna()
+
+        if len(x) < min_samples or len(y) < min_samples:
+            # no evidencia suficiente → conservar
+            keep_cols.append(col)
+            continue
+
+        ks = ks_2samp(x, y).statistic
+        ks_scores[col] = ks
+
+        if ks <= ks_threshold:
+            keep_cols.append(col)
+
+    return (
+        train[keep_cols],
+        test[keep_cols],
+        {
+            "removed_shifted": int(len(train.columns) - len(keep_cols)),
+            "ks_threshold": ks_threshold,
+            "ks_scores": ks_scores,
+        },
+    )
+
+
+
+
+
+def remove_low_signal_regression(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    y_train: pd.Series,
+    min_abs_spearman: float = 0.05,
+):
+    """
+    Remove features with negligible univariate monotonic signal
+    (Spearman correlation).
+    """
+    from scipy.stats import spearmanr
+
+    keep_cols = []
+    scores = {}
+
+    for col in train.columns:
+        x = train[col]
+
+        if x.nunique() <= 1:
+            continue
+
+        r, _ = spearmanr(x, y_train)
+        scores[col] = r
+
+        if abs(r) >= min_abs_spearman:
+            keep_cols.append(col)
+
+    return (
+        train[keep_cols],
+        test[keep_cols],
+        {
+            "removed_low_signal": int(len(train.columns) - len(keep_cols)),
+            "min_abs_spearman": min_abs_spearman,
+            "spearman_scores": scores,
+        },
+    )
+
+
+
+
+
+def remove_low_signal_classification(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    y_train: pd.Series,
+    min_auc_delta: float = 0.02,
+):
+    """
+    Remove features with univariate AUC close to random (0.5).
+    """
+    from sklearn.metrics import roc_auc_score
+
+    keep_cols = []
+    scores = {}
+
+    for col in train.columns:
+        x = train[col]
+
+        if x.nunique() <= 1:
+            continue
+
+        try:
+            auc = roc_auc_score(y_train, x)
+        except ValueError:
+            continue
+
+        scores[col] = auc
+
+        if abs(auc - 0.5) >= min_auc_delta:
+            keep_cols.append(col)
+
+    return (
+        train[keep_cols],
+        test[keep_cols],
+        {
+            "removed_low_signal": int(len(train.columns) - len(keep_cols)),
+            "min_auc_delta": min_auc_delta,
+            "auc_scores": scores,
+        },
+    )
+
+
+def collapse_descriptor_families(
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    y_train: pd.Series | None = None,
+    prefix_sep: str = "_",
+    strategy: str = "variance",  # "variance" | "signal"
+):
+    """
+    Collapse descriptor families keeping one representative per prefix.
+
+    strategy:
+    - "variance": keep highest-variance feature
+    - "signal": keep highest |Spearman| (requires y_train)
+    """
+
+    from collections import defaultdict
+    import numpy as np
+    from scipy.stats import spearmanr
+
+    groups = defaultdict(list)
+    for col in train.columns:
+        prefix = col.split(prefix_sep)[0]
+        groups[prefix].append(col)
+
+    keep_cols = []
+
+    for prefix, cols in groups.items():
+        if len(cols) == 1:
+            keep_cols.append(cols[0])
+            continue
+
+        if strategy == "variance":
+            var = train[cols].var()
+            keep_cols.append(var.idxmax())
+
+        elif strategy == "signal":
+            if y_train is None:
+                raise ValueError("y_train required for strategy='signal'")
+            scores = {c: abs(spearmanr(train[c], y_train)[0]) for c in cols}
+            keep_cols.append(max(scores, key=scores.get))
+
+        else:
+            raise ValueError("strategy must be 'variance' or 'signal'")
+
+    return (
+        train[keep_cols],
+        test[keep_cols],
+        {
+            "collapsed_families": len(train.columns) - len(keep_cols),
+            "strategy": strategy,
+        },
+    )
+
+def feature_to_sample_ratio(n_features: int, n_samples: int) -> float:
+    return n_features / n_samples
+
+
 def clean_descriptors(
     X: pd.DataFrame,
     max_nan_frac: float = 0.2,

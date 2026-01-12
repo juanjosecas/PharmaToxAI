@@ -12,6 +12,7 @@ GLOBAL RULES (MANDATORY)
 - Avoid “magic” behavior, heuristics, or automation not explicitly specified.
 - Never modify data silently.
 - Fail explicitly (ValueError or None), never silently recover.
+- Never use emojis 
 
 DEPENDENCIES
 

@@ -5,54 +5,21 @@ This module provides training functions for both regression and classification t
 Supports multiple models out-of-the-box with sensible defaults.
 """
 
-from typing import Dict, Any, Tuple, Optional, List
+from typing import Any, Dict, List, Optional, Tuple
+from datetime import datetime
+import os
+import pickle
+
+import joblib
 import numpy as np
 import pandas as pd
-import time
-import pickle
-import joblib
-import os
 import sklearn
-from datetime import datetime
-from scipy.stats import norm
-
+from scipy.stats import norm, skew
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.linear_model import LinearRegression, Lasso, LogisticRegression, Ridge
 from sklearn.model_selection import GridSearchCV, cross_val_score, cross_validate
-from sklearn.metrics import (
-    r2_score,
-    mean_squared_error,
-    mean_absolute_error,
-    mean_absolute_percentage_error,
-    explained_variance_score,
-    accuracy_score,
-    precision_score,
-    recall_score,
-    f1_score,
-    roc_auc_score,
-    balanced_accuracy_score,
-)
-from sklearn.svm import SVR, SVC
-from sklearn.ensemble import (
-    RandomForestRegressor,
-    RandomForestClassifier,
-    ExtraTreesRegressor,
-    ExtraTreesClassifier,
-    GradientBoostingRegressor,
-    GradientBoostingClassifier,
-)
-from sklearn.linear_model import Ridge, Lasso, LinearRegression, LogisticRegression, ElasticNet
-from scipy.stats import skew, kurtosis
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import (
-    StandardScaler,
-    RobustScaler,
-    QuantileTransformer,
-    PowerTransformer,
-    FunctionTransformer,
-    LabelEncoder,
-)
-from sklearn.feature_selection import VarianceThreshold
-from sklearn.compose import TransformedTargetRegressor
-from sklearn.model_selection import GridSearchCV
+from sklearn.preprocessing import LabelEncoder
+from sklearn.svm import SVC, SVR
 
 
 # ============================================================

@@ -256,66 +256,94 @@ def calculate_descriptors_dataframe(
 
 
 def run_mordred(
-    mols: List["Chem.Mol"],
-    include_3d: bool = False,
-) -> Optional[pd.DataFrame]:
+        mols: List["Chem.Mol"],
+        include_3d: bool = False,
+        n_jobs: int = -1
+) -> pd.DataFrame:
     """
-    Calculate Mordred descriptors for a list of RDKit Mol objects.
+    Compute Mordred molecular descriptors for a list of RDKit Mol objects.
+    Invalid molecules (None) are skipped. 3D descriptors can be included
+    if the molecules have 3D coordinates.
+    Args:
+        mols (List[Chem.Mol]): List of RDKit Mol objects.
+        include_3d (bool): Whether to compute 3D descriptors.
+        n_jobs (int): Number of parallel jobs (-1 for all cores).
+    Returns:
+        DataFrame of Mordred descriptors for valid molecules.
+    """
 
-    Any non-numeric or error-valued descriptor is coerced to NaN
-    to ensure downstream ML compatibility.
-    """
     try:
         from mordred import Calculator, descriptors
-    except Exception as exc:
-        logger.warning(f"mordred import failed: {exc}")
-        return None
+    except ImportError:
+        logger.error("mordred not installed.")
+        return pd.DataFrame()
 
     valid_mols = [mol for mol in mols if mol is not None]
     if not valid_mols:
         return pd.DataFrame()
 
+    # 1. Preparación de coordenadas 3D si es necesario
+    if include_3d:
+        logger.warning("Calculating 3D descriptors requires 3D coordinates and may be slow.")
+        from rdkit.Chem import AllChem
+        for mol in valid_mols:
+            if mol.GetNumConformers() == 0:
+                # ETKDG v3 es más robusto para moléculas pequeñas/fármacos
+                res = AllChem.EmbedMolecule(mol, AllChem.ETKDGv3())
+                if res == -1:
+                    logger.warning("3D embedding failed for a molecule. Descriptors will be NaN.")
+
+    # 2. Configuración única del calculador
     try:
         calc = Calculator(descriptors, ignore_3D=not include_3d)
-        df = calc.pandas(valid_mols)
+        # n_jobs=-1 usa multiprocessing nativo de Mordred
+        df = calc.pandas(valid_mols, n_jobs=n_jobs, quiet=True)
 
-        df = df.apply(lambda s: pd.to_numeric(s, errors="coerce"))
-
+        # 3. Conversión masiva a numérico (Coerce errores de Mordred a NaN)
+        df = df.apply(pd.to_numeric, errors="coerce")
         return df
 
     except Exception as exc:
-        logger.warning(f"mordred calculation failed: {exc}")
-        return None
+        logger.error(f"mordred calculation failed: {exc}")
+        return pd.DataFrame()
 
 
 def calculate_mordred_dataframe(
-    df: pd.DataFrame,
-    smiles_col: str = "SMILES",
-    include_3d: bool = False,
+        df: pd.DataFrame,
+        smiles_col: str = "SMILES",
+        include_3d: bool = False,
+        nproc: int = None,
 ) -> pd.DataFrame:
-    """
-    Calculate Mordred descriptors for a dataframe of SMILES strings.
+    from mordred import Calculator, descriptors
+    from rdkit import Chem
 
-    Invalid SMILES are removed. Output rows correspond only to
-    successfully parsed molecules.
+    # 1. Crear mols manteniendo el índice original del DataFrame
+    # Esto es clave para no perder la relación fila-molécula
+    mols = [Chem.MolFromSmiles(s) if isinstance(s, str) else None for s in df[smiles_col]]
 
-    Returns:
-        DataFrame with original columns plus Mordred descriptors.
-    """
+    # 2. Identificar qué filas son válidas
+    valid_mask = [m is not None for m in mols]
+    valid_mols = [m for m in mols if m is not None]
 
-    mols = smiles_to_mols(df[smiles_col].tolist())
-    mordred_df = run_mordred(mols, include_3d)
-
-    if mordred_df is None or mordred_df.empty:
-        logger.info("No Mordred descriptors calculated")
+    if not valid_mols:
+        logger.warning("No valid SMILES to calculate.")
         return df.copy()
 
-    idxs = [i for i, m in enumerate(mols) if m is not None]
-    result = _merge_features(df.iloc[idxs].copy(), mordred_df)
+    # 3. Calcular descriptores solo para las válidas
+    calc = Calculator(descriptors, ignore_3D=not include_3d)
+    # Mordred .pandas devuelve un DF con índice 0..N
+    mordred_df = calc.pandas(valid_mols, nproc=nproc, quiet=True)
 
-    logger.info(f"Mordred descriptors calculated for {len(result)} molecules")
+    # 4. Forzar el índice original de las filas válidas en el resultado de Mordred
+    mordred_df.index = df.index[valid_mask]
+
+    # 5. Convertir a numérico (coerciendo errores de Mordred como 'division by zero' a NaN)
+    mordred_df = mordred_df.apply(pd.to_numeric, errors="coerce")
+
+    # 6. Unir con el DataFrame original (solo las filas que sobrevivieron)
+    result = pd.concat([df[valid_mask], mordred_df], axis=1)
+
     return result
-
 
 # ==========================================================
 # PaDEL

@@ -1,20 +1,13 @@
-# mamba env create -f 'environment.yml' -n pharmatoxai
-
 name: pharmatoxai
 channels:
   - conda-forge
   - defaults
-
 dependencies:
   # =========================
-  # Python
+  # Python & Core (NumPy 1.26 es el "sweet spot" actual)
   # =========================
   - python=3.11
-
-  # =========================
-  # Core scientific computing
-  # =========================
-  - numpy>=1.26,<3.0
+  - numpy>=1.26.0,<2.0
   - pandas>=2.2.2
   - scipy>=1.11
   - statsmodels>=0.14
@@ -23,7 +16,7 @@ dependencies:
   - openpyxl>=3.1
 
   # =========================
-  # Machine learning
+  # Machine Learning
   # =========================
   - scikit-learn>=1.4
   - xgboost>=2.0
@@ -41,48 +34,27 @@ dependencies:
   # =========================
   # Chemistry core
   # =========================
-  - rdkit>=2023.9.1
+  - rdkit>=2023.9.5
   - openbabel>=3.1.1
-  - xtb-python
-
+  - openjdk>=11       # Requerido por PaDEL
+  - cclib
 
   # =========================
-  # Jupyter
+  # Jupyter & Utils
   # =========================
   - jupyter
   - ipykernel>=6.25
-
-  # ========================
-  # Utilities
-  # ========================
   - pyyaml
   - requests
-  - joblib
   - black
   - flake8
   - isort
   - pillow
 
   # =========================
-  # System-level dependencies
-  # =========================
-  - openjdk>=11   # requerido por PaDEL
-
-  # =========================
-  # pip-only packages
+  # pip-only packages (PharmaToxAI specific)
   # =========================
   - pip
   - pip:
-      # Mordred moderno (NO usar mordred clásico)
       - mordredcommunity[full]>=2.0.6
-
-      # PaDEL descriptors
       - padelpy>=0.1.16
-
-      # The Terapeutic Data Commons core environment dependencies of TDC
-      - PyTDC
-
-
-      # Quantum ML descriptors
-      - qmdesc>=1.0.4
-

@@ -105,462 +105,597 @@ def _get_lightgbm_classifier():
         )
 
 
-# ============================================================
-# Model Registry: supported models with default configs
-# ============================================================
+# detect GPU support
 
-# TODO: Add HistGradientBoosting variants when large datasets (>10k samples)
-# TODO: Consider adding stacking/voting ensembles for production models
-
-def get_regression_model_registry() -> Dict[str, Dict[str, Any]]:
+def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
     """
-    Registry of supported regression models with default configs.
-    
-    Each model has:
-    - factory: callable that returns model instance
-    - needs_scaling: whether features need preprocessing
-    - param_grid: default hyperparameters for tuning
-    - notes: computational cost or special considerations
-    
+    Check if a given QSAR/QSPR model type supports GPU acceleration in this environment.
+
+    Supports: xgboost, lgbm, catboost, hgb, mlp, gboost, random_forest, svr, knn, elasticnet, lasso.
+    """
+    import importlib
+    import subprocess
+    import torch
+
+    model_type = model_type.lower()
+    has_gpu = False
+    reason = ""
+
+    try:
+        # Check CUDA availability (for frameworks like Torch)
+        cuda_available = torch.cuda.is_available()
+        # CUDA version
+        cuda_version = torch.version.cuda
+        # GPUs count
+        gpu_count = torch.cuda.device_count()
+
+        print(f"Detected {gpu_count} CUDA device(s), CUDA version: {cuda_version}")
+
+    except Exception:
+        cuda_available = False
+
+    # ==========================================================
+    # XGBoost
+    # ==========================================================
+    if model_type == "xgboost":
+        try:
+            import xgboost as xgb
+            devices = xgb.rabit.get_num_visible_devices()
+            if devices > 0:
+                has_gpu = True
+                reason = f"XGBoost GPU backend available ({devices} device(s))"
+            elif cuda_available:
+                has_gpu = True
+                reason = "CUDA available; can use tree_method='gpu_hist'"
+        except Exception as e:
+            reason = f"No GPU backend detected for XGBoost ({e})"
+
+    # ==========================================================
+    # LightGBM
+    # ==========================================================
+    elif model_type == "lgbm":
+        try:
+            import lightgbm as lgb
+            has_gpu = lgb.basic._LIB.LGBM_BoosterGetDevice is not None
+            if has_gpu:
+                reason = "LightGBM compiled with GPU support"
+            else:
+                reason = "LightGBM installed without GPU backend"
+        except Exception as e:
+            reason = f"LightGBM GPU check failed: {e}"
+
+    # ==========================================================
+    # CatBoost
+    # ==========================================================
+    elif model_type == "catboost":
+        try:
+            import catboost
+            has_gpu = "GPU" in catboost.config.get_catboost_bin_type()
+            reason = "CatBoost GPU backend detected" if has_gpu else "CPU-only build of CatBoost"
+        except Exception as e:
+            reason = f"CatBoost GPU check failed: {e}"
+
+    # ==========================================================
+    # Neural networks / MLP
+    # ==========================================================
+    elif model_type in ["mlp"]:
+        has_gpu = cuda_available
+        reason = "PyTorch CUDA backend available" if cuda_available else "PyTorch running on CPU"
+
+    # ==========================================================
+    # Scikit-learn models (RF, SVR, ElasticNet, etc.)
+    # ==========================================================
+    elif model_type in ["random_forest", "extratrees", "svr", "knn", "lasso", "elasticnet", "gboost", "hgb", "gpr"]:
+        has_gpu = False
+        reason = "Scikit-learn algorithms are CPU-only (no GPU backend)"
+
+    else:
+        reason = "Unknown model type or unsupported for GPU detection"
+
+    if verbose:
+        print(f"Model type: {model_type}")
+        print(f"GPU supported: {'Yes' if has_gpu else 'No'}")
+        print(f"Details: {reason}")
+
+        # Optional: check hardware visibility
+        try:
+            subprocess.run(["nvidia-smi"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        except Exception:
+            print("⚠️  No NVIDIA driver or GPU detected by system (nvidia-smi not found).")
+
+    return has_gpu
+
+
+from typing import Dict
+import numpy as np
+
+
+def make_param_grid(model_type: str, mode: str = "balanced") -> Dict[str, list]:
+    """
+    Generate sensible parameter grids for QSAR/QSPR hyperparameter tuning.
+
+    Supports:
+        'xgboost', 'lgbm', 'catboost', 'random_forest', 'extratrees',
+        'gboost', 'knn', 'svr', 'lasso', 'elasticnet', 'gpr', 'hgb', 'mlp'
+
+    Args:
+        model_type: Name of the algorithm
+        mode: Tuning depth ("minimal", "balanced", "extensive")
+
     Returns:
-        Dictionary mapping model names to their configurations
+        dict: parameter grid for hyperparameter search
     """
-    return {
-        "random_forest": {
-            "factory": lambda: RandomForestRegressor(
-                n_estimators=100, random_state=42, n_jobs=-1
-            ),
-            "needs_scaling": False,
-            "param_grid": {
-                "n_estimators": [100, 200],
-                "max_depth": [10, 20, None],
-                "min_samples_leaf": [1, 2, 4],
-            },
-            "notes": "Fast, good baseline, handles non-linear relationships",
-        },
-        "extra_trees": {
-            "factory": lambda: ExtraTreesRegressor(
-                n_estimators=100, random_state=42, n_jobs=-1
-            ),
-            "needs_scaling": False,
-            "param_grid": {
-                "n_estimators": [100, 200],
-                "max_depth": [10, 20, None],
-                "min_samples_leaf": [1, 2, 4],
-            },
-            "notes": "Similar to RF but faster, more randomness",
-        },
-        "gradient_boosting": {
-            "factory": lambda: GradientBoostingRegressor(
-                n_estimators=100, random_state=42
-            ),
-            "needs_scaling": False,
-            "param_grid": {
-                "n_estimators": [100, 200],
-                "learning_rate": [0.01, 0.1],
-                "max_depth": [3, 5, 7],
-                "subsample": [0.8, 1.0],
-            },
-            "notes": "Sequential boosting, no parallelization, slower but often best performance",
-        },
-        "xgboost": {
-            "factory": _get_xgboost_regressor,
-            "needs_scaling": False,
-            "param_grid": {
-                "max_depth": [3, 5, 7],
-                "learning_rate": [0.01, 0.1],
-                "n_estimators": [100, 300],
-                "subsample": [0.8, 1.0],
-            },
-            "notes": "Fast gradient boosting with parallelization, industry standard",
-        },
-        "lightgbm": {
-            "factory": _get_lightgbm_regressor,
-            "needs_scaling": False,
-            "param_grid": {
-                "max_depth": [3, 5, 7],
-                "learning_rate": [0.01, 0.1],
-                "n_estimators": [100, 300],
-                "subsample": [0.8, 1.0],
-            },
-            "notes": "Very fast gradient boosting, memory efficient, good for large datasets",
-        },
-        "elasticnet": {
-            "factory": lambda: ElasticNet(
-                random_state=42, max_iter=5000
-            ),
-            "needs_scaling": True,
-            "param_grid": {
-                "alpha": [0.01, 0.1, 1.0, 10.0],
-                "l1_ratio": [0.1, 0.5, 0.9],
-            },
-            "notes": "Linear model with L1+L2 regularization, interpretable, fast",
-        },
-        "svr": {
-            "factory": lambda: SVR(cache_size=1000),
-            "needs_scaling": True,
-            "param_grid": {
-                "C": [0.1, 1.0, 10.0],
-                "epsilon": [0.01, 0.1],
-                "kernel": ["rbf"],
-            },
-            "notes": "Support Vector Regression, SLOW on large datasets (>5k samples), needs scaling",
-        },
-        # Legacy aliases kept for backward compatibility
-        "lasso": {
-            "factory": lambda: Lasso(random_state=42, max_iter=5000),
-            "needs_scaling": True,
-            "param_grid": {"alpha": [0.01, 0.1, 1.0, 10.0]},
-            "notes": "Linear model with L1 regularization, interpretable, feature selection",
-        },
-        "ridge": {
-            "factory": lambda: Ridge(random_state=42),
-            "needs_scaling": True,
-            "param_grid": {"alpha": [0.1, 1.0, 10.0]},
-            "notes": "Linear model with L2 regularization, fast baseline",
-        },
-    }
-    # TODO: Add automated hyperparameter optimization with Optuna for production models
-    # TODO: Consider adding neural network models (MLPRegressor) for complex non-linear relationships
-    # TODO: Add support for multi-output regression (predicting multiple endpoints simultaneously)
+    model_type = model_type.lower()
+    mode = mode.lower()
+
+    # Helper for compact grid control
+    def grid(low, mid, high):
+        if mode == "minimal":
+            return mid
+        elif mode == "balanced":
+            return low + mid
+        else:  # extensive
+            return low + mid + high
+
+    # ==========================================================
+    # XGBoost
+    # ==========================================================
+    if model_type == "xgboost":
+        return {
+            "n_estimators": grid([200], [400], [800]),
+            "max_depth": grid([3], [4, 5], [6]),
+            "learning_rate": grid([0.05], [0.01, 0.1], [0.005, 0.2]),
+            "subsample": grid([0.8], [0.6, 1.0], [0.5]),
+            "colsample_bytree": grid([0.8], [0.6, 1.0], [0.5]),
+            "gamma": grid([0], [0.1, 0.3], [0.5]),
+            "min_child_weight": grid([3], [5, 10], [15]),
+            "reg_alpha": grid([0.1], [0.0, 0.5], [1.0]),
+            "reg_lambda": grid([1.0], [0.5, 2.0], [3.0]),
+        }
+
+    # ==========================================================
+    # LightGBM
+    # ==========================================================
+    elif model_type == "lgbm":
+        return {
+            "n_estimators": grid([300], [600], [1000]),
+            "learning_rate": grid([0.05], [0.01, 0.1], [0.005, 0.2]),
+            "max_depth": grid([5], [10, -1], [15]),
+            "num_leaves": grid([15], [31, 63], [127]),
+            "min_child_samples": grid([10], [20, 40], [60]),
+            "feature_fraction": grid([0.8], [0.6, 1.0], [0.5]),
+            "bagging_fraction": grid([0.8], [0.6, 1.0], [0.5]),
+            "reg_alpha": grid([0.1], [0.0, 0.5], [1.0]),
+            "reg_lambda": grid([1.0], [0.5, 2.0], [3.0]),
+        }
+
+    # ==========================================================
+    # CatBoost
+    # ==========================================================
+    elif model_type == "catboost":
+        return {
+            "iterations": grid([300], [600], [1000]),
+            "depth": grid([4], [6, 8], [10]),
+            "learning_rate": grid([0.05], [0.01, 0.1], [0.005, 0.2]),
+            "l2_leaf_reg": grid([3], [1, 5, 7], [9]),
+            "bagging_temperature": grid([1.0], [0.5, 2.0], [3.0]),
+            "subsample": grid([0.8], [0.6, 1.0], [0.5]),
+        }
+
+    # ==========================================================
+    # Random Forest / Extra Trees
+    # ==========================================================
+    elif model_type in ["random_forest", "extratrees"]:
+        return {
+            "n_estimators": grid([300], [600], [1000]),
+            "max_depth": grid([10], [20, None], [30]),
+            "min_samples_split": grid([3], [5, 10], [15]),
+            "min_samples_leaf": grid([2], [4, 8], [12]),
+            "max_features": grid(["sqrt"], ["log2", 0.5], [0.3]),
+            "bootstrap": [True],
+        }
+
+    # ==========================================================
+    # Gradient Boosting (sklearn)
+    # ==========================================================
+    elif model_type == "gboost":
+        return {
+            "n_estimators": grid([200], [400, 600], [800]),
+            "learning_rate": grid([0.05], [0.01, 0.1], [0.005, 0.2]),
+            "max_depth": grid([3], [4, 5], [6]),
+            "subsample": grid([0.8], [0.6, 1.0], [0.5]),
+            "min_samples_leaf": grid([2], [4, 6], [8]),
+        }
+
+    # ==========================================================
+    # Support Vector Regressor
+    # ==========================================================
+    elif model_type == "svr":
+        return {
+            "kernel": ["rbf"],
+            "C": grid([0.1], [1, 10], [50]),
+            "epsilon": grid([0.1], [0.01, 0.2], [0.3]),
+            "gamma": grid(["scale"], [0.01, 0.1], [1]),
+        }
+
+    # ==========================================================
+    # LASSO / ElasticNet
+    # ==========================================================
+    elif model_type in ["lasso", "elasticnet"]:
+        grid_alpha = np.logspace(-3, 1, 5).tolist()
+        return {
+            "alpha": grid_alpha,
+            "l1_ratio": grid([0.5], [0.2, 0.8], [0.1, 0.9]) if model_type == "elasticnet" else [1.0],
+            "max_iter": [5000],
+        }
+
+    # ==========================================================
+    # Gaussian Process Regressor
+    # ==========================================================
+    elif model_type == "gpr":
+        return {
+            "alpha": grid([1e-2], [1e-3, 1e-1], [1e-4, 1e-2, 1.0]),
+            "normalize_y": [True, False],
+        }
+
+    # ==========================================================
+    # Histogram Gradient Boosting (HGB)
+    # ==========================================================
+    elif model_type == "hgb":
+        return {
+            "max_depth": grid([5], [10, None], [15]),
+            "learning_rate": grid([0.05], [0.01, 0.1], [0.005, 0.2]),
+            "l2_regularization": grid([0.0], [0.1, 0.5], [1.0]),
+            "max_leaf_nodes": grid([31], [63, 127], [255]),
+        }
+
+    # ==========================================================
+    # KNN Regressor
+    # ==========================================================
+    elif model_type == "knn":
+        return {
+            "n_neighbors": grid([3], [5, 7], [9, 11]),
+            "weights": ["uniform", "distance"],
+            "p": [1, 2],  # 1=Manhattan, 2=Euclidean
+        }
+
+    # ==========================================================
+    # MLP Regressor
+    # ==========================================================
+    elif model_type == "mlp":
+        return {
+            "hidden_layer_sizes": grid([(50,), (100,)], [(50, 50), (100, 50)], [(100, 100, 50)]),
+            "activation": ["relu", "tanh"],
+            "alpha": grid([0.0001], [0.001, 0.01], [0.1]),
+            "learning_rate_init": grid([0.001], [0.01], [0.0005, 0.05]),
+            "max_iter": [500],
+        }
+
+    else:
+        raise ValueError(
+            f"Unknown model_type '{model_type}'. Supported types: xgboost, lgbm, catboost, random_forest, extratrees, gboost, knn, svr, lasso, elasticnet, gpr, hgb, mlp.")
+
+from itertools import product
+
+def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
+    """
+    Estimate the total number of model fits for a given param grid and CV.
+    Prints total combinations, total CV fits, and rough computational cost.
+
+    Args:
+        param_grid (dict): parameter grid as used in GridSearchCV
+        cv (int): number of CV folds
+        n_jobs (int): parallel jobs (for estimation)
+    """
+    total_combinations = 1
+    for k, v in param_grid.items():
+        if isinstance(v, (list, tuple, np.ndarray)):
+            total_combinations *= len(v)
+        else:
+            total_combinations *= 1
+
+    total_cv_fits = total_combinations * cv
+    effective_jobs = max(1, n_jobs)
 
 
-def get_classification_model_registry() -> Dict[str, Dict[str, Any]]:
-    """
-    Registry of supported classification models with default configs.
-    
-    Returns:
-        Dictionary mapping model names to their configurations
-    """
-    return {
-        "random_forest": {
-            "factory": lambda: RandomForestClassifier(
-                n_estimators=100, random_state=42, n_jobs=-1
-            ),
-            "needs_scaling": False,
-            "param_grid": {
-                "n_estimators": [100, 200],
-                "max_depth": [10, 20, None],
-                "min_samples_leaf": [1, 2, 4],
-            },
-            "notes": "Fast, good baseline, handles imbalanced classes well",
-        },
-        "extra_trees": {
-            "factory": lambda: ExtraTreesClassifier(
-                n_estimators=100, random_state=42, n_jobs=-1
-            ),
-            "needs_scaling": False,
-            "param_grid": {
-                "n_estimators": [100, 200],
-                "max_depth": [10, 20, None],
-                "min_samples_leaf": [1, 2, 4],
-            },
-            "notes": "Similar to RF but faster training",
-        },
-        "gradient_boosting": {
-            "factory": lambda: GradientBoostingClassifier(
-                n_estimators=100, random_state=42
-            ),
-            "needs_scaling": False,
-            "param_grid": {
-                "n_estimators": [100, 200],
-                "learning_rate": [0.01, 0.1],
-                "max_depth": [3, 5, 7],
-                "subsample": [0.8, 1.0],
-            },
-            "notes": "Sequential boosting, slower but often best performance",
-        },
-        "xgboost": {
-            "factory": _get_xgboost_classifier,
-            "needs_scaling": False,
-            "param_grid": {
-                "max_depth": [3, 5, 7],
-                "learning_rate": [0.01, 0.1],
-                "n_estimators": [100, 300],
-                "subsample": [0.8, 1.0],
-            },
-            "notes": "Fast gradient boosting, handles imbalanced classes",
-        },
-        "lightgbm": {
-            "factory": _get_lightgbm_classifier,
-            "needs_scaling": False,
-            "param_grid": {
-                "max_depth": [3, 5, 7],
-                "learning_rate": [0.01, 0.1],
-                "n_estimators": [100, 300],
-                "subsample": [0.8, 1.0],
-            },
-            "notes": "Very fast, memory efficient",
-        },
-        "logistic": {
-            "factory": lambda: LogisticRegression(
-                random_state=42, max_iter=5000
-            ),
-            "needs_scaling": True,
-            "param_grid": {
-                "C": [0.01, 0.1, 1.0, 10.0],
-                "penalty": ["l2"],
-            },
-            "notes": "Interpretable baseline, fast, provides probabilities",
-        },
-        "svc": {
-            "factory": lambda: SVC(
-                cache_size=1000, probability=True, random_state=42
-            ),
-            "needs_scaling": True,
-            "param_grid": {
-                "C": [0.1, 1.0, 10.0],
-                "gamma": ["scale", "auto"],
-                "kernel": ["rbf"],
-            },
-            "notes": "Support Vector Classifier, SLOW on large datasets, needs scaling",
-        },
-    }
-    # TODO: Consider adding CatBoost when dealing with categorical molecular features
-    # TODO: Add HistGradientBoosting variants for very large datasets (>50k samples)
-    # TODO: Consider stacking/voting ensembles for production-grade models
+    print(f"🔢 Grid Size Estimation")
+    print(f"{'Total combinations:':25s} {total_combinations:,}")
+    print(f"{'CV folds:':25s} {cv}")
+    print(f"{'Total model fits:':25s} {total_cv_fits:,}")
+    print(f"{'Parallel jobs (n_jobs):':25s} {effective_jobs}")
+    print(f"{'Effective serial fits:':25s} {int(total_cv_fits / effective_jobs):,}")
+    print(f"Expected time grows linearly with total_cv_fits.")
+    print("You can use mode='minimal' or RandomizedSearchCV for faster tuning.")
 
 
 def train_qsar_model(
     X: pd.DataFrame,
     y: pd.Series,
-    model_type: str = "xgboost",  # 'xgboost', 'random_forest', 'lasso', 'svr', 'lgbm'
+    model_type: str = "xgboost",  # 'xgboost', 'random_forest', 'lasso', 'svr', 'lgbm', 'catboost', 'elasticnet', 'extratrees', 'gboost', 'knn', 'gpr', 'hgb', 'mlp'
     run_rfe: bool = False,
     transform_target: bool = True,
-    transform_method: Optional[str] = None,  # 'quantile_uniform', 'quantile_normal', 'yeojohnson', 'log1p', 'sqrt', None
+    transform_method: Optional[str] = None,
     tune: bool = True,
     random_state: int = 42,
-    verbose: bool = True,
+    verbose: int = 1,  # 0: silent, 1: normal, 2: detailed
     reg_params: Optional[Dict[str, Any]] = None,
 ) -> Any:
     """
-    Advanced QSAR model training with automatic preprocessing and target transformation.
-
-    Implements smart scaler selection (kurtosis-based), automatic target transformation,
-    optional RFE feature selection, hyperparameter tuning via GridSearchCV, and optional
-    regularization parameter control.
-
-    Parameters:
-    - X: Feature matrix (pandas DataFrame)
-    - y: Target variable (pandas Series)
-    - model_type: Model algorithm - 'xgboost', 'random_forest', 'lasso', 'svr', 'lgbm'
-    - run_rfe: If True, apply Recursive Feature Elimination before training
-    - transform_target: If True, apply target transformation
-    - transform_method: Target transformation method ('quantile_uniform', 'quantile_normal',
-                        'yeojohnson', 'log1p', 'sqrt', None)
-    - tune: If True, perform GridSearchCV hyperparameter tuning
-    - random_state: Random seed for reproducibility
-    - verbose: If True, print progress information
-    - reg_params: Optional dictionary of regularization parameters or other estimator kwargs.
-        * If a value is a scalar, it is applied to the estimator with `set_params`.
-        * If a value is a list, it is merged into the `param_grid` for GridSearchCV.
-
-    Returns:
-    - Trained model (GridSearchCV object if tune=True, else fitted pipeline)
+    Advanced QSAR model training with robust preprocessing and optional hyperparameter tuning.
+    Compatible with XGBoost, LightGBM, RandomForest, Lasso, and SVR.
     """
+
+    import time, warnings, logging
     from sklearn.pipeline import Pipeline
     from sklearn.compose import TransformedTargetRegressor
     from sklearn.feature_selection import VarianceThreshold, RFE
     from sklearn.preprocessing import (
-        RobustScaler,
-        StandardScaler,
-        PowerTransformer,
-        QuantileTransformer,
-        FunctionTransformer,
+        RobustScaler, StandardScaler, PowerTransformer,
+        QuantileTransformer, FunctionTransformer
     )
-    from sklearn.model_selection import GridSearchCV
+    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
+    from sklearn.utils.validation import check_X_y
     from xgboost import XGBRegressor
     from lightgbm import LGBMRegressor
 
-    import warnings
     warnings.filterwarnings("ignore")
-
-    import logging
     logging.getLogger("xgboost").setLevel(logging.ERROR)
     logging.getLogger("lightgbm").setLevel(logging.ERROR)
 
-    # 1. Radical NaN cleanup - only keep complete cases in y
-    mask = y.notnull()
-    X_clean = X[mask].copy()
-    y_clean = y[mask].copy()
+    # ------------------------------------------------------------
+    # 1. Limpieza inicial y validación de entrada
+    # ------------------------------------------------------------
+    # Detect dynamically which parameter exists, i dont like this ugly patch
+    import inspect
 
+    if "force_all_finite" in inspect.signature(check_X_y).parameters:
+        X, y = check_X_y(X, y, force_all_finite="allow-nan")
+    else:
+        X, y = check_X_y(X, y, ensure_all_finite=False)
+    mask = ~pd.isna(y)
+    X_clean, y_clean = X[mask], y[mask]
     if len(y_clean) == 0:
-        raise ValueError("All y values are NaN - cannot train model")
+        raise ValueError("All target values are NaN; cannot train model.")
 
-    if verbose:
-        print(f"[train_qsar_model] Training samples after NaN cleanup: {len(y_clean)}")
+    if verbose >= 1:
+        print(f"[train_qsar_model] Training samples after cleanup: {len(y_clean)}")
 
-    # 2. Kurtosis-based scaler selection
-    avg_kurt = X_clean.apply(lambda col: col.kurt()).mean()
+    # ------------------------------------------------------------
+    # 2. Escalado inteligente por curtosis
+    # ------------------------------------------------------------
+    avg_kurt = pd.DataFrame(X_clean).kurt().mean()
     scaler = RobustScaler() if avg_kurt > 3 else StandardScaler()
-    scaler_name = "RobustScaler" if avg_kurt > 3 else "StandardScaler"
-    if verbose:
-        print(f"[train_qsar_model] Avg kurtosis: {avg_kurt:.2f} -> using {scaler_name}")
+    if verbose >= 1:
+        print(f"[train_qsar_model] Avg kurtosis={avg_kurt:.2f} → using {'RobustScaler' if avg_kurt > 3 else 'StandardScaler'}")
 
-    # 3. Define base estimator and param grid
+    # ------------------------------------------------------------
+    # 3. Selección de modelo y grilla
+    # ------------------------------------------------------------
     model_type = model_type.lower()
+    # if i want to use other key names later, i can map them here. Like xgb, lgbm, rf, etc.
+
+    model_aliases = {
+        "xgb": "xgboost",
+        "lgb": "lgbm",
+        "rf": "random_forest"
+    }
+    if model_type in model_aliases:
+        model_type = model_aliases[model_type]
+    else:
+        model_type = model_type
 
     if model_type == "xgboost":
         base_estimator = XGBRegressor(
-            random_state=random_state, n_jobs=-1, tree_method="hist"
+            random_state=random_state, n_jobs=-1, tree_method="hist",
+            objective="reg:squarederror", booster="gbtree",
+            reg_lambda=1.0, reg_alpha=0.0, gamma=0.0
         )
         param_grid = {
-            "max_depth": [3, 5, 7],
-            "learning_rate": [0.01, 0.1],
-            "n_estimators": [100, 300],
-            "subsample": [0.8, 1.0],
+            "max_depth": [3, 5, 7, 10],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "n_estimators": [200, 500, 1000],
+            "subsample": [0.6, 0.8, 1.0],
+            "colsample_bytree": [0.6, 0.8, 1.0],
+            "reg_lambda": [0.5, 1.0, 2.0],
+            "reg_alpha": [0.0, 0.1, 0.5],
+            "min_child_weight": [1, 3, 5],
         }
     elif model_type == "random_forest":
-        base_estimator = RandomForestRegressor(random_state=random_state, n_jobs=-1)
+        from sklearn.ensemble import RandomForestRegressor
+        base_estimator = RandomForestRegressor(random_state=random_state, n_jobs=-1, bootstrap=True)
         param_grid = {
-            "n_estimators": [100, 200],
-            "max_depth": [10, 20, None],
-            "min_samples_leaf": [1, 2, 4],
+            "n_estimators": [200, 500, 800],
+            "max_depth": [None, 10, 20, 40],
+            "min_samples_split": [2, 5, 10],
+            "min_samples_leaf": [1, 2, 5],
+            "max_features": ["sqrt", "log2", 0.8],
         }
     elif model_type == "lasso":
-        base_estimator = Lasso(random_state=random_state, max_iter=5000)
-        param_grid = {"alpha": [0.01, 0.1, 1.0, 10.0]}
+        from sklearn.linear_model import Lasso
+        base_estimator = Lasso(random_state=random_state, max_iter=10000)
+        param_grid = {"alpha": [1e-3, 1e-2, 1e-1, 1, 10], "tol": [1e-3, 1e-4]}
     elif model_type == "svr":
-        base_estimator = SVR(cache_size=1000)
-        param_grid = {"C": [0.1, 1.0, 10.0], "epsilon": [0.01, 0.1], "kernel": ["rbf"]}
-    elif model_type == "lgbm":
-        base_estimator = LGBMRegressor(random_state=random_state, n_jobs=-1)
+        from sklearn.svm import SVR
+        base_estimator = SVR(cache_size=2000)
         param_grid = {
+            "C": [0.1, 1.0, 10.0, 100.0],
+            "epsilon": [0.01, 0.1, 0.2],
+            "kernel": ["rbf", "poly"],
+            "degree": [2, 3, 4],
+        }
+    elif model_type == "lgbm":
+        base_estimator = LGBMRegressor(
+            random_state=random_state, n_jobs=-1, objective="regression",
+            boosting_type="gbdt"
+        )
+        param_grid = {
+            "num_leaves": [31, 63, 127],
+            "max_depth": [-1, 10, 20],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "n_estimators": [200, 500, 1000],
+            "subsample": [0.7, 0.9, 1.0],
+            "colsample_bytree": [0.7, 0.9, 1.0],
+            "min_child_samples": [5, 10, 20],
+        }
+    elif model_type == "catboost":
+        from catboost import CatBoostRegressor
+        base_estimator = CatBoostRegressor(
+            random_state=random_state,
+            thread_count=-1,
+            loss_function="RMSE",
+            verbose=0,
+            allow_writing_files=False,
+        )
+        param_grid = {
+            "depth": [4, 6, 8, 10],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "iterations": [500, 1000, 1500],
+            "l2_leaf_reg": [1, 3, 5, 7],
+            "bagging_temperature": [0, 0.5, 1],
+        }
+    elif model_type == "elasticnet":
+        from sklearn.linear_model import ElasticNet
+        base_estimator = ElasticNet(random_state=random_state, max_iter=10000)
+        param_grid = {
+            "alpha": [1e-3, 1e-2, 1e-1, 1, 10],
+            "l1_ratio": [0.2, 0.5, 0.8],
+        }
+    elif model_type == "extratrees":
+        from sklearn.ensemble import ExtraTreesRegressor
+        base_estimator = ExtraTreesRegressor(
+            random_state=random_state,
+            n_jobs=-1,
+            bootstrap=False,
+        )
+        param_grid = {
+            "n_estimators": [300, 600, 1000],
+            "max_depth": [None, 10, 30],
+            "min_samples_leaf": [1, 2, 4],
+            "max_features": ["sqrt", "log2", 0.8],
+        }
+    elif model_type == "gboost":
+        from sklearn.ensemble import GradientBoostingRegressor
+        base_estimator = GradientBoostingRegressor(random_state=random_state)
+        param_grid = {
+            "n_estimators": [200, 500, 1000],
+            "learning_rate": [0.01, 0.05, 0.1],
             "max_depth": [3, 5, 7],
-            "learning_rate": [0.01, 0.1],
-            "n_estimators": [100, 300],
-            "subsample": [0.8, 1.0],
+            "subsample": [0.7, 1.0],
+        }
+    elif model_type == "knn":
+        from sklearn.neighbors import KNeighborsRegressor
+        base_estimator = KNeighborsRegressor(n_jobs=-1)
+        param_grid = {
+            "n_neighbors": [3, 5, 7, 11],
+            "weights": ["uniform", "distance"],
+            "p": [1, 2],  # 1=Manhattan, 2=Euclidean
+        }
+    elif model_type == "gpr":
+        from sklearn.gaussian_process import GaussianProcessRegressor
+        from sklearn.gaussian_process.kernels import RBF, ConstantKernel as C
+        kernel = C(1.0, (1e-3, 1e3)) * RBF(length_scale=1.0)
+        base_estimator = GaussianProcessRegressor(kernel=kernel, alpha=1e-6, normalize_y=True)
+        param_grid = {
+            "alpha": [1e-6, 1e-4, 1e-2],
+            "kernel": [C(1.0) * RBF(0.5), C(1.0) * RBF(1.0)],
+        }
+    elif model_type == "hgb":
+        from sklearn.ensemble import HistGradientBoostingRegressor
+        base_estimator = HistGradientBoostingRegressor(random_state=random_state)
+        param_grid = {
+            "max_depth": [3, 5, 10],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "max_iter": [200, 500, 1000],
+            "l2_regularization": [0.0, 0.1, 0.5],
+        }
+    elif model_type == "mlp":
+        from sklearn.neural_network import MLPRegressor
+        base_estimator = MLPRegressor(random_state=random_state, max_iter=1000)
+        param_grid = {
+            "hidden_layer_sizes": [(64, 32), (128, 64, 32)],
+            "activation": ["relu", "tanh"],
+            "alpha": [1e-4, 1e-3, 1e-2],
+            "learning_rate_init": [1e-3, 5e-3],
         }
     else:
-        raise ValueError(
-            f"Unknown model_type: {model_type}. Use 'xgboost', 'random_forest', 'lasso', 'svr' or 'lgbm'"
-        )
+        raise ValueError(f"Unknown model_type: {model_type}")
 
-    if verbose:
-        print(f"[train_qsar_model] Model type: {model_type}")
-
-    # Apply reg_params: scalar values set on estimator; list values merged into param_grid
+    # ------------------------------------------------------------
+    # 4. Aplicar parámetros personalizados (reg_params)
+    # ------------------------------------------------------------
     if reg_params:
-        for param_name, param_value in reg_params.items():
-            if isinstance(param_value, list):
-                # merge or replace param grid entry
-                param_grid[param_name] = param_value
+        for k, v in reg_params.items():
+            if isinstance(v, list):
+                param_grid[k] = v
             else:
-                # try to set as fixed estimator parameter
                 try:
-                    base_estimator.set_params(**{param_name: param_value})
-                except Exception:
-                    # If set_params fails, ignore and keep behavior explicit
-                    if verbose:
-                        print(f"[train_qsar_model] Warning: could not set parameter '{param_name}' on estimator")
+                    base_estimator.set_params(**{k: v})
+                except Exception and verbose >= 2:
+                    print(f"[train_qsar_model] Could not set {k}={v}")
 
-    # 4. Build feature pipeline
-    pipeline_steps = [("variance_filter", VarianceThreshold(threshold=0.01))]
-
-    needs_scaling = model_type in ["lasso", "svr"]
-    if needs_scaling:
+    # ------------------------------------------------------------
+    # 5. Pipeline de características (varianza, escalado, RFE opcional)
+    # ------------------------------------------------------------
+    from sklearn.feature_selection import VarianceThreshold, RFE
+    pipeline_steps = [("variance", VarianceThreshold(0.01))]
+    if model_type in ["lasso", "svr"]:
         pipeline_steps.append(("scaler", scaler))
-        if verbose:
-            print(f"[train_qsar_model] Scaling enabled for {model_type}")
-
     if run_rfe:
-        if model_type in ["xgboost", "random_forest"]:
-            rfe_estimator = RandomForestRegressor(
-                n_estimators=50, max_depth=5, random_state=random_state, n_jobs=-1
-            )
-        else:
-            rfe_estimator = base_estimator
-
-        n_features_to_select = max(int(X_clean.shape[1] * 0.5), 10)
-        rfe = RFE(estimator=rfe_estimator, n_features_to_select=n_features_to_select, step=0.1)
-        pipeline_steps.append(("rfe", rfe))
-        if verbose:
-            print(
-                f"[train_qsar_model] RFE enabled - selecting {n_features_to_select} features from {X_clean.shape[1]}"
-            )
-
+        selector = RFE(
+            estimator=base_estimator,
+            n_features_to_select=max(int(X_clean.shape[1]*0.5), 10),
+            step=0.1
+        )
+        pipeline_steps.append(("rfe", selector))
     pipeline_steps.append(("regressor", base_estimator))
     feature_pipeline = Pipeline(pipeline_steps)
 
-    # 5. Target transformation
-    target_transformer = None
-    transformer_name = "None"
+    # ------------------------------------------------------------
+    # 6. Transformación del target
+    # ------------------------------------------------------------
+    transformer = None
     if transform_target:
         if transform_method == "quantile_uniform":
-            target_transformer = QuantileTransformer(
-                output_distribution="uniform",
-                n_quantiles=min(len(y_clean), 500),
-                random_state=random_state,
-            )
-            transformer_name = "QuantileTransformer (uniform)"
+            transformer = QuantileTransformer(output_distribution="uniform", n_quantiles=min(len(y_clean),500))
         elif transform_method == "quantile_normal":
-            target_transformer = QuantileTransformer(
-                output_distribution="normal",
-                n_quantiles=min(len(y_clean), 500),
-                random_state=random_state,
-            )
-            transformer_name = "QuantileTransformer (normal)"
+            transformer = QuantileTransformer(output_distribution="normal", n_quantiles=min(len(y_clean),500))
         elif transform_method == "yeojohnson":
-            target_transformer = PowerTransformer(method="yeo-johnson")
-            transformer_name = "Yeo-Johnson"
+            transformer = PowerTransformer(method="yeo-johnson")
         elif transform_method == "log1p":
-            target_transformer = FunctionTransformer(func=np.log1p, inverse_func=np.expm1)
-            transformer_name = "Log1p"
+            transformer = FunctionTransformer(np.log1p, np.expm1)
         elif transform_method == "sqrt":
-            target_transformer = FunctionTransformer(func=np.sqrt, inverse_func=lambda x: np.power(x, 2))
-            transformer_name = "Square Root"
-        elif transform_method is None:
-            target_transformer = None
-            transformer_name = "None"
-        else:
-            raise ValueError(
-                f"Unknown transform_method: {transform_method}. Use 'quantile_uniform', 'quantile_normal', 'yeojohnson', 'log1p', or None"
-            )
+            transformer = FunctionTransformer(np.sqrt, lambda x: np.power(x,2))
+    model = TransformedTargetRegressor(regressor=feature_pipeline, transformer=transformer) if transformer else feature_pipeline
 
-    if verbose:
-        print(f"[train_qsar_model] Target transformer: {transformer_name}")
-
-    if target_transformer is not None:
-        model = TransformedTargetRegressor(regressor=feature_pipeline, transformer=target_transformer)
-    else:
-        model = feature_pipeline
-
-    # 6. GridSearchCV for hyperparameter tuning
+    # ------------------------------------------------------------
+    # 7. Tuning de hiperparámetros
+    # ------------------------------------------------------------
     if tune and param_grid:
-        if verbose:
-            print(f"[train_qsar_model] GridSearchCV tuning enabled with {len(param_grid)} hyperparameters")
-
-        if target_transformer is not None:
-            prefixed_grid = {f"regressor__regressor__{k}": v for k, v in param_grid.items()}
-        else:
-            prefixed_grid = {f"regressor__{k}": v for k, v in param_grid.items()}
-
-        cv_model = GridSearchCV(
-            model,
-            param_grid=prefixed_grid,
-            cv=5,
-            scoring="neg_mean_squared_error",
-            n_jobs=-1,
-            verbose=0,
-        )
+        pref = "regressor__regressor__" if transformer else "regressor__"
+        grid = {f"{pref}{k}": v for k,v in param_grid.items()}
+        search_type = RandomizedSearchCV if reg_params and reg_params.get("search") == "random" else GridSearchCV
+        search = search_type(model, param_distributions=grid if search_type==RandomizedSearchCV else grid,
+                             cv=5, scoring="neg_mean_squared_error", n_jobs=-1,
+                             verbose=(1 if verbose>=2 else 0), n_iter=30 if search_type==RandomizedSearchCV else None)
+        final_model = search
     else:
-        cv_model = model
+        final_model = model
 
-    # 7. Fit and time
-    if verbose:
-        print(f"[train_qsar_model] Starting training...")
-    start_time = time.perf_counter()
-    cv_model.fit(X_clean, y_clean)
-    elapsed = time.perf_counter() - start_time
+    # ------------------------------------------------------------
+    # 8. Entrenamiento
+    # ------------------------------------------------------------
+    if verbose >= 1:
+        print(f"[train_qsar_model] Training {model_type} model...")
+    t0 = time.perf_counter()
+    final_model.fit(X_clean, y_clean)
+    elapsed = time.perf_counter() - t0
+    if verbose >= 1:
+        print(f"[train_qsar_model] Done in {elapsed:.2f}s")
+    if hasattr(final_model, "best_params_") and verbose >= 2:
+        print("[train_qsar_model] Best params:", final_model.best_params_)
 
-    if verbose:
-        print(f"[train_qsar_model] [OK] Training completed in {elapsed:.2f}s")
+    return final_model
 
-    if tune and param_grid and hasattr(cv_model, "best_params_") and verbose:
-        print(f"[train_qsar_model] Best params: {cv_model.best_params_}")
-        print(f"[train_qsar_model] Best CV score (neg_MSE): {cv_model.best_score_:.4f}")
-
-    return cv_model
 
 def _get_model_instance(model_type: str, **kwargs):
     """
@@ -1041,10 +1176,17 @@ def cross_validate_model(
     model: Any,
     X: pd.DataFrame,
     y: pd.Series,
-    cv: int = 5,
+    cv = 5, # KFold(n_splits=5, shuffle=True, random_state=42) is also allowed and means 5-fold CV with shuffling
+    kfold_shuffle: bool = True,
     return_train_score: bool = True,
+    verbose: int = 1,
+    return_estimator: bool = True,
 ) -> Dict[str, pd.DataFrame]:
-    
+    import numpy as np
+    import pandas as pd
+    import time
+
+   
     # 1. Diccionario corregido para compatibilidad
     scoring = {
         "r2": "r2",
@@ -1053,6 +1195,13 @@ def cross_validate_model(
         "neg_mape": "neg_mean_absolute_percentage_error",
         "explained_variance": "explained_variance",
     }
+
+    start_time = time.time()
+
+    # if the cv is an integer, create a KFold with shuffling if specified
+    from sklearn.model_selection import KFold, cross_validate
+    if isinstance(cv, int):
+        cv = KFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42)
 
     cv_results = cross_validate(
         model,
@@ -1063,10 +1212,15 @@ def cross_validate_model(
         n_jobs=-1,
         return_train_score=return_train_score,
         return_estimator=True,
+        verbose=verbose,
+        pre_dispatch="2*n_jobs",
     )
 
     results = {}
     metrics = list(scoring.keys())
+
+    time_elapsed = time.time() - start_time
+    print(f"\nCross-validation {cv} completed in {time_elapsed:.2f} seconds.\n")
 
     for metric in metrics:
         # 2. Lógica de signo mejorada
@@ -1076,8 +1230,11 @@ def cross_validate_model(
         test_scores = -cv_results[f"test_{metric}"] if should_invert else cv_results[f"test_{metric}"]
         train_scores = -cv_results[f"train_{metric}"] if should_invert else cv_results[f"train_{metric}"]
 
+        n_folds = cv.get_n_splits() if hasattr(cv, "get_n_splits") else cv
+
+
         df_metric = pd.DataFrame({
-            "fold": range(1, cv + 1),
+            "fold": range(1, n_folds + 1),
             "train_score": train_scores,
             "test_score": test_scores,
         })
@@ -1086,46 +1243,46 @@ def cross_validate_model(
         results[clean_name] = df_metric
 
     # RESUMEN COMPLETO
-    print(f"{'=' * 60}")
     print(f"CV COMPLETO ({cv}-fold) - {type(model).__name__}")
-    print(f"{'=' * 60}")
+
+
 
     summary = pd.DataFrame(
         {
             "Metric": ["R²", "RMSE", "MAE", "MAPE(%)", "Expl.Var"],
             "Test_Mean": [
-                results["r2"]["test_score"].mean().round(4),
-                results["rmse"]["test_score"].mean().round(4),
-                results["mae"]["test_score"].mean().round(4),
-                results["mape"]["test_score"].mean().round(4) * 100,
-                results["explained_variance"]["test_score"].mean().round(4),
+                results["r2"]["test_score"].mean(),
+                results["rmse"]["test_score"].mean(),
+                results["mae"]["test_score"].mean(),
+                results["mape"]["test_score"].mean() * 100,
+                results["explained_variance"]["test_score"].mean(),
             ],
             "Test_Std": [
-                results["r2"]["test_score"].std().round(4),
-                results["rmse"]["test_score"].std().round(4),
-                results["mae"]["test_score"].std().round(4),
-                results["mape"]["test_score"].std().round(4) * 100,
-                results["explained_variance"]["test_score"].std().round(4),
+                results["r2"]["test_score"].std(),
+                results["rmse"]["test_score"].std(),
+                results["mae"]["test_score"].std(),
+                results["mape"]["test_score"].std() * 100,
+                results["explained_variance"]["test_score"].std(),
             ],
             "Train_Mean": [
-                results["r2"]["train_score"].mean().round(4),
-                results["rmse"]["train_score"].mean().round(4),
-                results["mae"]["train_score"].mean().round(4),
-                results["mape"]["train_score"].mean().round(4) * 100,
-                results["explained_variance"]["train_score"].mean().round(4),
+                results["r2"]["train_score"].mean(),
+                results["rmse"]["train_score"].mean(),
+                results["mae"]["train_score"].mean(),
+                results["mape"]["train_score"].mean() * 100,
+                results["explained_variance"]["train_score"].mean(),
             ],
             "Overfitting(Gap)": [
-                results["r2"]["train_score"].mean().round(4)
-                - results["r2"]["test_score"].mean().round(4),
+                results["r2"]["train_score"].mean()
+                - results["r2"]["test_score"].mean(),
                 "-",
                 "-",
                 "-",
                 "-",
             ],
         }
-    ).round(4)
+    )
 
-    print(summary.to_string(index=False))
+    #print(summary.to_string(index=False))
 
     # QSAR-specific metrics
     print("QSAR Quality Metrics:")
@@ -1147,31 +1304,91 @@ def optimize_in_memory(
     model_type: str,
     cv: int = 5,
     scoring: str = "neg_mean_squared_error",
+    param_grid: Dict = None,
+    verbose: bool = True,
 ) -> Tuple[Any, Dict]:
     """
-    Optimize model ALREADY IN MEMORY with grid search.
+    Optimize a model ALREADY in memory using GridSearchCV.
+
+    Compatible with Pipeline, TransformedTargetRegressor and direct estimators.
 
     Args:
-        model: Model trained in memory
-        X_train, y_train: Data for optimization
-        model_type: Type for grid search (e.g.: 'xgboost')
+        model: Pretrained model object (can be Pipeline, TTR, etc.)
+        X_train, y_train: Training data
+        model_type: Type for param grid defaults ('xgboost', 'random_forest', etc.)
+        cv: Number of folds for cross-validation
+        scoring: Scoring metric for optimization
+        param_grid: Optional custom parameter grid
+        verbose: Whether to print progress
 
     Returns:
-        (optimized model, best parameters)
-
-    Example:
-        model_opt, params = optimize_in_memory(model, X_train, y_train, "xgboost")
+        (optimized_model, best_params)
     """
-    print(f"Optimizando {type(model).__name__} en memoria...")
 
-    # Usa grid search con tus funciones existentes
-    param_grid = get_default_params(model_type)
-    grid_model, best_params = grid_search_cv(
-        X_train, y_train, model_type, param_grid, cv=cv, scoring=scoring
+    from typing import Any, Dict, Tuple
+    from sklearn.model_selection import GridSearchCV
+    from sklearn.pipeline import Pipeline
+    from sklearn.compose import TransformedTargetRegressor
+    import numpy as np
+
+    print(f"\n🔍 Optimizing in-memory model ({model_type}) with GridSearchCV...")
+
+    # ===============================================================
+    # 1. Desempaquetar el modelo hasta el estimador base
+    # ===============================================================
+    base_model = model
+    if hasattr(model, "best_estimator_"):
+        base_model = model.best_estimator_
+    if isinstance(base_model, TransformedTargetRegressor):
+        base_model = base_model.regressor_
+    if isinstance(base_model, Pipeline):
+        if "regressor" in base_model.named_steps:
+            base_model = base_model.named_steps["regressor"]
+
+    # ===============================================================
+    # 2. Obtener la grilla de parámetros (si no se pasa)
+    # ===============================================================
+    if param_grid is None:
+        param_grid = get_default_params(model_type)
+        if verbose:
+            print(f"[optimize_in_memory] Using default param grid for {model_type}")
+    else:
+        if verbose:
+            print(f"[optimize_in_memory] Using custom param grid ({len(param_grid)} params)")
+
+    # ===============================================================
+    # 3. Preparar grilla con prefijo si es Pipeline
+    # ===============================================================
+    if isinstance(model, Pipeline):
+        param_grid = {f"regressor__{k}": v for k, v in param_grid.items()}
+    elif isinstance(model, TransformedTargetRegressor):
+        param_grid = {f"regressor__regressor__{k}": v for k, v in param_grid.items()}
+
+    # ===============================================================
+    # 4. Ejecutar GridSearchCV
+    # ===============================================================
+    grid = GridSearchCV(
+        model,
+        param_grid=param_grid,
+        scoring=scoring,
+        cv=cv,
+        n_jobs=-1,
+        verbose=1 if verbose else 0,
+        return_train_score=True,
+
     )
 
-    print(f"Optimización completa. Mejores params: {best_params}")
-    return grid_model, best_params
+    grid.fit(X_train, y_train)
+
+    best_params = grid.best_params_
+    best_score = grid.best_score_
+
+    if verbose:
+        print("\nOptimization complete.")
+        print(f"  Best CV score ({scoring}): {best_score:.4f}")
+        print(f"  Best params: {best_params}")
+
+    return grid, best_params
 
 
 def optimize_model(
@@ -2324,7 +2541,7 @@ def cross_validate_classification(
                 results["roc_auc"]["train_score"].mean() - results["roc_auc"]["test_score"].mean(),
             ],
         }
-    ).round(4)
+    )
 
     print(summary.to_string(index=False))
 

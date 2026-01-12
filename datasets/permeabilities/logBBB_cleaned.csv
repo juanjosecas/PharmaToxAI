@@ -54,19 +54,19 @@
 56,"(e)-n-[2-(2-methylindol-1-yl)ethyl]-3-(3,4,5-trimethoxyphenyl)prop-2-enamide",CC1=CC2=CC=CC=C2N1CCNC(=O)/C=C/C3=CC(=C(C(=C3)OC)OC)OC,COc1cc(/C=C/C(=O)NCCn2c(C)cc3ccccc32)cc(OC)c1OC,-0.52,Low
 57,"6-[2-[4-[(4-fluorophenyl)methyl]piperidin-1-yl]ethylsulfinyl]-3h-1,3-benzoxazol-2-one",C1CN(CCC1CC2=CC=C(C=C2)F)CCS(=O)C3=CC4=C(C=C3)NC(=O)O4,O=c1[nH]c2ccc([S+]([O-])CCN3CCC(Cc4ccc(F)cc4)CC3)cc2o1,-0.52,Low
 58,6-[(2-fluoroacetyl)amino]-n-phenylhexanamide,C1=CC=C(C=C1)NC(=O)CCCCCNC(=O)CF,O=C(CF)NCCCCCC(=O)Nc1ccccc1,-0.51,Low
-59,"(2z,4e,6e,8e)-3,7-dimethyl-9-(2,6,6-trimethylcyclohexen-1-yl)nona-2,4,6,8-tetraenoate",CC1=C(C(CCC1)(C)C)/C=C/C(=C/C=C/C(=C\C(=O)[O-])/C)/C,CC1=C(/C=C/C(C)=C/C=C/C(C)=C\C(=O)[O-])C(C)(C)CCC1,-0.49,Medium
-60,"(2e,4e,6e,8e)-3,7-dimethyl-9-(2,6,6-trimethylcyclohexen-1-yl)nona-2,4,6,8-tetraenoic acid",CC1=C(C(CCC1)(C)C)/C=C/C(=C/C=C/C(=C/C(=O)O)/C)/C,CC1=C(/C=C/C(C)=C/C=C/C(C)=C/C(=O)O)C(C)(C)CCC1,-0.49,Medium
-61,"3-[(2s,3r)-2-(tert-butylcarbamoyl)-3-[4-[(4-chlorophenyl)methoxy]phenyl]-4-oxo-1-azabicyclo[1.1.0]butan-2-yl]-6-chloro-1h-indole-2-carboxylic acid",CC(C)(C)NC(=O)[C@@]1([C@]2(N1C2=O)C3=CC=C(C=C3)OCC4=CC=C(C=C4)Cl)C5=C(NC6=C5C=CC(=C6)Cl)C(=O)O,CC(C)(C)NC(=O)[C@@]1(c2c(C(=O)O)[nH]c3cc(Cl)ccc23)N2C(=O)[C@]21c1ccc(OCc2ccc(Cl)cc2)cc1,-0.46,Medium
-62,"6-[4-methyl-1-(pyrimidin-2-ylmethyl)pyrrolidin-3-yl]-1-(oxan-4-yl)-5h-pyrazolo[3,4-d]pyrimidin-4-one",CC1CN(CC1C2=NC3=C(C=NN3C4CCOCC4)C(=O)N2)CC5=NC=CC=N5,CC1CN(Cc2ncccn2)CC1c1nc(=O)c2cnn(C3CCOCC3)c2[nH]1,-0.4,Medium
-63,"n-(5-methyl-1,2,4-oxadiazol-3-yl)-9h-xanthene-9-carboxamide",CC1=NC(=NO1)NC(=O)C2C3=CC=CC=C3OC4=CC=CC=C24,Cc1nc(NC(=O)C2c3ccccc3Oc3ccccc32)no1,-0.4,Medium
-64,n-tert-butyl-1-(1-oxidopyridin-1-ium-4-yl)methanimine oxide,CC(C)(C)/[N+](=C/C1=CC=[N+](C=C1)[O-])/[O-],CC(C)(C)/[N+]([O-])=C/c1cc[n+]([O-])cc1,-0.38,Medium
-65,"4-[6-hydroxy-1-[4-(2-piperidin-1-ylethoxy)phenoxy]naphthalen-2-yl]-n,n-dimethylbenzenesulfonamide",CN(C)S(=O)(=O)C1=CC=C(C=C1)C2=C(C3=C(C=C2)C=C(C=C3)O)OC4=CC=C(C=C4)OCCN5CCCCC5,CN(C)S(=O)(=O)c1ccc(-c2ccc3cc(O)ccc3c2Oc2ccc(OCCN3CCCCC3)cc2)cc1,-0.37,Medium
-66,"[(2r,9s)-2-carbamoyl-9-tricyclo[9.4.0.03,8]pentadeca-1(15),3,5,7,11,13-hexaenyl] acetate",CC(=O)O[C@H]1CC2=CC=CC=C2[C@H](C3=CC=CC=C13)C(=O)N,CC(=O)O[C@H]1Cc2ccccc2C(C(N)=O)c2ccccc21,-0.34,Medium
-67,(5s)-1-methyl-5-pyridin-3-ylpyrrolidin-2-one,CN1[C@@H](CCC1=O)C2=CN=CC=C2,CN1C(=O)CC[C@H]1c1cccnc1,-0.32,Medium
-68,"[4,12-diacetyloxy-15-(3-benzamido-2-hydroxy-3-phenylpropanoyl)oxy-1,9-dihydroxy-10,14,17,17-tetramethyl-11-oxo-6-oxatetracyclo[11.3.1.03,10.04,7]heptadec-13-en-2-yl] benzoate",CC1=C2C(C(=O)C3(C(CC4C(C3C(C(C2(C)C)(CC1OC(=O)C(C(C5=CC=CC=C5)NC(=O)C6=CC=CC=C6)O)O)OC(=O)C7=CC=CC=C7)(CO4)OC(=O)C)O)C)OC(=O)C,CC(=O)OC1=C2C(C)C(OC(=O)C(O)C(NC(=O)c3ccccc3)c3ccccc3)CC(O)(C(OC(=O)c3ccccc3)C3C4(OC(C)=O)COC4CC(O)C3(C)C1=O)C2(C)C,-0.3,Medium
-69,"4-[8-(2-fluorophenyl)-2-oxo-1,3-dihydro-1,5-benzodiazepin-4-yl]pyridine-2-carbonitrile",C1C(=NC2=C(C=C(C=C2)C3=CC=CC=C3F)NC1=O)C4=CC(=NC=C4)C#N,N#Cc1cc(C2=Nc3ccc(-c4ccccc4F)cc3NC(=O)C2)ccn1,-0.3,Medium
-70,"1,3-dimethyl-5h-purine-2,6-dione",CN1C2=NC=NC2C(=O)N(C1=O)C,Cn1c(=O)c2[nH]cnc2n(C)c1=O,-0.295,Medium
-71,"1,3-dimethyl-5,7-dihydro-4h-purine-2,6-dione",CN1C2C(C(=O)N(C1=O)C)NC=N2,CN1C(=O)C2N=CNC2N(C)C1=O,-0.29,Medium
+59,"(2z,4e,6e,8e)-3,7-dimethyl-9-(2,6,6-trimethylcyclohexen-1-yl)nona-2,4,6,8-tetraenoate",CC1=C(C(CCC1)(C)C)/C=C/C(=C/C=C/C(=C\C(=O)[O-])/C)/C,CC1=C(/C=C/C(C)=C/C=C/C(C)=C\C(=O)[O-])C(C)(C)CCC1,-0.49,Low
+60,"(2e,4e,6e,8e)-3,7-dimethyl-9-(2,6,6-trimethylcyclohexen-1-yl)nona-2,4,6,8-tetraenoic acid",CC1=C(C(CCC1)(C)C)/C=C/C(=C/C=C/C(=C/C(=O)O)/C)/C,CC1=C(/C=C/C(C)=C/C=C/C(C)=C/C(=O)O)C(C)(C)CCC1,-0.49,Low
+61,"3-[(2s,3r)-2-(tert-butylcarbamoyl)-3-[4-[(4-chlorophenyl)methoxy]phenyl]-4-oxo-1-azabicyclo[1.1.0]butan-2-yl]-6-chloro-1h-indole-2-carboxylic acid",CC(C)(C)NC(=O)[C@@]1([C@]2(N1C2=O)C3=CC=C(C=C3)OCC4=CC=C(C=C4)Cl)C5=C(NC6=C5C=CC(=C6)Cl)C(=O)O,CC(C)(C)NC(=O)[C@@]1(c2c(C(=O)O)[nH]c3cc(Cl)ccc23)N2C(=O)[C@]21c1ccc(OCc2ccc(Cl)cc2)cc1,-0.46,Low
+62,"6-[4-methyl-1-(pyrimidin-2-ylmethyl)pyrrolidin-3-yl]-1-(oxan-4-yl)-5h-pyrazolo[3,4-d]pyrimidin-4-one",CC1CN(CC1C2=NC3=C(C=NN3C4CCOCC4)C(=O)N2)CC5=NC=CC=N5,CC1CN(Cc2ncccn2)CC1c1nc(=O)c2cnn(C3CCOCC3)c2[nH]1,-0.4,Low
+63,"n-(5-methyl-1,2,4-oxadiazol-3-yl)-9h-xanthene-9-carboxamide",CC1=NC(=NO1)NC(=O)C2C3=CC=CC=C3OC4=CC=CC=C24,Cc1nc(NC(=O)C2c3ccccc3Oc3ccccc32)no1,-0.4,Low
+64,n-tert-butyl-1-(1-oxidopyridin-1-ium-4-yl)methanimine oxide,CC(C)(C)/[N+](=C/C1=CC=[N+](C=C1)[O-])/[O-],CC(C)(C)/[N+]([O-])=C/c1cc[n+]([O-])cc1,-0.38,Low
+65,"4-[6-hydroxy-1-[4-(2-piperidin-1-ylethoxy)phenoxy]naphthalen-2-yl]-n,n-dimethylbenzenesulfonamide",CN(C)S(=O)(=O)C1=CC=C(C=C1)C2=C(C3=C(C=C2)C=C(C=C3)O)OC4=CC=C(C=C4)OCCN5CCCCC5,CN(C)S(=O)(=O)c1ccc(-c2ccc3cc(O)ccc3c2Oc2ccc(OCCN3CCCCC3)cc2)cc1,-0.37,Low
+66,"[(2r,9s)-2-carbamoyl-9-tricyclo[9.4.0.03,8]pentadeca-1(15),3,5,7,11,13-hexaenyl] acetate",CC(=O)O[C@H]1CC2=CC=CC=C2[C@H](C3=CC=CC=C13)C(=O)N,CC(=O)O[C@H]1Cc2ccccc2C(C(N)=O)c2ccccc21,-0.34,Low
+67,(5s)-1-methyl-5-pyridin-3-ylpyrrolidin-2-one,CN1[C@@H](CCC1=O)C2=CN=CC=C2,CN1C(=O)CC[C@H]1c1cccnc1,-0.32,Low
+68,"[4,12-diacetyloxy-15-(3-benzamido-2-hydroxy-3-phenylpropanoyl)oxy-1,9-dihydroxy-10,14,17,17-tetramethyl-11-oxo-6-oxatetracyclo[11.3.1.03,10.04,7]heptadec-13-en-2-yl] benzoate",CC1=C2C(C(=O)C3(C(CC4C(C3C(C(C2(C)C)(CC1OC(=O)C(C(C5=CC=CC=C5)NC(=O)C6=CC=CC=C6)O)O)OC(=O)C7=CC=CC=C7)(CO4)OC(=O)C)O)C)OC(=O)C,CC(=O)OC1=C2C(C)C(OC(=O)C(O)C(NC(=O)c3ccccc3)c3ccccc3)CC(O)(C(OC(=O)c3ccccc3)C3C4(OC(C)=O)COC4CC(O)C3(C)C1=O)C2(C)C,-0.3,Low
+69,"4-[8-(2-fluorophenyl)-2-oxo-1,3-dihydro-1,5-benzodiazepin-4-yl]pyridine-2-carbonitrile",C1C(=NC2=C(C=C(C=C2)C3=CC=CC=C3F)NC1=O)C4=CC(=NC=C4)C#N,N#Cc1cc(C2=Nc3ccc(-c4ccccc4F)cc3NC(=O)C2)ccn1,-0.3,Low
+70,"1,3-dimethyl-5h-purine-2,6-dione",CN1C2=NC=NC2C(=O)N(C1=O)C,Cn1c(=O)c2[nH]cnc2n(C)c1=O,-0.295,Low
+71,"1,3-dimethyl-5,7-dihydro-4h-purine-2,6-dione",CN1C2C(C(=O)N(C1=O)C)NC=N2,CN1C(=O)C2N=CNC2N(C)C1=O,-0.29,Low
 72,"8-[4-(5-(123i)iodanylthiophen-2-yl)-4-oxobutyl]-3-methyl-1-phenyl-1,3,8-triazaspiro[4.5]decan-4-one",CN1CN(C2(C1=O)CCN(CC2)CCCC(=O)C3=CC=C(S3)[123I])C4=CC=CC=C4,CN1CN(c2ccccc2)C2(CCN(CCCC(=O)c3ccc([123I])s3)CC2)C1=O,-0.25,Medium
 73,benzamide,C1=CC=C(C=C1)C(=O)N,NC(=O)c1ccccc1,-0.24,Medium
 74,"4-amino-5-chloro-2-methoxy-n-[(3s,4r)-3-methoxypiperidin-4-yl]benzamide",CO[C@H]1CNCC[C@H]1NC(=O)C2=CC(=C(C=C2OC)N)Cl,COc1cc(N)c(Cl)cc1C(=O)N[C@@H]1CCNC[C@@H]1OC,-0.22,Medium
@@ -118,28 +118,28 @@
 120,"[(1s,2s,4r,5s)-9-methyl-3-oxa-9-azatricyclo[3.3.1.02,4]nonan-7-yl] 3-hydroxy-2-phenylpropanoate",CN1[C@H]2CC(C[C@H]1[C@H]3[C@@H]2O3)OC(=O)C(CO)C4=CC=CC=C4,CN1[C@H]2CC(OC(=O)C(CO)c3ccccc3)C[C@H]1[C@H]1O[C@H]12,0.23,Medium
 121,"(e)-n-[2-[2-(trifluoromethyl)indol-1-yl]ethyl]-3-(3,4,5-trimethoxyphenyl)prop-2-enamide",COC1=CC(=CC(=C1OC)OC)/C=C/C(=O)NCCN2C3=CC=CC=C3C=C2C(F)(F)F,COc1cc(/C=C/C(=O)NCCn2c(C(F)(F)F)cc3ccccc32)cc(OC)c1OC,0.23,Medium
 122,10-[2-[(2r)-1-methylpiperidin-2-yl]ethyl]-2-methylsulfanylphenothiazine,CN1CCCC[C@@H]1CCN2C3=CC=CC=C3SC4=C2C=C(C=C4)SC,CSc1ccc2c(c1)N(CC[C@H]1CCCCN1C)c1ccccc1S2,0.24,Medium
-123,"(5ar,9ar)-6-propyl-5a,7,8,9,9a,10-hexahydro-5h-pyrido[2,3-g]quinazolin-2-amine;dihydrochloride",CCCN1CCC[C@H]2[C@H]1CC3=CN=C(N=C3C2)N.Cl.Cl,CCCN1CCC[C@@H]2Cc3nc(N)ncc3C[C@H]21,0.25,Medium
-124,"(2r)-2-bromo-1,1,1,2-tetrafluoroethane",[C@@H](C(F)(F)F)(F)Br,F[C@H](Br)C(F)(F)F,0.27,Medium
-125,"(11s)-6-chloro-11-methyl-10-(3-methylbut-2-enyl)-1,3,10-triazatricyclo[6.4.1.04,13]trideca-4,6,8(13)-triene-2-thione",C[C@H]1CN2C3=C(CN1CC=C(C)C)C=C(C=C3NC2=S)Cl,CC(C)=CCN1Cc2cc(Cl)cc3[nH]c(=S)n(c23)C[C@@H]1C,0.28,Medium
-126,"9-methyl-3-[(2-methylimidazol-1-yl)methyl]-2,3-dihydro-1h-carbazol-4-one",CC1=NC=CN1CC2CCC3=C(C2=O)C4=CC=CC=C4N3C,Cc1nccn1CC1CCc2c(c3ccccc3n2C)C1=O,0.28,Medium
-127,"[5-[2-(dimethylamino)ethyl]-2-(4-methoxyphenyl)-4-oxo-2,3-dihydro-1,5-benzothiazepin-3-yl] acetate",CC(=O)OC1C(SC2=CC=CC=C2N(C1=O)CCN(C)C)C3=CC=C(C=C3)OC,COc1ccc(C2Sc3ccccc3N(CCN(C)C)C(=O)C2OC(C)=O)cc1,0.3,Medium
-128,"[(2s,3s)-5-[2-(dimethylamino)ethyl]-2-(4-methoxyphenyl)-4-oxo-2,3-dihydro-1,5-benzothiazepin-3-yl] acetate",CC(=O)O[C@@H]1[C@@H](SC2=CC=CC=C2N(C1=O)CCN(C)C)C3=CC=C(C=C3)OC,COc1ccc([C@@H]2Sc3ccccc3N(CCN(C)C)C(=O)C2OC(C)=O)cc1,0.3,Medium
-129,"6-[2-[4-[bis(4-fluorophenyl)methylidene]piperidin-1-yl]ethyl]-7-methyl-[1,3]thiazolo[3,2-a]pyrimidin-5-one",CC1=C(C(=O)N2C=CSC2=N1)CCN3CCC(=C(C4=CC=C(C=C4)F)C5=CC=C(C=C5)F)CC3,Cc1nc2sccn2c(=O)c1CCN1CCC(=C(c2ccc(F)cc2)c2ccc(F)cc2)CC1,0.3,Medium
-130,"3-[2-oxo-8-(2-phenylethynyl)-1,3-dihydro-1,5-benzodiazepin-4-yl]benzonitrile",C1C(=NC2=C(C=C(C=C2)C#CC3=CC=CC=C3)NC1=O)C4=CC=CC(=C4)C#N,N#Cc1cccc(C2=Nc3ccc(C#Cc4ccccc4)cc3NC(=O)C2)c1,0.3,Medium
-131,"7-nitro-5-phenyl-1,3-dihydro-1,4-benzodiazepin-2-one",C1C(=O)NC2=C(C=C(C=C2)[N+](=O)[O-])C(=N1)C3=CC=CC=C3,O=C1CN=C(c2ccccc2)c2cc([N+](=O)[O-])ccc2N1,0.32,Medium
-132,(3-ethyl-2-methylquinolin-6-yl)-(4-methoxycyclohexyl)methanone,CCC1=C(N=C2C=CC(=CC2=C1)C(=O)C3CCC(CC3)OC)C,CCc1cc2cc(C(=O)C3CCC(OC)CC3)ccc2nc1C,0.33,Medium
-133,"n-[5-amino-2-(2-methylphenyl)phenyl]-2-[3,5-bis(trifluoromethyl)phenyl]-n,2-dimethylpropanamide",CC1=CC=CC=C1C2=C(C=C(C=C2)N)N(C)C(=O)C(C)(C)C3=CC(=CC(=C3)C(F)(F)F)C(F)(F)F,Cc1ccccc1-c1ccc(N)cc1N(C)C(=O)C(C)(C)c1cc(C(F)(F)F)cc(C(F)(F)F)c1,0.34,Medium
-134,"(4r,4as,7ar,12bs)-4a,9-dihydroxy-3-methyl-2,4,5,6,7a,13-hexahydro-1h-4,12-methanobenzofuro[3,2-e]isoquinolin-7-one",CN1CC[C@]23[C@@H]4C(=O)CC[C@]2([C@H]1CC5=C3C(=C(C=C5)O)O4)O,CN1CC[C@]23c4c5ccc(O)c4OC2C(=O)CC[C@@]3(O)[C@H]1C5,0.35,Medium
-135,"(2r)-2-bromo-2-chloro-1,1,1-trifluoroethane",[C@@H](C(F)(F)F)(Cl)Br,FC(F)(F)[C@H](Cl)Br,0.35,Medium
-136,4-(dimethylamino)-2-[[[2-(hydroxymethyl)quinolin-8-yl]amino]methyl]phenol,CN(C)C1=CC(=C(C=C1)O)CNC2=CC=CC3=C2N=C(C=C3)CO,CN(C)c1ccc(O)c(CNc2cccc3ccc(CO)nc23)c1,0.38,Medium
-137,"(2s,6s)-9-chloro-13-oxa-4-azatetracyclo[12.4.0.02,6.07,12]octadeca-1(18),7(12),8,10,14,16-hexaene",C1[C@H]2[C@H](CN1)C3=C(C=CC(=C3)Cl)OC4=CC=CC=C24,Clc1ccc2c(c1)[C@H]1CNC[C@@H]1c1ccccc1O2,0.39,Medium
-138,2-[2-[4-[(s)-(4-chlorophenyl)-phenylmethyl]piperazin-1-yl]ethoxy]ethanol,C1CN(CCN1CCOCCO)[C@@H](C2=CC=CC=C2)C3=CC=C(C=C3)Cl,OCCOCCN1CCN([C@@H](c2ccccc2)c2ccc(Cl)cc2)CC1,0.39,Medium
-139,3-[(2s)-1-methylpyrrolidin-2-yl]pyridine,CN1CCC[C@H]1C2=CN=CC=C2,CN1CCC[C@H]1c1cccnc1,0.4,Medium
-140,3-(n-ethylanilino)propanenitrile,CCN(CCC#N)C1=CC=CC=C1,CCN(CCC#N)c1ccccc1,0.42,Medium
-141,"(2r)-2-chloro-2-(difluoromethoxy)-1,1,1-trifluoroethane",[C@@H](C(F)(F)F)(OC(F)F)Cl,FC(F)O[C@H](Cl)C(F)(F)F,0.42,Medium
-142,3-(2-phenylethylamino)propanenitrile,C1=CC=C(C=C1)CCNCCC#N,N#CCCNCCc1ccccc1,0.42,Medium
-143,"5-cycloheptyl-13-(dimethylamino)-8-thia-3,5,10-triazatricyclo[7.4.0.02,7]trideca-1(13),2(7),3,9,11-pentaen-6-one",CN(C)C1=C2C3=C(C(=O)N(C=N3)C4CCCCCC4)SC2=NC=C1,CN(C)c1ccnc2sc3c(=O)n(C4CCCCCC4)cnc3c12,0.43,Medium
-144,n-[4-[4-[3-(trifluoromethyl)phenoxy]piperidin-1-yl]butyl]quinoline-4-carboxamide,C1CN(CCC1OC2=CC=CC(=C2)C(F)(F)F)CCCCNC(=O)C3=CC=NC4=CC=CC=C34,O=C(NCCCCN1CCC(Oc2cccc(C(F)(F)F)c2)CC1)c1ccnc2ccccc12,0.48,Medium
+123,"(5ar,9ar)-6-propyl-5a,7,8,9,9a,10-hexahydro-5h-pyrido[2,3-g]quinazolin-2-amine;dihydrochloride",CCCN1CCC[C@H]2[C@H]1CC3=CN=C(N=C3C2)N.Cl.Cl,CCCN1CCC[C@@H]2Cc3nc(N)ncc3C[C@H]21,0.25,High
+124,"(2r)-2-bromo-1,1,1,2-tetrafluoroethane",[C@@H](C(F)(F)F)(F)Br,F[C@H](Br)C(F)(F)F,0.27,High
+125,"(11s)-6-chloro-11-methyl-10-(3-methylbut-2-enyl)-1,3,10-triazatricyclo[6.4.1.04,13]trideca-4,6,8(13)-triene-2-thione",C[C@H]1CN2C3=C(CN1CC=C(C)C)C=C(C=C3NC2=S)Cl,CC(C)=CCN1Cc2cc(Cl)cc3[nH]c(=S)n(c23)C[C@@H]1C,0.28,High
+126,"9-methyl-3-[(2-methylimidazol-1-yl)methyl]-2,3-dihydro-1h-carbazol-4-one",CC1=NC=CN1CC2CCC3=C(C2=O)C4=CC=CC=C4N3C,Cc1nccn1CC1CCc2c(c3ccccc3n2C)C1=O,0.28,High
+127,"[5-[2-(dimethylamino)ethyl]-2-(4-methoxyphenyl)-4-oxo-2,3-dihydro-1,5-benzothiazepin-3-yl] acetate",CC(=O)OC1C(SC2=CC=CC=C2N(C1=O)CCN(C)C)C3=CC=C(C=C3)OC,COc1ccc(C2Sc3ccccc3N(CCN(C)C)C(=O)C2OC(C)=O)cc1,0.3,High
+128,"[(2s,3s)-5-[2-(dimethylamino)ethyl]-2-(4-methoxyphenyl)-4-oxo-2,3-dihydro-1,5-benzothiazepin-3-yl] acetate",CC(=O)O[C@@H]1[C@@H](SC2=CC=CC=C2N(C1=O)CCN(C)C)C3=CC=C(C=C3)OC,COc1ccc([C@@H]2Sc3ccccc3N(CCN(C)C)C(=O)C2OC(C)=O)cc1,0.3,High
+129,"6-[2-[4-[bis(4-fluorophenyl)methylidene]piperidin-1-yl]ethyl]-7-methyl-[1,3]thiazolo[3,2-a]pyrimidin-5-one",CC1=C(C(=O)N2C=CSC2=N1)CCN3CCC(=C(C4=CC=C(C=C4)F)C5=CC=C(C=C5)F)CC3,Cc1nc2sccn2c(=O)c1CCN1CCC(=C(c2ccc(F)cc2)c2ccc(F)cc2)CC1,0.3,High
+130,"3-[2-oxo-8-(2-phenylethynyl)-1,3-dihydro-1,5-benzodiazepin-4-yl]benzonitrile",C1C(=NC2=C(C=C(C=C2)C#CC3=CC=CC=C3)NC1=O)C4=CC=CC(=C4)C#N,N#Cc1cccc(C2=Nc3ccc(C#Cc4ccccc4)cc3NC(=O)C2)c1,0.3,High
+131,"7-nitro-5-phenyl-1,3-dihydro-1,4-benzodiazepin-2-one",C1C(=O)NC2=C(C=C(C=C2)[N+](=O)[O-])C(=N1)C3=CC=CC=C3,O=C1CN=C(c2ccccc2)c2cc([N+](=O)[O-])ccc2N1,0.32,High
+132,(3-ethyl-2-methylquinolin-6-yl)-(4-methoxycyclohexyl)methanone,CCC1=C(N=C2C=CC(=CC2=C1)C(=O)C3CCC(CC3)OC)C,CCc1cc2cc(C(=O)C3CCC(OC)CC3)ccc2nc1C,0.33,High
+133,"n-[5-amino-2-(2-methylphenyl)phenyl]-2-[3,5-bis(trifluoromethyl)phenyl]-n,2-dimethylpropanamide",CC1=CC=CC=C1C2=C(C=C(C=C2)N)N(C)C(=O)C(C)(C)C3=CC(=CC(=C3)C(F)(F)F)C(F)(F)F,Cc1ccccc1-c1ccc(N)cc1N(C)C(=O)C(C)(C)c1cc(C(F)(F)F)cc(C(F)(F)F)c1,0.34,High
+134,"(4r,4as,7ar,12bs)-4a,9-dihydroxy-3-methyl-2,4,5,6,7a,13-hexahydro-1h-4,12-methanobenzofuro[3,2-e]isoquinolin-7-one",CN1CC[C@]23[C@@H]4C(=O)CC[C@]2([C@H]1CC5=C3C(=C(C=C5)O)O4)O,CN1CC[C@]23c4c5ccc(O)c4OC2C(=O)CC[C@@]3(O)[C@H]1C5,0.35,High
+135,"(2r)-2-bromo-2-chloro-1,1,1-trifluoroethane",[C@@H](C(F)(F)F)(Cl)Br,FC(F)(F)[C@H](Cl)Br,0.35,High
+136,4-(dimethylamino)-2-[[[2-(hydroxymethyl)quinolin-8-yl]amino]methyl]phenol,CN(C)C1=CC(=C(C=C1)O)CNC2=CC=CC3=C2N=C(C=C3)CO,CN(C)c1ccc(O)c(CNc2cccc3ccc(CO)nc23)c1,0.38,High
+137,"(2s,6s)-9-chloro-13-oxa-4-azatetracyclo[12.4.0.02,6.07,12]octadeca-1(18),7(12),8,10,14,16-hexaene",C1[C@H]2[C@H](CN1)C3=C(C=CC(=C3)Cl)OC4=CC=CC=C24,Clc1ccc2c(c1)[C@H]1CNC[C@@H]1c1ccccc1O2,0.39,High
+138,2-[2-[4-[(s)-(4-chlorophenyl)-phenylmethyl]piperazin-1-yl]ethoxy]ethanol,C1CN(CCN1CCOCCO)[C@@H](C2=CC=CC=C2)C3=CC=C(C=C3)Cl,OCCOCCN1CCN([C@@H](c2ccccc2)c2ccc(Cl)cc2)CC1,0.39,High
+139,3-[(2s)-1-methylpyrrolidin-2-yl]pyridine,CN1CCC[C@H]1C2=CN=CC=C2,CN1CCC[C@H]1c1cccnc1,0.4,High
+140,3-(n-ethylanilino)propanenitrile,CCN(CCC#N)C1=CC=CC=C1,CCN(CCC#N)c1ccccc1,0.42,High
+141,"(2r)-2-chloro-2-(difluoromethoxy)-1,1,1-trifluoroethane",[C@@H](C(F)(F)F)(OC(F)F)Cl,FC(F)O[C@H](Cl)C(F)(F)F,0.42,High
+142,3-(2-phenylethylamino)propanenitrile,C1=CC=C(C=C1)CCNCCC#N,N#CCCNCCc1ccccc1,0.42,High
+143,"5-cycloheptyl-13-(dimethylamino)-8-thia-3,5,10-triazatricyclo[7.4.0.02,7]trideca-1(13),2(7),3,9,11-pentaen-6-one",CN(C)C1=C2C3=C(C(=O)N(C=N3)C4CCCCCC4)SC2=NC=C1,CN(C)c1ccnc2sc3c(=O)n(C4CCCCCC4)cnc3c12,0.43,High
+144,n-[4-[4-[3-(trifluoromethyl)phenoxy]piperidin-1-yl]butyl]quinoline-4-carboxamide,C1CN(CCC1OC2=CC=CC(=C2)C(F)(F)F)CCCCNC(=O)C3=CC=NC4=CC=CC=C34,O=C(NCCCCN1CCC(Oc2cccc(C(F)(F)F)c2)CC1)c1ccnc2ccccc12,0.48,High
 145,"(1r)-1,13-dimethyl-10-(3-methylbut-2-enyl)-10-azatricyclo[7.3.1.02,7]trideca-2(7),3,5-trien-4-ol",CC1C2CC3=C([C@@]1(CCN2CC=C(C)C)C)C=C(C=C3)O,CC(C)=CCN1CC[C@@]2(C)c3cc(O)ccc3CC1C2C,0.51,High
 146,"5-(2-chlorophenyl)-7-ethyl-1-methyl-3h-thieno[2,3-e][1,4]diazepin-2-one",CCC1=CC2=C(S1)N(C(=O)CN=C2C3=CC=CC=C3Cl)C,CCc1cc2c(s1)N(C)C(=O)CN=C2c1ccccc1Cl,0.51,High
 147,"(3s,6s,9s,12r,15s,18s,21s,24s,30s,33s)-30-ethyl-33-[(e,1r,2r)-1-hydroxy-2-methylhex-4-enyl]-1,4,7,10,12,15,19,25,28-nonamethyl-6,9,18,24-tetrakis(2-methylpropyl)-3,21-di(propan-2-yl)-1,4,7,10,13,16,19,22,25,28,31-undecazacyclotritriacontane-2,5,8,11,14,17,20,23,26,29,32-undecone",CC[C@H]1C(=O)N(CC(=O)N([C@H](C(=O)N[C@H](C(=O)N([C@H](C(=O)N[C@H](C(=O)N[C@@H](C(=O)N([C@H](C(=O)N([C@H](C(=O)N([C@H](C(=O)N([C@H](C(=O)N1)[C@@H]([C@H](C)C/C=C/C)O)C)C(C)C)C)CC(C)C)C)CC(C)C)C)C)C)CC(C)C)C)C(C)C)CC(C)C)C)C,C/C=C/C[C@@H](C)[C@@H](O)C1C(=O)NC(CC)C(=O)N(C)CC(=O)N(C)C(CC(C)C)C(=O)NC(C(C)C)C(=O)N(C)C(CC(C)C)C(=O)NC(C)C(=O)NC(C)C(=O)N(C)C(CC(C)C)C(=O)N(C)C(CC(C)C)C(=O)N(C)C(C(C)C)C(=O)N1C,0.52,High
@@ -314,61 +314,61 @@
 328,"1,3-bis(2-chloroethyl)-1-nitrosourea",C(CCl)NC(=O)N(CCCl)N=O,O=NN(CCCl)C(=O)NCCCl,-0.52,Low
 329,"4-butyl-5-hydroxy-1,2-diphenylpyrazol-3-one",CCCCC1=C(N(N(C1=O)C2=CC=CC=C2)C3=CC=CC=C3)O,CCCCc1c(O)n(-c2ccccc2)n(-c2ccccc2)c1=O,-0.51,Low
 330,"n-[2-(3-hydroxypyrrolidin-1-yl)-1-phenylethyl]-n-methyl-2,2-diphenylacetamide",CN(C(CN1CCC(C1)O)C2=CC=CC=C2)C(=O)C(C3=CC=CC=C3)C4=CC=CC=C4,CN(C(=O)C(c1ccccc1)c1ccccc1)C(CN1CCC(O)C1)c1ccccc1,-0.51,Low
-331,n-(3-chloro-4-fluorophenyl)-7-methoxy-6-(3-morpholin-4-ylpropoxy)quinazolin-4-amine,COC1=C(C=C2C(=C1)N=CN=C2NC3=CC(=C(C=C3)F)Cl)OCCCN4CCOCC4,COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OCCCN1CCOCC1,-0.5,Medium
-332,"(8s,9s,10r,11r,13s,14s,17s)-11-hydroxy-17-(2-hydroxyacetyl)-10,13-dimethyl-1,2,6,7,8,9,11,12,14,15,16,17-dodecahydrocyclopenta[a]phenanthren-3-one",C[C@]12CCC(=O)C=C1CC[C@@H]3[C@@H]2[C@@H](C[C@]4([C@H]3CC[C@@H]4C(=O)CO)C)O,C[C@]12CCC(=O)C=C1CC[C@@H]1[C@@H]2[C@H](O)C[C@]2(C)C(C(=O)CO)CC[C@@H]12,-0.5,Medium
-333,2-amino-3-[4-[bis(2-chloroethyl)amino]phenyl]propanoic acid,C1=CC(=CC=C1CC(C(=O)O)N)N(CCCl)CCCl,NC(Cc1ccc(N(CCCl)CCCl)cc1)C(=O)O,-0.5,Medium
-334,"3,7-dimethyl-9-(2,6,6-trimethylcyclohexen-1-yl)nona-2,4,6,8-tetraenoic acid",CC1=C(C(CCC1)(C)C)C=CC(=CC=CC(=CC(=O)O)C)C,CC(C=CC1=C(C)CCCC1(C)C)=CC=CC(C)=CC(=O)O,-0.49,Medium
-335,"1-[5-(hydroxymethyl)-2,5-dihydrofuran-2-yl]-5-methylpyrimidine-2,4-dione",CC1=CN(C(=O)NC1=O)C2C=CC(O2)CO,Cc1cn(C2C=CC(CO)O2)c(=O)[nH]c1=O,-0.48,Medium
-336,"n,n-dimethyl-3-(5-oxophenothiazin-10-yl)propan-1-amine",CN(C)CCCN1C2=CC=CC=C2S(=O)C3=CC=CC=C31,CN(C)CCCN1c2ccccc2[S+]([O-])c2ccccc21,-0.48,Medium
-337,"13-(dimethylamino)-5-(4-ethylphenyl)-8-thia-3,5,10-triazatricyclo[7.4.0.02,7]trideca-1(13),2(7),3,9,11-pentaen-6-one",CCC1=CC=C(C=C1)N2C=NC3=C(C2=O)SC4=NC=CC(=C34)N(C)C,CCc1ccc(-n2cnc3c(sc4nccc(N(C)C)c43)c2=O)cc1,-0.47,Medium
-338,"3-methyl-4-oxoimidazo[5,1-d][1,2,3,5]tetrazine-8-carboxamide",CN1C(=O)N2C=NC(=C2N=N1)C(=O)N,Cn1nnc2c(C(N)=O)ncn2c1=O,-0.47,Medium
-339,"4-[1-[2-(2,4-difluorophenyl)ethyl]piperidin-4-yl]sulfonylbenzamide",C1CN(CCC1S(=O)(=O)C2=CC=C(C=C2)C(=O)N)CCC3=C(C=C(C=C3)F)F,NC(=O)c1ccc(S(=O)(=O)C2CCN(CCc3ccc(F)cc3F)CC2)cc1,-0.47,Medium
-340,n-[3-[3-(piperidin-1-ylmethyl)phenoxy]propyl]acetamide,CC(=O)NCCCOC1=CC=CC(=C1)CN2CCCCC2,CC(=O)NCCCOc1cccc(CN2CCCCC2)c1,-0.46,Medium
-341,4-(4-fluorobenzoyl)-1-[4-(3-piperidin-1-ylpropoxy)phenyl]piperazin-2-one,C1CCN(CC1)CCCOC2=CC=C(C=C2)N3CCN(CC3=O)C(=O)C4=CC=C(C=C4)F,O=C(c1ccc(F)cc1)N1CCN(c2ccc(OCCCN3CCCCC3)cc2)C(=O)C1,-0.46,Medium
-342,"4-fluoro-n-[2-[4-[2-(hydroxymethyl)-2,3-dihydro-1,4-benzodioxin-5-yl]piperazin-1-yl]ethyl]benzamide",C1CN(CCN1CCNC(=O)C2=CC=C(C=C2)F)C3=C4C(=CC=C3)OC(CO4)CO,O=C(NCCN1CCN(c2cccc3c2OCC(CO)O3)CC1)c1ccc(F)cc1,-0.45,Medium
-343,"4-fluoro-n-[2-[4-[(2s)-2-(hydroxymethyl)-2,3-dihydro-1,4-benzodioxin-5-yl]piperazin-1-yl]ethyl]benzamide",C1CN(CCN1CCNC(=O)C2=CC=C(C=C2)F)C3=C4C(=CC=C3)O[C@H](CO4)CO,O=C(NCCN1CCN(c2cccc3c2OC[C@H](CO)O3)CC1)c1ccc(F)cc1,-0.45,Medium
-344,2-[(2-hydroxybenzoyl)amino]acetic acid,C1=CC=C(C(=C1)C(=O)NCC(=O)O)O,O=C(O)CNC(=O)c1ccccc1O,-0.44,Medium
-345,"1-(4-bromophenyl)-3-ethyl-8-[4-(4-fluorophenyl)-4-oxobutyl]-1,3,8-triazaspiro[4.5]decan-4-one",CCN1CN(C2(C1=O)CCN(CC2)CCCC(=O)C3=CC=C(C=C3)F)C4=CC=C(C=C4)Br,CCN1CN(c2ccc(Br)cc2)C2(CCN(CCCC(=O)c3ccc(F)cc3)CC2)C1=O,-0.43,Medium
-346,"6,8-difluoro-1-(2-fluoroethyl)-7-(4-methylpiperazin-1-yl)-4-oxoquinoline-3-carboxylic acid",CN1CCN(CC1)C2=C(C=C3C(=C2F)N(C=C(C3=O)C(=O)O)CCF)F,CN1CCN(c2c(F)cc3c(=O)c(C(=O)O)cn(CCF)c3c2F)CC1,-0.43,Medium
-347,1-aminocyclopentane-1-carboxylic acid,C1CCC(C1)(C(=O)O)N,NC1(C(=O)O)CCCC1,-0.43,Medium
-348,"ditert-butyl 2,6-dimethyl-4-(3-nitrophenyl)-1,4-dihydropyridine-3,5-dicarboxylate",CC1=C(C(C(=C(N1)C)C(=O)OC(C)(C)C)C2=CC(=CC=C2)[N+](=O)[O-])C(=O)OC(C)(C)C,CC1=NC(C)=C(C(=O)OC(C)(C)C)C(c2cccc([N+](=O)[O-])c2)C1C(=O)OC(C)(C)C,-0.42,Medium
-349,"(19s)-8-[(dimethylamino)methyl]-19-ethyl-7,19-dihydroxy-17-oxa-3,13-diazapentacyclo[11.8.0.02,11.04,9.015,20]henicosa-1(21),2,4(9),5,7,10,15(20)-heptaene-14,18-dione",CC[C@@]1(C2=C(COC1=O)C(=O)N3CC4=CC5=C(C=CC(=C5CN(C)C)O)N=C4C3=C2)O,CC[C@@]1(O)C(=O)OCc2c1cc1n(c2=O)Cc2cc3c(CN(C)C)c(O)ccc3nc2-1,-0.42,Medium
-350,"n-[(5-methoxy-2-methyl-1-methylsulfonyl-2,3-dihydroindol-6-yl)methyl]-2-phenylpiperidin-3-amine",CC1CC2=CC(=C(C=C2N1S(=O)(=O)C)CNC3CCCNC3C4=CC=CC=C4)OC,COc1cc2c(cc1CNC1CCCNC1c1ccccc1)N(S(C)(=O)=O)C(C)C2,-0.42,Medium
-351,"(1r,2s,5s,6s)-2-amino-6-fluoro-4-oxobicyclo[3.1.0]hexane-2,6-dicarboxylic acid",C1C(=O)[C@@H]2[C@H]([C@@]1(C(=O)O)N)[C@]2(C(=O)O)F,N[C@@]1(C(=O)O)CC(=O)C2[C@H]1[C@@]2(F)C(=O)O,-0.41,Medium
-352,prop-2-enenitrile,C=CC#N,C=CC#N,-0.4,Medium
-353,4-(dipropylsulfamoyl)benzoic acid,CCCN(CCC)S(=O)(=O)C1=CC=C(C=C1)C(=O)O,CCCN(CCC)S(=O)(=O)c1ccc(C(=O)O)cc1,-0.4,Medium
-354,3-aminopropane-1-sulfonic acid,C(CN)CS(=O)(=O)O,NCCCS(=O)(=O)O,-0.4,Medium
-355,4-(4-chlorobenzoyl)-1-[4-(1-cyclobutylpiperidin-4-yl)oxyphenyl]piperazin-2-one,C1CC(C1)N2CCC(CC2)OC3=CC=C(C=C3)N4CCN(CC4=O)C(=O)C5=CC=C(C=C5)Cl,O=C(c1ccc(Cl)cc1)N1CCN(c2ccc(OC3CCN(C4CCC4)CC3)cc2)C(=O)C1,-0.4,Medium
-356,"5-cyclopropyl-2-(3,5-dimethoxyanilino)-7-[(1-hydroxy-3-methylbutan-2-yl)amino]pyrazolo[1,5-a]pyrimidine-3-carboxamide",CC(C)C(CO)NC1=CC(=NC2=C(C(=NN12)NC3=CC(=CC(=C3)OC)OC)C(=O)N)C4CC4,COc1cc(Nc2nn3c(NC(CO)C(C)C)cc(C4CC4)nc3c2C(N)=O)cc(OC)c1,-0.39,Medium
-357,"6-[[1-[2-(2-methylquinolin-5-yl)oxyethyl]piperidin-4-yl]methyl]-4h-1,4-benzoxazin-3-one",CC1=NC2=C(C=C1)C(=CC=C2)OCCN3CCC(CC3)CC4=CC5=C(C=C4)OCC(=O)N5,Cc1ccc2c(OCCN3CCC(Cc4ccc5c(c4)NC(=O)CO5)CC3)cccc2n1,-0.39,Medium
-358,tert-butyl-[(1-oxidopyridin-4-ylidene)methyl]-oxoazanium,CC(C)(C)[N+](=O)C=C1C=CN(C=C1)[O-],CC(C)(C)[N+](O)=C=C1C=CN([O-])C=C1,-0.38,Medium
-359,"1-[(3s)-3-(3,4-dichlorophenyl)-3-[2-(4-phenyl-1-azoniabicyclo[2.2.2]octan-1-yl)ethyl]piperidin-1-yl]-2-(3-propan-2-yloxyphenyl)ethanone;chloride",CC(C)OC1=CC=CC(=C1)CC(=O)N2CCC[C@](C2)(CC[N+]34CCC(CC3)(CC4)C5=CC=CC=C5)C6=CC(=C(C=C6)Cl)Cl.[Cl-],CC(C)Oc1cccc(CC(=O)N2CCC[C@](CC[N+]34CCC(c5ccccc5)(CC3)CC4)(c3ccc(Cl)c(Cl)c3)C2)c1,-0.37,Medium
-360,(1s)-1-[3-(dimethylamino)propyl]-1-(4-fluorophenyl)-3h-2-benzofuran-5-carbonitrile,CN(C)CCC[C@@]1(C2=C(CO1)C=C(C=C2)C#N)C3=CC=C(C=C3)F,CN(C)CCC[C@@]1(c2ccc(F)cc2)OCc2cc(C#N)ccc21,-0.37,Medium
-361,"n-(4,5-dimethyl-1,3-thiazol-2-yl)-n-[4-methoxy-3-[[(2-phenylpiperidin-3-yl)amino]methyl]phenyl]methanesulfonamide",CC1=C(SC(=N1)N(C2=CC(=C(C=C2)OC)CNC3CCCNC3C4=CC=CC=C4)S(=O)(=O)C)C,COc1ccc(N(c2nc(C)c(C)s2)S(C)(=O)=O)cc1CNC1CCCNC1c1ccccc1,-0.37,Medium
-362,benzyl 4-[(pyrimidin-2-ylamino)methyl]piperidine-1-carboxylate,C1CN(CCC1CNC2=NC=CC=N2)C(=O)OCC3=CC=CC=C3,O=C(OCc1ccccc1)N1CCC(CNc2ncccn2)CC1,-0.37,Medium
-363,"5,6-dimethyl-5,6-dihydrobenzo[b][1]benzazepine-11-carboxamide",CC1C(C2=CC=CC=C2N(C3=CC=CC=C13)C(=O)N)C,CC1c2ccccc2N(C(N)=O)c2ccccc2C1C,-0.34,Medium
-364,"3-oxatetracyclo[10.4.0.02,4.05,10]hexadeca-1(16),5,7,9,12,14-hexaene-11-carboxamide",C1=CC=C2C(C3=CC=CC=C3C4C(C2=C1)O4)C(=O)N,NC(=O)C1c2ccccc2C2OC2c2ccccc21,-0.34,Medium
-365,"11-azatetracyclo[10.4.0.02,4.05,10]hexadeca-1(16),5,7,9,12,14-hexaene-11-carboxamide",C1C2C1C3=CC=CC=C3N(C4=CC=CC=C24)C(=O)N,NC(=O)N1c2ccccc2C2CC2c2ccccc21,-0.34,Medium
-366,"2-(2-oxopropyl)-6-(2-phenylpyrazolo[1,5-a]pyridin-3-yl)pyridazin-3-one",CC(=O)CN1C(=O)C=CC(=N1)C2=C3C=CC=CN3N=C2C4=CC=CC=C4,CC(=O)Cn1nc(-c2c(-c3ccccc3)nn3ccccc23)ccc1=O,-0.31,Medium
-367,"3-oxa-11-azatetracyclo[10.4.0.02,4.05,10]hexadeca-1(16),5,7,9,12,14-hexaene-11-carboxamide",C1=CC=C2C(=C1)C3C(O3)C4=CC=CC=C4N2C(=O)N,NC(=O)N1c2ccccc2C2OC2c2ccccc21,-0.3,Medium
-368,"16-fluoro-13-methyl-6,7,8,9,11,12,14,15,16,17-decahydrocyclopenta[a]phenanthrene-3,17-diol",CC12CCC3C(C1CC(C2O)F)CCC4=C3C=CC(=C4)O,CC12CCC3c4ccc(O)cc4CCC3C1CC(F)C2O,-0.3,Medium
-369,"5-(cyclohexen-1-yl)-5-ethyl-1,3-diazinane-2,4,6-trione",CCC1(C(=O)NC(=O)NC1=O)C2=CCCCC2,CCC1(C2=CCCCC2)C(=O)NC(=O)NC1=O,-0.3,Medium
-370,"7-chloro-5-methyl-3-(5-propan-2-yl-1,2,4-oxadiazol-3-yl)-4h-imidazo[1,5-a][1,4]benzodiazepin-6-one",CC(C)C1=NC(=NO1)C2=C3CN(C(=O)C4=C(N3C=N2)C=CC=C4Cl)C,CC(C)c1nc(-c2ncn3c2CN(C)C(=O)c2c(Cl)cccc2-3)no1,-0.3,Medium
-371,"(8r,9s,13s,14s,16s,17r)-16-fluoro-13-methyl-6,7,8,9,11,12,14,15,16,17-decahydrocyclopenta[a]phenanthrene-3,17-diol",C[C@]12CC[C@H]3[C@H]([C@@H]1C[C@@H]([C@@H]2O)F)CCC4=C3C=CC(=C4)O,C[C@]12CC[C@@H]3c4ccc(O)cc4CC[C@H]3[C@@H]1C[C@H](F)[C@@H]2O,-0.3,Medium
-372,"(4s,7s,13s)-13-[[(2s)-2-amino-3-(4-hydroxyphenyl)propanoyl]amino]-7-benzyl-3,3,14,14-tetramethyl-6,9,12-trioxo-1,2-dithia-5,8,11-triazacyclotetradecane-4-carboxylic acid",CC1([C@H](C(=O)NCC(=O)N[C@H](C(=O)N[C@H](C(SS1)(C)C)C(=O)O)CC2=CC=CC=C2)NC(=O)[C@H](CC3=CC=C(C=C3)O)N)C,CC1(C)SSC(C)(C)C(NC(=O)C(N)Cc2ccc(O)cc2)C(=O)NCC(=O)NC(Cc2ccccc2)C(=O)NC1C(=O)O,-0.3,Medium
-373,"1,5-dimethyl-5h-pyrrolo[2,3-d]pyrimidine-2,4-dione",CC1C=NC2=C1C(=O)NC(=O)N2C,Cc1c[nH]c2c1c(=O)[nH]c(=O)n2C,-0.3,Medium
-374,"ethyl 8-fluoro-5-methyl-6-oxo-4h-imidazo[1,5-a][1,4]benzodiazepine-3-carboxylate",CCOC(=O)C1=C2CN(C(=O)C3=C(N2C=N1)C=CC(=C3)F)C,CCOC(=O)c1ncn2c1CN(C)C(=O)c1cc(F)ccc1-2,-0.3,Medium
-375,"3,7-dimethylpurine-2,6-dione",CN1C=NC2=C1C(=O)NC(=O)N2C,Cn1cnc2c1c(=O)[nH]c(=O)n2C,-0.3,Medium
-376,1-(5-chloro-2-hydroxyphenyl)-3-[2-chloro-5-(trifluoromethyl)phenyl]urea,C1=CC(=C(C=C1C(F)(F)F)NC(=O)NC2=C(C=CC(=C2)Cl)O)Cl,O=C(Nc1cc(Cl)ccc1O)Nc1cc(C(F)(F)F)ccc1Cl,-0.3,Medium
-377,lithium,[Li],[Li+],-0.3,Medium
-378,"(19s)-19-ethyl-19-hydroxy-17-oxa-3,13-diazapentacyclo[11.8.0.02,11.04,9.015,20]henicosa-1(21),2,4,6,8,10,15(20)-heptaene-14,18-dione",CC[C@@]1(C2=C(COC1=O)C(=O)N3CC4=CC5=CC=CC=C5N=C4C3=C2)O,CC[C@@]1(O)C(=O)OCc2c1cc1n(c2=O)Cc2cc3ccccc3nc2-1,-0.29,Medium
-379,n-[4-[1-hydroxy-2-(propan-2-ylamino)ethyl]phenyl]methanesulfonamide,CC(C)NCC(C1=CC=C(C=C1)NS(=O)(=O)C)O,CC(C)NCC(O)c1ccc(NS(C)(=O)=O)cc1,-0.28,Medium
-380,"1,1-dichloroethane",CC(Cl)Cl,CC(Cl)Cl,-0.28,Medium
-381,n-[3-[4-[(dimethylamino)methyl]pyridin-2-yl]phenyl]-3-nitro-1h-pyrrol-2-amine,CN(C)CC1=CC(=NC=C1)C2=CC(=CC=C2)NC3=C(C=CN3)[N+](=O)[O-],CN(C)Cc1ccnc(-c2cccc(Nc3[nH]ccc3[N+](=O)[O-])c2)c1,-0.28,Medium
-382,"n-(4-bromo-2,6-dimethylphenyl)-4,5-dihydro-1h-imidazol-2-amine",CC1=CC(=CC(=C1NC2=NCCN2)C)Br,Cc1cc(Br)cc(C)c1NC1=NCCN1,-0.28,Medium
-383,2-fluoroethyl carbamimidothioate,C(CSC(=N)N)F,N=C(N)SCCF,-0.27,Medium
-384,n-[3-[5-[(dimethylamino)methyl]furan-2-yl]phenyl]-3-nitro-1h-pyrrol-2-amine,CN(C)CC1=CC=C(O1)C2=CC(=CC=C2)NC3=C(C=CN3)[N+](=O)[O-],CN(C)Cc1ccc(-c2cccc(Nc3[nH]ccc3[N+](=O)[O-])c2)o1,-0.27,Medium
-385,"(8s)-8-methyl-6,9-diazaspiro[4.5]decane-7,10-dione",C[C@H]1C(=O)NC2(CCCC2)C(=O)N1,CC1NC(=O)C2(CCCC2)NC1=O,-0.26,Medium
+331,n-(3-chloro-4-fluorophenyl)-7-methoxy-6-(3-morpholin-4-ylpropoxy)quinazolin-4-amine,COC1=C(C=C2C(=C1)N=CN=C2NC3=CC(=C(C=C3)F)Cl)OCCCN4CCOCC4,COc1cc2ncnc(Nc3ccc(F)c(Cl)c3)c2cc1OCCCN1CCOCC1,-0.5,Low
+332,"(8s,9s,10r,11r,13s,14s,17s)-11-hydroxy-17-(2-hydroxyacetyl)-10,13-dimethyl-1,2,6,7,8,9,11,12,14,15,16,17-dodecahydrocyclopenta[a]phenanthren-3-one",C[C@]12CCC(=O)C=C1CC[C@@H]3[C@@H]2[C@@H](C[C@]4([C@H]3CC[C@@H]4C(=O)CO)C)O,C[C@]12CCC(=O)C=C1CC[C@@H]1[C@@H]2[C@H](O)C[C@]2(C)C(C(=O)CO)CC[C@@H]12,-0.5,Low
+333,2-amino-3-[4-[bis(2-chloroethyl)amino]phenyl]propanoic acid,C1=CC(=CC=C1CC(C(=O)O)N)N(CCCl)CCCl,NC(Cc1ccc(N(CCCl)CCCl)cc1)C(=O)O,-0.5,Low
+334,"3,7-dimethyl-9-(2,6,6-trimethylcyclohexen-1-yl)nona-2,4,6,8-tetraenoic acid",CC1=C(C(CCC1)(C)C)C=CC(=CC=CC(=CC(=O)O)C)C,CC(C=CC1=C(C)CCCC1(C)C)=CC=CC(C)=CC(=O)O,-0.49,Low
+335,"1-[5-(hydroxymethyl)-2,5-dihydrofuran-2-yl]-5-methylpyrimidine-2,4-dione",CC1=CN(C(=O)NC1=O)C2C=CC(O2)CO,Cc1cn(C2C=CC(CO)O2)c(=O)[nH]c1=O,-0.48,Low
+336,"n,n-dimethyl-3-(5-oxophenothiazin-10-yl)propan-1-amine",CN(C)CCCN1C2=CC=CC=C2S(=O)C3=CC=CC=C31,CN(C)CCCN1c2ccccc2[S+]([O-])c2ccccc21,-0.48,Low
+337,"13-(dimethylamino)-5-(4-ethylphenyl)-8-thia-3,5,10-triazatricyclo[7.4.0.02,7]trideca-1(13),2(7),3,9,11-pentaen-6-one",CCC1=CC=C(C=C1)N2C=NC3=C(C2=O)SC4=NC=CC(=C34)N(C)C,CCc1ccc(-n2cnc3c(sc4nccc(N(C)C)c43)c2=O)cc1,-0.47,Low
+338,"3-methyl-4-oxoimidazo[5,1-d][1,2,3,5]tetrazine-8-carboxamide",CN1C(=O)N2C=NC(=C2N=N1)C(=O)N,Cn1nnc2c(C(N)=O)ncn2c1=O,-0.47,Low
+339,"4-[1-[2-(2,4-difluorophenyl)ethyl]piperidin-4-yl]sulfonylbenzamide",C1CN(CCC1S(=O)(=O)C2=CC=C(C=C2)C(=O)N)CCC3=C(C=C(C=C3)F)F,NC(=O)c1ccc(S(=O)(=O)C2CCN(CCc3ccc(F)cc3F)CC2)cc1,-0.47,Low
+340,n-[3-[3-(piperidin-1-ylmethyl)phenoxy]propyl]acetamide,CC(=O)NCCCOC1=CC=CC(=C1)CN2CCCCC2,CC(=O)NCCCOc1cccc(CN2CCCCC2)c1,-0.46,Low
+341,4-(4-fluorobenzoyl)-1-[4-(3-piperidin-1-ylpropoxy)phenyl]piperazin-2-one,C1CCN(CC1)CCCOC2=CC=C(C=C2)N3CCN(CC3=O)C(=O)C4=CC=C(C=C4)F,O=C(c1ccc(F)cc1)N1CCN(c2ccc(OCCCN3CCCCC3)cc2)C(=O)C1,-0.46,Low
+342,"4-fluoro-n-[2-[4-[2-(hydroxymethyl)-2,3-dihydro-1,4-benzodioxin-5-yl]piperazin-1-yl]ethyl]benzamide",C1CN(CCN1CCNC(=O)C2=CC=C(C=C2)F)C3=C4C(=CC=C3)OC(CO4)CO,O=C(NCCN1CCN(c2cccc3c2OCC(CO)O3)CC1)c1ccc(F)cc1,-0.45,Low
+343,"4-fluoro-n-[2-[4-[(2s)-2-(hydroxymethyl)-2,3-dihydro-1,4-benzodioxin-5-yl]piperazin-1-yl]ethyl]benzamide",C1CN(CCN1CCNC(=O)C2=CC=C(C=C2)F)C3=C4C(=CC=C3)O[C@H](CO4)CO,O=C(NCCN1CCN(c2cccc3c2OC[C@H](CO)O3)CC1)c1ccc(F)cc1,-0.45,Low
+344,2-[(2-hydroxybenzoyl)amino]acetic acid,C1=CC=C(C(=C1)C(=O)NCC(=O)O)O,O=C(O)CNC(=O)c1ccccc1O,-0.44,Low
+345,"1-(4-bromophenyl)-3-ethyl-8-[4-(4-fluorophenyl)-4-oxobutyl]-1,3,8-triazaspiro[4.5]decan-4-one",CCN1CN(C2(C1=O)CCN(CC2)CCCC(=O)C3=CC=C(C=C3)F)C4=CC=C(C=C4)Br,CCN1CN(c2ccc(Br)cc2)C2(CCN(CCCC(=O)c3ccc(F)cc3)CC2)C1=O,-0.43,Low
+346,"6,8-difluoro-1-(2-fluoroethyl)-7-(4-methylpiperazin-1-yl)-4-oxoquinoline-3-carboxylic acid",CN1CCN(CC1)C2=C(C=C3C(=C2F)N(C=C(C3=O)C(=O)O)CCF)F,CN1CCN(c2c(F)cc3c(=O)c(C(=O)O)cn(CCF)c3c2F)CC1,-0.43,Low
+347,1-aminocyclopentane-1-carboxylic acid,C1CCC(C1)(C(=O)O)N,NC1(C(=O)O)CCCC1,-0.43,Low
+348,"ditert-butyl 2,6-dimethyl-4-(3-nitrophenyl)-1,4-dihydropyridine-3,5-dicarboxylate",CC1=C(C(C(=C(N1)C)C(=O)OC(C)(C)C)C2=CC(=CC=C2)[N+](=O)[O-])C(=O)OC(C)(C)C,CC1=NC(C)=C(C(=O)OC(C)(C)C)C(c2cccc([N+](=O)[O-])c2)C1C(=O)OC(C)(C)C,-0.42,Low
+349,"(19s)-8-[(dimethylamino)methyl]-19-ethyl-7,19-dihydroxy-17-oxa-3,13-diazapentacyclo[11.8.0.02,11.04,9.015,20]henicosa-1(21),2,4(9),5,7,10,15(20)-heptaene-14,18-dione",CC[C@@]1(C2=C(COC1=O)C(=O)N3CC4=CC5=C(C=CC(=C5CN(C)C)O)N=C4C3=C2)O,CC[C@@]1(O)C(=O)OCc2c1cc1n(c2=O)Cc2cc3c(CN(C)C)c(O)ccc3nc2-1,-0.42,Low
+350,"n-[(5-methoxy-2-methyl-1-methylsulfonyl-2,3-dihydroindol-6-yl)methyl]-2-phenylpiperidin-3-amine",CC1CC2=CC(=C(C=C2N1S(=O)(=O)C)CNC3CCCNC3C4=CC=CC=C4)OC,COc1cc2c(cc1CNC1CCCNC1c1ccccc1)N(S(C)(=O)=O)C(C)C2,-0.42,Low
+351,"(1r,2s,5s,6s)-2-amino-6-fluoro-4-oxobicyclo[3.1.0]hexane-2,6-dicarboxylic acid",C1C(=O)[C@@H]2[C@H]([C@@]1(C(=O)O)N)[C@]2(C(=O)O)F,N[C@@]1(C(=O)O)CC(=O)C2[C@H]1[C@@]2(F)C(=O)O,-0.41,Low
+352,prop-2-enenitrile,C=CC#N,C=CC#N,-0.4,Low
+353,4-(dipropylsulfamoyl)benzoic acid,CCCN(CCC)S(=O)(=O)C1=CC=C(C=C1)C(=O)O,CCCN(CCC)S(=O)(=O)c1ccc(C(=O)O)cc1,-0.4,Low
+354,3-aminopropane-1-sulfonic acid,C(CN)CS(=O)(=O)O,NCCCS(=O)(=O)O,-0.4,Low
+355,4-(4-chlorobenzoyl)-1-[4-(1-cyclobutylpiperidin-4-yl)oxyphenyl]piperazin-2-one,C1CC(C1)N2CCC(CC2)OC3=CC=C(C=C3)N4CCN(CC4=O)C(=O)C5=CC=C(C=C5)Cl,O=C(c1ccc(Cl)cc1)N1CCN(c2ccc(OC3CCN(C4CCC4)CC3)cc2)C(=O)C1,-0.4,Low
+356,"5-cyclopropyl-2-(3,5-dimethoxyanilino)-7-[(1-hydroxy-3-methylbutan-2-yl)amino]pyrazolo[1,5-a]pyrimidine-3-carboxamide",CC(C)C(CO)NC1=CC(=NC2=C(C(=NN12)NC3=CC(=CC(=C3)OC)OC)C(=O)N)C4CC4,COc1cc(Nc2nn3c(NC(CO)C(C)C)cc(C4CC4)nc3c2C(N)=O)cc(OC)c1,-0.39,Low
+357,"6-[[1-[2-(2-methylquinolin-5-yl)oxyethyl]piperidin-4-yl]methyl]-4h-1,4-benzoxazin-3-one",CC1=NC2=C(C=C1)C(=CC=C2)OCCN3CCC(CC3)CC4=CC5=C(C=C4)OCC(=O)N5,Cc1ccc2c(OCCN3CCC(Cc4ccc5c(c4)NC(=O)CO5)CC3)cccc2n1,-0.39,Low
+358,tert-butyl-[(1-oxidopyridin-4-ylidene)methyl]-oxoazanium,CC(C)(C)[N+](=O)C=C1C=CN(C=C1)[O-],CC(C)(C)[N+](O)=C=C1C=CN([O-])C=C1,-0.38,Low
+359,"1-[(3s)-3-(3,4-dichlorophenyl)-3-[2-(4-phenyl-1-azoniabicyclo[2.2.2]octan-1-yl)ethyl]piperidin-1-yl]-2-(3-propan-2-yloxyphenyl)ethanone;chloride",CC(C)OC1=CC=CC(=C1)CC(=O)N2CCC[C@](C2)(CC[N+]34CCC(CC3)(CC4)C5=CC=CC=C5)C6=CC(=C(C=C6)Cl)Cl.[Cl-],CC(C)Oc1cccc(CC(=O)N2CCC[C@](CC[N+]34CCC(c5ccccc5)(CC3)CC4)(c3ccc(Cl)c(Cl)c3)C2)c1,-0.37,Low
+360,(1s)-1-[3-(dimethylamino)propyl]-1-(4-fluorophenyl)-3h-2-benzofuran-5-carbonitrile,CN(C)CCC[C@@]1(C2=C(CO1)C=C(C=C2)C#N)C3=CC=C(C=C3)F,CN(C)CCC[C@@]1(c2ccc(F)cc2)OCc2cc(C#N)ccc21,-0.37,Low
+361,"n-(4,5-dimethyl-1,3-thiazol-2-yl)-n-[4-methoxy-3-[[(2-phenylpiperidin-3-yl)amino]methyl]phenyl]methanesulfonamide",CC1=C(SC(=N1)N(C2=CC(=C(C=C2)OC)CNC3CCCNC3C4=CC=CC=C4)S(=O)(=O)C)C,COc1ccc(N(c2nc(C)c(C)s2)S(C)(=O)=O)cc1CNC1CCCNC1c1ccccc1,-0.37,Low
+362,benzyl 4-[(pyrimidin-2-ylamino)methyl]piperidine-1-carboxylate,C1CN(CCC1CNC2=NC=CC=N2)C(=O)OCC3=CC=CC=C3,O=C(OCc1ccccc1)N1CCC(CNc2ncccn2)CC1,-0.37,Low
+363,"5,6-dimethyl-5,6-dihydrobenzo[b][1]benzazepine-11-carboxamide",CC1C(C2=CC=CC=C2N(C3=CC=CC=C13)C(=O)N)C,CC1c2ccccc2N(C(N)=O)c2ccccc2C1C,-0.34,Low
+364,"3-oxatetracyclo[10.4.0.02,4.05,10]hexadeca-1(16),5,7,9,12,14-hexaene-11-carboxamide",C1=CC=C2C(C3=CC=CC=C3C4C(C2=C1)O4)C(=O)N,NC(=O)C1c2ccccc2C2OC2c2ccccc21,-0.34,Low
+365,"11-azatetracyclo[10.4.0.02,4.05,10]hexadeca-1(16),5,7,9,12,14-hexaene-11-carboxamide",C1C2C1C3=CC=CC=C3N(C4=CC=CC=C24)C(=O)N,NC(=O)N1c2ccccc2C2CC2c2ccccc21,-0.34,Low
+366,"2-(2-oxopropyl)-6-(2-phenylpyrazolo[1,5-a]pyridin-3-yl)pyridazin-3-one",CC(=O)CN1C(=O)C=CC(=N1)C2=C3C=CC=CN3N=C2C4=CC=CC=C4,CC(=O)Cn1nc(-c2c(-c3ccccc3)nn3ccccc23)ccc1=O,-0.31,Low
+367,"3-oxa-11-azatetracyclo[10.4.0.02,4.05,10]hexadeca-1(16),5,7,9,12,14-hexaene-11-carboxamide",C1=CC=C2C(=C1)C3C(O3)C4=CC=CC=C4N2C(=O)N,NC(=O)N1c2ccccc2C2OC2c2ccccc21,-0.3,Low
+368,"16-fluoro-13-methyl-6,7,8,9,11,12,14,15,16,17-decahydrocyclopenta[a]phenanthrene-3,17-diol",CC12CCC3C(C1CC(C2O)F)CCC4=C3C=CC(=C4)O,CC12CCC3c4ccc(O)cc4CCC3C1CC(F)C2O,-0.3,Low
+369,"5-(cyclohexen-1-yl)-5-ethyl-1,3-diazinane-2,4,6-trione",CCC1(C(=O)NC(=O)NC1=O)C2=CCCCC2,CCC1(C2=CCCCC2)C(=O)NC(=O)NC1=O,-0.3,Low
+370,"7-chloro-5-methyl-3-(5-propan-2-yl-1,2,4-oxadiazol-3-yl)-4h-imidazo[1,5-a][1,4]benzodiazepin-6-one",CC(C)C1=NC(=NO1)C2=C3CN(C(=O)C4=C(N3C=N2)C=CC=C4Cl)C,CC(C)c1nc(-c2ncn3c2CN(C)C(=O)c2c(Cl)cccc2-3)no1,-0.3,Low
+371,"(8r,9s,13s,14s,16s,17r)-16-fluoro-13-methyl-6,7,8,9,11,12,14,15,16,17-decahydrocyclopenta[a]phenanthrene-3,17-diol",C[C@]12CC[C@H]3[C@H]([C@@H]1C[C@@H]([C@@H]2O)F)CCC4=C3C=CC(=C4)O,C[C@]12CC[C@@H]3c4ccc(O)cc4CC[C@H]3[C@@H]1C[C@H](F)[C@@H]2O,-0.3,Low
+372,"(4s,7s,13s)-13-[[(2s)-2-amino-3-(4-hydroxyphenyl)propanoyl]amino]-7-benzyl-3,3,14,14-tetramethyl-6,9,12-trioxo-1,2-dithia-5,8,11-triazacyclotetradecane-4-carboxylic acid",CC1([C@H](C(=O)NCC(=O)N[C@H](C(=O)N[C@H](C(SS1)(C)C)C(=O)O)CC2=CC=CC=C2)NC(=O)[C@H](CC3=CC=C(C=C3)O)N)C,CC1(C)SSC(C)(C)C(NC(=O)C(N)Cc2ccc(O)cc2)C(=O)NCC(=O)NC(Cc2ccccc2)C(=O)NC1C(=O)O,-0.3,Low
+373,"1,5-dimethyl-5h-pyrrolo[2,3-d]pyrimidine-2,4-dione",CC1C=NC2=C1C(=O)NC(=O)N2C,Cc1c[nH]c2c1c(=O)[nH]c(=O)n2C,-0.3,Low
+374,"ethyl 8-fluoro-5-methyl-6-oxo-4h-imidazo[1,5-a][1,4]benzodiazepine-3-carboxylate",CCOC(=O)C1=C2CN(C(=O)C3=C(N2C=N1)C=CC(=C3)F)C,CCOC(=O)c1ncn2c1CN(C)C(=O)c1cc(F)ccc1-2,-0.3,Low
+375,"3,7-dimethylpurine-2,6-dione",CN1C=NC2=C1C(=O)NC(=O)N2C,Cn1cnc2c1c(=O)[nH]c(=O)n2C,-0.3,Low
+376,1-(5-chloro-2-hydroxyphenyl)-3-[2-chloro-5-(trifluoromethyl)phenyl]urea,C1=CC(=C(C=C1C(F)(F)F)NC(=O)NC2=C(C=CC(=C2)Cl)O)Cl,O=C(Nc1cc(Cl)ccc1O)Nc1cc(C(F)(F)F)ccc1Cl,-0.3,Low
+377,lithium,[Li],[Li+],-0.3,Low
+378,"(19s)-19-ethyl-19-hydroxy-17-oxa-3,13-diazapentacyclo[11.8.0.02,11.04,9.015,20]henicosa-1(21),2,4,6,8,10,15(20)-heptaene-14,18-dione",CC[C@@]1(C2=C(COC1=O)C(=O)N3CC4=CC5=CC=CC=C5N=C4C3=C2)O,CC[C@@]1(O)C(=O)OCc2c1cc1n(c2=O)Cc2cc3ccccc3nc2-1,-0.29,Low
+379,n-[4-[1-hydroxy-2-(propan-2-ylamino)ethyl]phenyl]methanesulfonamide,CC(C)NCC(C1=CC=C(C=C1)NS(=O)(=O)C)O,CC(C)NCC(O)c1ccc(NS(C)(=O)=O)cc1,-0.28,Low
+380,"1,1-dichloroethane",CC(Cl)Cl,CC(Cl)Cl,-0.28,Low
+381,n-[3-[4-[(dimethylamino)methyl]pyridin-2-yl]phenyl]-3-nitro-1h-pyrrol-2-amine,CN(C)CC1=CC(=NC=C1)C2=CC(=CC=C2)NC3=C(C=CN3)[N+](=O)[O-],CN(C)Cc1ccnc(-c2cccc(Nc3[nH]ccc3[N+](=O)[O-])c2)c1,-0.28,Low
+382,"n-(4-bromo-2,6-dimethylphenyl)-4,5-dihydro-1h-imidazol-2-amine",CC1=CC(=CC(=C1NC2=NCCN2)C)Br,Cc1cc(Br)cc(C)c1NC1=NCCN1,-0.28,Low
+383,2-fluoroethyl carbamimidothioate,C(CSC(=N)N)F,N=C(N)SCCF,-0.27,Low
+384,n-[3-[5-[(dimethylamino)methyl]furan-2-yl]phenyl]-3-nitro-1h-pyrrol-2-amine,CN(C)CC1=CC=C(O1)C2=CC(=CC=C2)NC3=C(C=CN3)[N+](=O)[O-],CN(C)Cc1ccc(-c2cccc(Nc3[nH]ccc3[N+](=O)[O-])c2)o1,-0.27,Low
+385,"(8s)-8-methyl-6,9-diazaspiro[4.5]decane-7,10-dione",C[C@H]1C(=O)NC2(CCCC2)C(=O)N1,CC1NC(=O)C2(CCCC2)NC1=O,-0.26,Low
 386,"tert-butyl 8-methyl-7-oxo-5-thia-1,8,12-triazatricyclo[8.3.0.02,6]trideca-2(6),3,10,12-tetraene-11-carboxylate",CC(C)(C)OC(=O)C1=C2CN(C(=O)C3=C(N2C=N1)C=CS3)C,CN1Cc2c(C(=O)OC(C)(C)C)ncn2-c2ccsc2C1=O,-0.25,Medium
 387,"2-cyano-n-methyl-4-(spiro[3.5]nonan-7-ylmethylamino)-6-(2,2,6,6-tetramethylpiperidin-4-yl)oxypyrimidine-5-carboxamide",CC1(CC(CC(N1)(C)C)OC2=NC(=NC(=C2C(=O)NC)NCC3CCC4(CCC4)CC3)C#N)C,CNC(=O)c1c(NCC2CCC3(CCC3)CC2)nc(C#N)nc1OC1CC(C)(C)NC(C)(C)C1,-0.24,Medium
 388,n-[3-[3-(piperidin-1-ylmethyl)phenoxy]propyl]benzamide,C1CCN(CC1)CC2=CC(=CC=C2)OCCCNC(=O)C3=CC=CC=C3,O=C(NCCCOc1cccc(CN2CCCCC2)c1)c1ccccc1,-0.24,Medium
@@ -555,85 +555,85 @@
 569,pyrene,C1=CC2=C3C(=C1)C=CC4=CC=CC(=C43)C=C2,c1cc2ccc3cccc4ccc(c1)c2c34,0.23,Medium
 570,"5-ethyl-5-octyl-1,3-diazinane-2,4,6-trione",CCCCCCCCC1(C(=O)NC(=O)NC1=O)CC,CCCCCCCCC1(CC)C(=O)NC(=O)NC1=O,0.24,Medium
 571,n-[[2-methoxy-5-[5-(trifluoromethyl)tetrazol-1-yl]phenyl]methyl]-2-phenylpiperidin-3-amine,COC1=C(C=C(C=C1)N2C(=NN=N2)C(F)(F)F)CNC3CCCNC3C4=CC=CC=C4,COc1ccc(-n2nnnc2C(F)(F)F)cc1CNC1CCCNC1c1ccccc1,0.24,Medium
-572,"5-[2-(dipropylamino)ethyl]-1,3-dihydroindol-2-one",CCCN(CCC)CCC1=CC2=C(C=C1)NC(=O)C2,CCCN(CCC)CCc1ccc2[nH]c(O)cc2c1,0.25,Medium
-573,"8-[4-(4-fluorophenyl)-4-oxobutyl]-1-phenyl-1,3,8-triazaspiro[4.5]decan-4-one",C1CN(CCC12C(=O)NCN2C3=CC=CC=C3)CCCC(=O)C4=CC=C(C=C4)F,O=C(CCCN1CCC2(CC1)C(=O)NCN2c1ccccc1)c1ccc(F)cc1,0.26,Medium
-574,"4-propyl-2,3,4a,5,6,10b-hexahydrobenzo[h][1,4]benzoxazin-9-ol",CCCN1CCOC2C1CCC3=C2C=C(C=C3)O,CCCN1CCOC2c3cc(O)ccc3CCC21,0.26,Medium
-575,"2-bromo-1,1,1,2-tetrafluoroethane",C(C(F)(F)F)(F)Br,FC(Br)C(F)(F)F,0.27,Medium
-576,ethyl 4-aminobenzoate,CCOC(=O)C1=CC=C(C=C1)N,CCOC(=O)c1ccc(N)cc1,0.27,Medium
-577,"3-bromo-1,1,1,3-tetrafluoropropane",C(C(F)Br)C(F)(F)F,FC(Br)CC(F)(F)F,0.27,Medium
-578,butyl acetate,CCCCOC(=O)C,CCCCOC(C)=O,0.28,Medium
-579,"6-chloro-11-methyl-10-(3-methylbut-2-enyl)-1,3,10-triazatricyclo[6.4.1.04,13]trideca-4,6,8(13)-triene-2-thione",CC1CN2C3=C(CN1CC=C(C)C)C=C(C=C3NC2=S)Cl,CC(C)=CCN1Cc2cc(Cl)cc3[nH]c(=S)n(c23)CC1C,0.28,Medium
-580,"1-[(z)-2-chloro-2-(2,4-dichlorophenyl)ethenyl]-1,2,4-triazole",C1=CC(=C(C=C1Cl)Cl)/C(=C/N2C=NC=N2)/Cl,Cl/C(=C\n1cncn1)c1ccc(Cl)cc1Cl,0.28,Medium
-581,2-[3-[4-[2-tert-butyl-6-(trifluoromethyl)pyrimidin-4-yl]piperazin-1-yl]propylsulfanyl]-1h-pyrimidin-6-one,CC(C)(C)C1=NC(=CC(=N1)N2CCN(CC2)CCCSC3=NC=CC(=O)N3)C(F)(F)F,CC(C)(C)c1nc(N2CCN(CCCSc3nc(=O)cc[nH]3)CC2)cc(C(F)(F)F)n1,0.3,Medium
-582,3-methyl-2-phenyl-n-(1-phenylpropyl)quinoline-4-carboxamide,CCC(C1=CC=CC=C1)NC(=O)C2=C(C(=NC3=CC=CC=C32)C4=CC=CC=C4)C,CCC(NC(=O)c1c(C)c(-c2ccccc2)nc2ccccc12)c1ccccc1,0.3,Medium
-583,"9-(methylsulfanylmethyl)-7-propyl-6,6a,8,9,10,10a-hexahydro-4h-indolo[4,3-fg]quinoline",CCCN1CC(CC2C1CC3=CNC4=CC=CC2=C34)CSC,CCCN1CC(CSC)CC2c3cccc4[nH]cc(c34)CC21,0.3,Medium
-584,"(6ar,9r,10ar)-9-(methylsulfanylmethyl)-7-propyl-6,6a,8,9,10,10a-hexahydro-4h-indolo[4,3-fg]quinoline",CCCN1C[C@@H](C[C@H]2[C@H]1CC3=CNC4=CC=CC2=C34)CSC,CCCN1C[C@H](CSC)C[C@@H]2c3cccc4[nH]cc(c34)C[C@H]21,0.3,Medium
-585,3-methyl-2-phenyl-n-[(1s)-1-phenylpropyl]quinoline-4-carboxamide,CC[C@@H](C1=CC=CC=C1)NC(=O)C2=C(C(=NC3=CC=CC=C32)C4=CC=CC=C4)C,CC[C@H](NC(=O)c1c(C)c(-c2ccccc2)nc2ccccc12)c1ccccc1,0.3,Medium
-586,4-methyl-n-(2-morpholin-4-ylethyl)-6-phenylpyridazin-3-amine,CC1=CC(=NN=C1NCCN2CCOCC2)C3=CC=CC=C3,Cc1cc(-c2ccccc2)nnc1NCCN1CCOCC1,0.3,Medium
-587,n-[1-[[5-chloro-2-(2-methylpropoxy)phenyl]methyl]-5-methylpyrazol-3-yl]-4-(pyrrolidin-1-ylmethyl)benzamide,CC1=CC(=NN1CC2=C(C=CC(=C2)Cl)OCC(C)C)NC(=O)C3=CC=C(C=C3)CN4CCCC4,Cc1cc(NC(=O)c2ccc(CN3CCCC3)cc2)nn1Cc1cc(Cl)ccc1OCC(C)C,0.3,Medium
-588,"n-[3-(4-methylimidazol-1-yl)phenyl]-5,6-dihydrobenzo[h]quinazolin-4-amine",CC1=CN(C=N1)C2=CC=CC(=C2)NC3=NC=NC4=C3CCC5=CC=CC=C54,Cc1cn(-c2cccc(Nc3ncnc4c3CCc3ccccc3-4)c2)cn1,0.3,Medium
-589,"1,1,1,3,3,3-hexafluoro-2-(fluoromethoxy)propane",C(OC(C(F)(F)F)C(F)(F)F)F,FCOC(C(F)(F)F)C(F)(F)F,0.3,Medium
-590,"6-(trifluoromethoxy)-1,3-benzothiazol-2-amine",C1=CC2=C(C=C1OC(F)(F)F)SC(=N2)N,Nc1nc2ccc(OC(F)(F)F)cc2s1,0.3,Medium
-591,ethene,C=C,C=C,0.3,Medium
-592,"2-butyl-6,7-dimethoxy-3,3a,4,8b-tetrahydro-1h-indeno[1,2-c]pyrrole;hydrochloride",CCCCN1CC2CC3=CC(=C(C=C3C2C1)OC)OC.Cl,CCCCN1CC2Cc3cc(OC)c(OC)cc3C2C1,0.31,Medium
-593,"9-methoxy-4-methyl-11-oxa-4-azatetracyclo[8.6.1.01,12.06,17]heptadeca-6(17),7,9,15-tetraen-14-ol",CN1CCC23C=CC(CC2OC4=C(C=CC(=C34)C1)OC)O,COc1ccc2c3c1OC1CC(O)C=CC31CCN(C)C2,0.32,Medium
-594,"(1s,12s,14r)-9-methoxy-4-methyl-11-oxa-4-azatetracyclo[8.6.1.01,12.06,17]heptadeca-6(17),7,9,15-tetraen-14-ol",CN1CC[C@@]23C=C[C@@H](C[C@@H]2OC4=C(C=CC(=C34)C1)OC)O,COc1ccc2c3c1O[C@H]1C[C@@H](O)C=C[C@@]31CCN(C)C2,0.32,Medium
-595,3-pyrrolidin-2-ylpyridine,C1CC(NC1)C2=CN=CC=C2,c1cncc(C2CCCN2)c1,0.32,Medium
-596,"(4r,4ar,7ar,12bs)-9-methoxy-3-methyl-1,2,4,4a,5,6,7a,13-octahydro-4,12-methanobenzofuro[3,2-e]isoquinolin-7-one",CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)OC)O[C@H]3C(=O)CC4,COc1ccc2c3c1OC1C(=O)CC[C@H]4[C@@H](C2)N(C)CC[C@]314,0.32,Medium
-597,1-[(4-fluorophenyl)methyl]-2-[4-(4-methylpyrazol-1-yl)piperidin-1-yl]benzimidazole,CC1=CN(N=C1)C2CCN(CC2)C3=NC4=CC=CC=C4N3CC5=CC=C(C=C5)F,Cc1cnn(C2CCN(c3nc4ccccc4n3Cc3ccc(F)cc3)CC2)c1,0.32,Medium
-598,"1,2,3,4-tetrahydroisoquinolin-4-ol",C1C(C2=CC=CC=C2CN1)O,OC1CNCc2ccccc21,0.32,Medium
-599,3-[(2s)-pyrrolidin-2-yl]pyridine,C1C[C@H](NC1)C2=CN=CC=C2,c1cncc([C@@H]2CCCN2)c1,0.32,Medium
-600,"n-(2,6-dibromophenyl)-4,5-dihydro-1h-imidazol-2-amine",C1CN=C(N1)NC2=C(C=CC=C2Br)Br,Brc1cccc(Br)c1NC1=NCCN1,0.33,Medium
-601,"1,1,1,2-tetrachloroethane",C(C(Cl)(Cl)Cl)Cl,ClCC(Cl)(Cl)Cl,0.33,Medium
-602,"2-(diethylamino)-n-(2,6-dimethylphenyl)acetamide",CCN(CC)CC(=O)NC1=C(C=CC=C1C)C,CCN(CC)CC(=O)Nc1c(C)cccc1C,0.34,Medium
-603,"3-bromo-3-chloro-1,1,1-trifluoropropane",C(C(Cl)Br)C(F)(F)F,FC(F)(F)CC(Cl)Br,0.35,Medium
-604,"5-ethyl-5-hexyl-1,3-diazinane-2,4,6-trione",CCCCCCC1(C(=O)NC(=O)NC1=O)CC,CCCCCCC1(CC)C(=O)NC(=O)NC1=O,0.36,Medium
-605,"ethyl n-[5-amino-3-[(4-methoxy-n-methylanilino)methyl]-1,2-dihydropyrido[3,4-b]pyrazin-7-yl]carbamate",CCOC(=O)NC1=NC(=C2C(=C1)NCC(=N2)CN(C)C3=CC=C(C=C3)OC)N,CCOC(=O)Nc1cc2c(c(N)n1)N=C(CN(C)c1ccc(OC)cc1)CN2,0.36,Medium
-606,2-methoxy-2-methylpropane,CC(C)(C)OC,COC(C)(C)C,0.36,Medium
-607,"n-[[2-methoxy-5-(1,3-thiazol-2-yl)phenyl]methyl]-2-phenylpiperidin-3-amine",COC1=C(C=C(C=C1)C2=NC=CS2)CNC3CCCNC3C4=CC=CC=C4,COc1ccc(-c2nccs2)cc1CNC1CCCNC1c1ccccc1,0.36,Medium
-608,(2r)-2-[1-[(4-methylphenyl)methyl]benzimidazol-2-yl]morpholine,CC1=CC=C(C=C1)CN2C3=CC=CC=C3N=C2[C@H]4CNCCO4,Cc1ccc(Cn2c([C@H]3CNCCO3)nc3ccccc32)cc1,0.36,Medium
-609,"7-(2,4-dichlorophenyl)-2-methyl-4-[3-(trifluoromethyl)pyrazol-1-yl]-5,6-dihydropyrrolo[2,3-d]pyrimidine",CC1=NC(=C2CCN(C2=N1)C3=C(C=C(C=C3)Cl)Cl)N4C=CC(=N4)C(F)(F)F,Cc1nc2c(c(-n3ccc(C(F)(F)F)n3)n1)CCN2c1ccc(Cl)cc1Cl,0.36,Medium
-610,8-chloro-2-[3-(4-phenylpiperidin-1-yl)cyclopenten-1-yl]-3h-quinazolin-4-one,C1CC(=CC1N2CCC(CC2)C3=CC=CC=C3)C4=NC5=C(C=CC=C5Cl)C(=O)N4,O=c1[nH]c(C2=CC(N3CCC(c4ccccc4)CC3)CC2)nc2c(Cl)cccc12,0.36,Medium
-611,2-cyano-n-methyl-4-[(1-methylpiperidin-4-yl)methoxy]-6-(spiro[3.5]nonan-7-ylmethylamino)pyrimidine-5-carboxamide,CNC(=O)C1=C(N=C(N=C1OCC2CCN(CC2)C)C#N)NCC3CCC4(CCC4)CC3,CNC(=O)c1c(NCC2CCC3(CCC3)CC2)nc(C#N)nc1OCC1CCN(C)CC1,0.37,Medium
-612,2-benzhydryl-n-[(2-methoxyphenyl)methyl]-1-azabicyclo[2.2.2]octan-3-amine,COC1=CC=CC=C1CNC2C3CCN(C2C(C4=CC=CC=C4)C5=CC=CC=C5)CC3,COc1ccccc1CNC1C2CCN(CC2)C1C(c1ccccc1)c1ccccc1,0.37,Medium
-613,"1,1,2,2-tetrachloroethene",C(=C(Cl)Cl)(Cl)Cl,ClC(Cl)=C(Cl)Cl,0.37,Medium
-614,2-[3-(tert-butylamino)-2-hydroxypropoxy]benzonitrile,CC(C)(C)NCC(COC1=CC=CC=C1C#N)O,CC(C)(C)NCC(O)COc1ccccc1C#N,0.38,Medium
-615,"n-(2,5-dichlorophenyl)-4,5-dihydro-1h-imidazol-2-amine",Clc1ccc(Cl)c(c1)[NH+]=C2NCCN2,Clc1ccc(Cl)c([NH+]=C2NCCN2)c1,0.38,Medium
-616,"6-(2-phenylpyrazolo[1,5-a]pyridin-3-yl)-2-(2-piperidin-1-ylethyl)pyridazin-3-one",C1CCN(CC1)CCN2C(=O)C=CC(=N2)C3=C4C=CC=CN4N=C3C5=CC=CC=C5,O=c1ccc(-c2c(-c3ccccc3)nn3ccccc23)nn1CCN1CCCCC1,0.38,Medium
-617,1-[4-[2-(cyclopropylmethoxy)ethyl]phenoxy]-3-(propan-2-ylamino)propan-2-ol,CC(C)NCC(COC1=CC=C(C=C1)CCOCC2CC2)O,CC(C)NCC(O)COc1ccc(CCOCC2CC2)cc1,0.39,Medium
-618,"n-[(5-methoxy-2,3-dihydro-1-benzofuran-7-yl)methyl]-2-phenylpiperidin-3-amine",COC1=CC2=C(C(=C1)CNC3CCCNC3C4=CC=CC=C4)OCC2,COc1cc2c(c(CNC3CCCNC3c3ccccc3)c1)OCC2,0.39,Medium
-619,"9-chloro-13-oxa-4-azatetracyclo[12.4.0.02,6.07,12]octadeca-1(18),7(12),8,10,14,16-hexaene",C1C2C(CN1)C3=C(C=CC(=C3)Cl)OC4=CC=CC=C24,Clc1ccc2c(c1)C1CNCC1c1ccccc1O2,0.39,Medium
-620,1-[(4-fluorophenyl)methyl]-2-[(3r)-piperidin-3-yl]benzimidazole,C1C[C@H](CNC1)C2=NC3=CC=CC=C3N2CC4=CC=C(C=C4)F,Fc1ccc(Cn2c([C@@H]3CCCNC3)nc3ccccc32)cc1,0.39,Medium
-621,hexafluoro-lambda6-sulfane,FS(F)(F)(F)(F)F,FS(F)(F)(F)(F)F,0.4,Medium
-622,"1,2-xylene",CC1=CC=CC=C1C,Cc1ccccc1C,0.4,Medium
-623,propan-2-yl acetate,CC(C)OC(=O)C,CC(=O)OC(C)C,0.4,Medium
-624,"17-ethynyl-17-hydroxy-7,13-dimethyl-1,2,4,6,7,8,9,11,12,14,15,16-dodecahydrocyclopenta[a]phenanthren-3-one",CC1CC2=C(CCC(=O)C2)C3C1C4CCC(C4(CC3)C)(C#C)O,C#CC1(O)CCC2C3C(C)C=C4CC(=O)CCC4C3CCC21C,0.4,Medium
-625,"(7r,8r,9s,13s,14s,17r)-17-ethynyl-17-hydroxy-7,13-dimethyl-1,2,4,6,7,8,9,11,12,14,15,16-dodecahydrocyclopenta[a]phenanthren-3-one",C[C@@H]1CC2=C(CCC(=O)C2)[C@@H]3[C@@H]1[C@@H]4CC[C@]([C@]4(CC3)C)(C#C)O,C#C[C@]1(O)CC[C@H]2[C@@H]3[C@H](C)C=C4CC(=O)CCC4[C@H]3CC[C@@]21C,0.4,Medium
-626,pentyl acetate,CCCCCOC(=O)C,CCCCCOC(C)=O,0.4,Medium
-627,2-phenyl-n-[[2-propan-2-yloxy-5-(trifluoromethoxy)phenyl]methyl]piperidin-3-amine,CC(C)OC1=C(C=C(C=C1)OC(F)(F)F)CNC2CCCNC2C3=CC=CC=C3,CC(C)Oc1ccc(OC(F)(F)F)cc1CNC1CCCNC1c1ccccc1,0.41,Medium
-628,"5-amino-1-cyclopropyl-7-[(3r,5s)-3,5-dimethylpiperazin-1-yl]-6,8-difluoro-4-oxoquinoline-3-carboxylic acid",C[C@@H]1CN(C[C@@H](N1)C)C2=C(C(=C3C(=C2F)N(C=C(C3=O)C(=O)O)C4CC4)N)F,C[C@@H]1CN(c2c(F)c(N)c3c(=O)c(C(=O)O)cn(C4CC4)c3c2F)C[C@H](C)N1,0.41,Medium
-629,"n-(4-bromo-2,6-dichlorophenyl)-4,5-dihydro-1h-imidazol-2-amine",C1CN=C(N1)NC2=C(C=C(C=C2Cl)Br)Cl,Clc1cc(Br)cc(Cl)c1NC1=NCCN1,0.41,Medium
-630,butyl 4-aminobenzoate,CCCCOC(=O)C1=CC=C(C=C1)N,CCCCOC(=O)c1ccc(N)cc1,0.42,Medium
-631,"3-[5-[(2,4-dimethoxyphenyl)methylidene]-3,4-dihydro-2h-pyridin-6-yl]pyridine",COC1=CC(=C(C=C1)C=C2CCCN=C2C3=CN=CC=C3)OC,COc1ccc(C=C2CCCN=C2c2cccnc2)c(OC)c1,0.42,Medium
-632,tert-butylbenzene,CC(C)(C)C1=CC=CC=C1,CC(C)(C)c1ccccc1,0.43,Medium
-633,"5-(azepan-1-yl)-13-(dimethylamino)-8-thia-3,5,10-triazatricyclo[7.4.0.02,7]trideca-1(13),2(7),3,9,11-pentaen-6-one",CN(C)C1=C2C3=C(C(=O)N(C=N3)N4CCCCCC4)SC2=NC=C1,CN(C)c1ccnc2sc3c(=O)n(N4CCCCCC4)cnc3c12,0.43,Medium
-634,1-[(4-fluorophenyl)methyl]-2-[(3r)-1-methylpiperidin-3-yl]benzimidazole,CN1CCC[C@H](C1)C2=NC3=CC=CC=C3N2CC4=CC=C(C=C4)F,CN1CCC[C@@H](c2nc3ccccc3n2Cc2ccc(F)cc2)C1,0.43,Medium
-635,"n-(6-chloropyridin-3-yl)-3,4-difluorobenzamide",C1=CC(=C(C=C1C(=O)NC2=CN=C(C=C2)Cl)F)F,O=C(Nc1ccc(Cl)nc1)c1ccc(F)c(F)c1,0.44,Medium
-636,"n-[3-[3-(piperidin-1-ylmethyl)phenoxy]propyl]-1,3-thiazol-2-amine",C1CCN(CC1)CC2=CC(=CC=C2)OCCCNC3=NC=CS3,c1cc(CN2CCCCC2)cc(OCCCNc2nccs2)c1,0.44,Medium
-637,2-methylpropyl acetate,CC(C)COC(=O)C,CC(=O)OCC(C)C,0.45,Medium
-638,styrene,C=CC1=CC=CC=C1,C=Cc1ccccc1,0.45,Medium
-639,"[(3r)-4-(dimethylamino)-3-methyl-1,2-diphenylbutan-2-yl] propanoate",CCC(=O)OC(CC1=CC=CC=C1)(C2=CC=CC=C2)[C@H](C)CN(C)C,CCC(=O)OC(Cc1ccccc1)(c1ccccc1)[C@H](C)CN(C)C,0.46,Medium
-640,"8-[4-(4-fluorophenyl)-4-oxobutyl]-3-methyl-1-phenyl-1,3,8-triazaspiro[4.5]decan-4-one",CN1CN(C2(C1=O)CCN(CC2)CCCC(=O)C3=CC=C(C=C3)F)C4=CC=CC=C4,CN1CN(c2ccccc2)C2(CCN(CCCC(=O)c3ccc(F)cc3)CC2)C1=O,0.46,Medium
-641,2-benzhydryl-n-[(5-tert-butyl-2-methoxyphenyl)methyl]-1-azabicyclo[2.2.2]octan-3-amine,CC(C)(C)C1=CC(=C(C=C1)OC)CNC2C3CCN(C2C(C4=CC=CC=C4)C5=CC=CC=C5)CC3,COc1ccc(C(C)(C)C)cc1CNC1C2CCN(CC2)C1C(c1ccccc1)c1ccccc1,0.46,Medium
-642,"n-(2,4,6-trichlorophenyl)-4,5-dihydro-1h-imidazol-2-amine",C1CN=C(N1)NC2=C(C=C(C=C2Cl)Cl)Cl,Clc1cc(Cl)c(NC2=NCCN2)c(Cl)c1,0.47,Medium
-643,n-butan-2-yl-1-(2-chlorophenyl)-n-methylisoquinoline-3-carboxamide,CCC(C)N(C)C(=O)C1=CC2=CC=CC=C2C(=N1)C3=CC=CC=C3Cl,CCC(C)N(C)C(=O)c1cc2ccccc2c(-c2ccccc2Cl)n1,0.48,Medium
-644,"n-[(6-methoxy-2-methyl-1,3-benzothiazol-5-yl)methyl]-2-phenylpiperidin-3-amine",CC1=NC2=C(S1)C=C(C(=C2)CNC3CCCNC3C4=CC=CC=C4)OC,COc1cc2sc(C)nc2cc1CNC1CCCNC1c1ccccc1,0.48,Medium
-645,2-benzhydryl-n-[(2-methoxy-5-propan-2-ylphenyl)methyl]-1-azabicyclo[2.2.2]octan-3-amine,CC(C)C1=CC(=C(C=C1)OC)CNC2C3CCN(C2C(C4=CC=CC=C4)C5=CC=CC=C5)CC3,COc1ccc(C(C)C)cc1CNC1C2CCN(CC2)C1C(c1ccccc1)c1ccccc1,0.48,Medium
-646,"1-[6-(diethylaminomethyl)-1,2,3,4-tetrahydronaphthalen-2-yl]-4-[2-(4-fluorophenyl)ethyl]piperazin-2-one",CCN(CC)CC1=CC2=C(CC(CC2)N3CCN(CC3=O)CCC4=CC=C(C=C4)F)C=C1,CCN(CC)Cc1ccc2c(c1)CCC(N1CCN(CCc3ccc(F)cc3)CC1=O)C2,0.48,Medium
-647,5-chloro-1-(3-chlorophenyl)sulfonyl-4-piperazin-1-ylindole,C1CN(CCN1)C2=C(C=CC3=C2C=CN3S(=O)(=O)C4=CC(=CC=C4)Cl)Cl,O=S(=O)(c1cccc(Cl)c1)n1ccc2c(N3CCNCC3)c(Cl)ccc21,0.48,Medium
-648,"9h-pyrido[3,4-b]indole",C1=CC=C2C(=C1)C3=C(N2)C=NC=C3,c1ccc2c(c1)[nH]c1cnccc12,0.48,Medium
-649,"5-(4-chlorophenyl)-6-ethylpyrimidine-2,4-diamine",CCC1=C(C(=NC(=N1)N)N)C2=CC=C(C=C2)Cl,CCc1nc(N)nc(N)c1-c1ccc(Cl)cc1,0.49,Medium
-650,"n-[(6-methoxy-2-methyl-1,3-benzoxazol-5-yl)methyl]-2-phenylpiperidin-3-amine",CC1=NC2=C(O1)C=C(C(=C2)CNC3CCCNC3C4=CC=CC=C4)OC,COc1cc2oc(C)nc2cc1CNC1CCCNC1c1ccccc1,0.49,Medium
+572,"5-[2-(dipropylamino)ethyl]-1,3-dihydroindol-2-one",CCCN(CCC)CCC1=CC2=C(C=C1)NC(=O)C2,CCCN(CCC)CCc1ccc2[nH]c(O)cc2c1,0.25,High
+573,"8-[4-(4-fluorophenyl)-4-oxobutyl]-1-phenyl-1,3,8-triazaspiro[4.5]decan-4-one",C1CN(CCC12C(=O)NCN2C3=CC=CC=C3)CCCC(=O)C4=CC=C(C=C4)F,O=C(CCCN1CCC2(CC1)C(=O)NCN2c1ccccc1)c1ccc(F)cc1,0.26,High
+574,"4-propyl-2,3,4a,5,6,10b-hexahydrobenzo[h][1,4]benzoxazin-9-ol",CCCN1CCOC2C1CCC3=C2C=C(C=C3)O,CCCN1CCOC2c3cc(O)ccc3CCC21,0.26,High
+575,"2-bromo-1,1,1,2-tetrafluoroethane",C(C(F)(F)F)(F)Br,FC(Br)C(F)(F)F,0.27,High
+576,ethyl 4-aminobenzoate,CCOC(=O)C1=CC=C(C=C1)N,CCOC(=O)c1ccc(N)cc1,0.27,High
+577,"3-bromo-1,1,1,3-tetrafluoropropane",C(C(F)Br)C(F)(F)F,FC(Br)CC(F)(F)F,0.27,High
+578,butyl acetate,CCCCOC(=O)C,CCCCOC(C)=O,0.28,High
+579,"6-chloro-11-methyl-10-(3-methylbut-2-enyl)-1,3,10-triazatricyclo[6.4.1.04,13]trideca-4,6,8(13)-triene-2-thione",CC1CN2C3=C(CN1CC=C(C)C)C=C(C=C3NC2=S)Cl,CC(C)=CCN1Cc2cc(Cl)cc3[nH]c(=S)n(c23)CC1C,0.28,High
+580,"1-[(z)-2-chloro-2-(2,4-dichlorophenyl)ethenyl]-1,2,4-triazole",C1=CC(=C(C=C1Cl)Cl)/C(=C/N2C=NC=N2)/Cl,Cl/C(=C\n1cncn1)c1ccc(Cl)cc1Cl,0.28,High
+581,2-[3-[4-[2-tert-butyl-6-(trifluoromethyl)pyrimidin-4-yl]piperazin-1-yl]propylsulfanyl]-1h-pyrimidin-6-one,CC(C)(C)C1=NC(=CC(=N1)N2CCN(CC2)CCCSC3=NC=CC(=O)N3)C(F)(F)F,CC(C)(C)c1nc(N2CCN(CCCSc3nc(=O)cc[nH]3)CC2)cc(C(F)(F)F)n1,0.3,High
+582,3-methyl-2-phenyl-n-(1-phenylpropyl)quinoline-4-carboxamide,CCC(C1=CC=CC=C1)NC(=O)C2=C(C(=NC3=CC=CC=C32)C4=CC=CC=C4)C,CCC(NC(=O)c1c(C)c(-c2ccccc2)nc2ccccc12)c1ccccc1,0.3,High
+583,"9-(methylsulfanylmethyl)-7-propyl-6,6a,8,9,10,10a-hexahydro-4h-indolo[4,3-fg]quinoline",CCCN1CC(CC2C1CC3=CNC4=CC=CC2=C34)CSC,CCCN1CC(CSC)CC2c3cccc4[nH]cc(c34)CC21,0.3,High
+584,"(6ar,9r,10ar)-9-(methylsulfanylmethyl)-7-propyl-6,6a,8,9,10,10a-hexahydro-4h-indolo[4,3-fg]quinoline",CCCN1C[C@@H](C[C@H]2[C@H]1CC3=CNC4=CC=CC2=C34)CSC,CCCN1C[C@H](CSC)C[C@@H]2c3cccc4[nH]cc(c34)C[C@H]21,0.3,High
+585,3-methyl-2-phenyl-n-[(1s)-1-phenylpropyl]quinoline-4-carboxamide,CC[C@@H](C1=CC=CC=C1)NC(=O)C2=C(C(=NC3=CC=CC=C32)C4=CC=CC=C4)C,CC[C@H](NC(=O)c1c(C)c(-c2ccccc2)nc2ccccc12)c1ccccc1,0.3,High
+586,4-methyl-n-(2-morpholin-4-ylethyl)-6-phenylpyridazin-3-amine,CC1=CC(=NN=C1NCCN2CCOCC2)C3=CC=CC=C3,Cc1cc(-c2ccccc2)nnc1NCCN1CCOCC1,0.3,High
+587,n-[1-[[5-chloro-2-(2-methylpropoxy)phenyl]methyl]-5-methylpyrazol-3-yl]-4-(pyrrolidin-1-ylmethyl)benzamide,CC1=CC(=NN1CC2=C(C=CC(=C2)Cl)OCC(C)C)NC(=O)C3=CC=C(C=C3)CN4CCCC4,Cc1cc(NC(=O)c2ccc(CN3CCCC3)cc2)nn1Cc1cc(Cl)ccc1OCC(C)C,0.3,High
+588,"n-[3-(4-methylimidazol-1-yl)phenyl]-5,6-dihydrobenzo[h]quinazolin-4-amine",CC1=CN(C=N1)C2=CC=CC(=C2)NC3=NC=NC4=C3CCC5=CC=CC=C54,Cc1cn(-c2cccc(Nc3ncnc4c3CCc3ccccc3-4)c2)cn1,0.3,High
+589,"1,1,1,3,3,3-hexafluoro-2-(fluoromethoxy)propane",C(OC(C(F)(F)F)C(F)(F)F)F,FCOC(C(F)(F)F)C(F)(F)F,0.3,High
+590,"6-(trifluoromethoxy)-1,3-benzothiazol-2-amine",C1=CC2=C(C=C1OC(F)(F)F)SC(=N2)N,Nc1nc2ccc(OC(F)(F)F)cc2s1,0.3,High
+591,ethene,C=C,C=C,0.3,High
+592,"2-butyl-6,7-dimethoxy-3,3a,4,8b-tetrahydro-1h-indeno[1,2-c]pyrrole;hydrochloride",CCCCN1CC2CC3=CC(=C(C=C3C2C1)OC)OC.Cl,CCCCN1CC2Cc3cc(OC)c(OC)cc3C2C1,0.31,High
+593,"9-methoxy-4-methyl-11-oxa-4-azatetracyclo[8.6.1.01,12.06,17]heptadeca-6(17),7,9,15-tetraen-14-ol",CN1CCC23C=CC(CC2OC4=C(C=CC(=C34)C1)OC)O,COc1ccc2c3c1OC1CC(O)C=CC31CCN(C)C2,0.32,High
+594,"(1s,12s,14r)-9-methoxy-4-methyl-11-oxa-4-azatetracyclo[8.6.1.01,12.06,17]heptadeca-6(17),7,9,15-tetraen-14-ol",CN1CC[C@@]23C=C[C@@H](C[C@@H]2OC4=C(C=CC(=C34)C1)OC)O,COc1ccc2c3c1O[C@H]1C[C@@H](O)C=C[C@@]31CCN(C)C2,0.32,High
+595,3-pyrrolidin-2-ylpyridine,C1CC(NC1)C2=CN=CC=C2,c1cncc(C2CCCN2)c1,0.32,High
+596,"(4r,4ar,7ar,12bs)-9-methoxy-3-methyl-1,2,4,4a,5,6,7a,13-octahydro-4,12-methanobenzofuro[3,2-e]isoquinolin-7-one",CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)OC)O[C@H]3C(=O)CC4,COc1ccc2c3c1OC1C(=O)CC[C@H]4[C@@H](C2)N(C)CC[C@]314,0.32,High
+597,1-[(4-fluorophenyl)methyl]-2-[4-(4-methylpyrazol-1-yl)piperidin-1-yl]benzimidazole,CC1=CN(N=C1)C2CCN(CC2)C3=NC4=CC=CC=C4N3CC5=CC=C(C=C5)F,Cc1cnn(C2CCN(c3nc4ccccc4n3Cc3ccc(F)cc3)CC2)c1,0.32,High
+598,"1,2,3,4-tetrahydroisoquinolin-4-ol",C1C(C2=CC=CC=C2CN1)O,OC1CNCc2ccccc21,0.32,High
+599,3-[(2s)-pyrrolidin-2-yl]pyridine,C1C[C@H](NC1)C2=CN=CC=C2,c1cncc([C@@H]2CCCN2)c1,0.32,High
+600,"n-(2,6-dibromophenyl)-4,5-dihydro-1h-imidazol-2-amine",C1CN=C(N1)NC2=C(C=CC=C2Br)Br,Brc1cccc(Br)c1NC1=NCCN1,0.33,High
+601,"1,1,1,2-tetrachloroethane",C(C(Cl)(Cl)Cl)Cl,ClCC(Cl)(Cl)Cl,0.33,High
+602,"2-(diethylamino)-n-(2,6-dimethylphenyl)acetamide",CCN(CC)CC(=O)NC1=C(C=CC=C1C)C,CCN(CC)CC(=O)Nc1c(C)cccc1C,0.34,High
+603,"3-bromo-3-chloro-1,1,1-trifluoropropane",C(C(Cl)Br)C(F)(F)F,FC(F)(F)CC(Cl)Br,0.35,High
+604,"5-ethyl-5-hexyl-1,3-diazinane-2,4,6-trione",CCCCCCC1(C(=O)NC(=O)NC1=O)CC,CCCCCCC1(CC)C(=O)NC(=O)NC1=O,0.36,High
+605,"ethyl n-[5-amino-3-[(4-methoxy-n-methylanilino)methyl]-1,2-dihydropyrido[3,4-b]pyrazin-7-yl]carbamate",CCOC(=O)NC1=NC(=C2C(=C1)NCC(=N2)CN(C)C3=CC=C(C=C3)OC)N,CCOC(=O)Nc1cc2c(c(N)n1)N=C(CN(C)c1ccc(OC)cc1)CN2,0.36,High
+606,2-methoxy-2-methylpropane,CC(C)(C)OC,COC(C)(C)C,0.36,High
+607,"n-[[2-methoxy-5-(1,3-thiazol-2-yl)phenyl]methyl]-2-phenylpiperidin-3-amine",COC1=C(C=C(C=C1)C2=NC=CS2)CNC3CCCNC3C4=CC=CC=C4,COc1ccc(-c2nccs2)cc1CNC1CCCNC1c1ccccc1,0.36,High
+608,(2r)-2-[1-[(4-methylphenyl)methyl]benzimidazol-2-yl]morpholine,CC1=CC=C(C=C1)CN2C3=CC=CC=C3N=C2[C@H]4CNCCO4,Cc1ccc(Cn2c([C@H]3CNCCO3)nc3ccccc32)cc1,0.36,High
+609,"7-(2,4-dichlorophenyl)-2-methyl-4-[3-(trifluoromethyl)pyrazol-1-yl]-5,6-dihydropyrrolo[2,3-d]pyrimidine",CC1=NC(=C2CCN(C2=N1)C3=C(C=C(C=C3)Cl)Cl)N4C=CC(=N4)C(F)(F)F,Cc1nc2c(c(-n3ccc(C(F)(F)F)n3)n1)CCN2c1ccc(Cl)cc1Cl,0.36,High
+610,8-chloro-2-[3-(4-phenylpiperidin-1-yl)cyclopenten-1-yl]-3h-quinazolin-4-one,C1CC(=CC1N2CCC(CC2)C3=CC=CC=C3)C4=NC5=C(C=CC=C5Cl)C(=O)N4,O=c1[nH]c(C2=CC(N3CCC(c4ccccc4)CC3)CC2)nc2c(Cl)cccc12,0.36,High
+611,2-cyano-n-methyl-4-[(1-methylpiperidin-4-yl)methoxy]-6-(spiro[3.5]nonan-7-ylmethylamino)pyrimidine-5-carboxamide,CNC(=O)C1=C(N=C(N=C1OCC2CCN(CC2)C)C#N)NCC3CCC4(CCC4)CC3,CNC(=O)c1c(NCC2CCC3(CCC3)CC2)nc(C#N)nc1OCC1CCN(C)CC1,0.37,High
+612,2-benzhydryl-n-[(2-methoxyphenyl)methyl]-1-azabicyclo[2.2.2]octan-3-amine,COC1=CC=CC=C1CNC2C3CCN(C2C(C4=CC=CC=C4)C5=CC=CC=C5)CC3,COc1ccccc1CNC1C2CCN(CC2)C1C(c1ccccc1)c1ccccc1,0.37,High
+613,"1,1,2,2-tetrachloroethene",C(=C(Cl)Cl)(Cl)Cl,ClC(Cl)=C(Cl)Cl,0.37,High
+614,2-[3-(tert-butylamino)-2-hydroxypropoxy]benzonitrile,CC(C)(C)NCC(COC1=CC=CC=C1C#N)O,CC(C)(C)NCC(O)COc1ccccc1C#N,0.38,High
+615,"n-(2,5-dichlorophenyl)-4,5-dihydro-1h-imidazol-2-amine",Clc1ccc(Cl)c(c1)[NH+]=C2NCCN2,Clc1ccc(Cl)c([NH+]=C2NCCN2)c1,0.38,High
+616,"6-(2-phenylpyrazolo[1,5-a]pyridin-3-yl)-2-(2-piperidin-1-ylethyl)pyridazin-3-one",C1CCN(CC1)CCN2C(=O)C=CC(=N2)C3=C4C=CC=CN4N=C3C5=CC=CC=C5,O=c1ccc(-c2c(-c3ccccc3)nn3ccccc23)nn1CCN1CCCCC1,0.38,High
+617,1-[4-[2-(cyclopropylmethoxy)ethyl]phenoxy]-3-(propan-2-ylamino)propan-2-ol,CC(C)NCC(COC1=CC=C(C=C1)CCOCC2CC2)O,CC(C)NCC(O)COc1ccc(CCOCC2CC2)cc1,0.39,High
+618,"n-[(5-methoxy-2,3-dihydro-1-benzofuran-7-yl)methyl]-2-phenylpiperidin-3-amine",COC1=CC2=C(C(=C1)CNC3CCCNC3C4=CC=CC=C4)OCC2,COc1cc2c(c(CNC3CCCNC3c3ccccc3)c1)OCC2,0.39,High
+619,"9-chloro-13-oxa-4-azatetracyclo[12.4.0.02,6.07,12]octadeca-1(18),7(12),8,10,14,16-hexaene",C1C2C(CN1)C3=C(C=CC(=C3)Cl)OC4=CC=CC=C24,Clc1ccc2c(c1)C1CNCC1c1ccccc1O2,0.39,High
+620,1-[(4-fluorophenyl)methyl]-2-[(3r)-piperidin-3-yl]benzimidazole,C1C[C@H](CNC1)C2=NC3=CC=CC=C3N2CC4=CC=C(C=C4)F,Fc1ccc(Cn2c([C@@H]3CCCNC3)nc3ccccc32)cc1,0.39,High
+621,hexafluoro-lambda6-sulfane,FS(F)(F)(F)(F)F,FS(F)(F)(F)(F)F,0.4,High
+622,"1,2-xylene",CC1=CC=CC=C1C,Cc1ccccc1C,0.4,High
+623,propan-2-yl acetate,CC(C)OC(=O)C,CC(=O)OC(C)C,0.4,High
+624,"17-ethynyl-17-hydroxy-7,13-dimethyl-1,2,4,6,7,8,9,11,12,14,15,16-dodecahydrocyclopenta[a]phenanthren-3-one",CC1CC2=C(CCC(=O)C2)C3C1C4CCC(C4(CC3)C)(C#C)O,C#CC1(O)CCC2C3C(C)C=C4CC(=O)CCC4C3CCC21C,0.4,High
+625,"(7r,8r,9s,13s,14s,17r)-17-ethynyl-17-hydroxy-7,13-dimethyl-1,2,4,6,7,8,9,11,12,14,15,16-dodecahydrocyclopenta[a]phenanthren-3-one",C[C@@H]1CC2=C(CCC(=O)C2)[C@@H]3[C@@H]1[C@@H]4CC[C@]([C@]4(CC3)C)(C#C)O,C#C[C@]1(O)CC[C@H]2[C@@H]3[C@H](C)C=C4CC(=O)CCC4[C@H]3CC[C@@]21C,0.4,High
+626,pentyl acetate,CCCCCOC(=O)C,CCCCCOC(C)=O,0.4,High
+627,2-phenyl-n-[[2-propan-2-yloxy-5-(trifluoromethoxy)phenyl]methyl]piperidin-3-amine,CC(C)OC1=C(C=C(C=C1)OC(F)(F)F)CNC2CCCNC2C3=CC=CC=C3,CC(C)Oc1ccc(OC(F)(F)F)cc1CNC1CCCNC1c1ccccc1,0.41,High
+628,"5-amino-1-cyclopropyl-7-[(3r,5s)-3,5-dimethylpiperazin-1-yl]-6,8-difluoro-4-oxoquinoline-3-carboxylic acid",C[C@@H]1CN(C[C@@H](N1)C)C2=C(C(=C3C(=C2F)N(C=C(C3=O)C(=O)O)C4CC4)N)F,C[C@@H]1CN(c2c(F)c(N)c3c(=O)c(C(=O)O)cn(C4CC4)c3c2F)C[C@H](C)N1,0.41,High
+629,"n-(4-bromo-2,6-dichlorophenyl)-4,5-dihydro-1h-imidazol-2-amine",C1CN=C(N1)NC2=C(C=C(C=C2Cl)Br)Cl,Clc1cc(Br)cc(Cl)c1NC1=NCCN1,0.41,High
+630,butyl 4-aminobenzoate,CCCCOC(=O)C1=CC=C(C=C1)N,CCCCOC(=O)c1ccc(N)cc1,0.42,High
+631,"3-[5-[(2,4-dimethoxyphenyl)methylidene]-3,4-dihydro-2h-pyridin-6-yl]pyridine",COC1=CC(=C(C=C1)C=C2CCCN=C2C3=CN=CC=C3)OC,COc1ccc(C=C2CCCN=C2c2cccnc2)c(OC)c1,0.42,High
+632,tert-butylbenzene,CC(C)(C)C1=CC=CC=C1,CC(C)(C)c1ccccc1,0.43,High
+633,"5-(azepan-1-yl)-13-(dimethylamino)-8-thia-3,5,10-triazatricyclo[7.4.0.02,7]trideca-1(13),2(7),3,9,11-pentaen-6-one",CN(C)C1=C2C3=C(C(=O)N(C=N3)N4CCCCCC4)SC2=NC=C1,CN(C)c1ccnc2sc3c(=O)n(N4CCCCCC4)cnc3c12,0.43,High
+634,1-[(4-fluorophenyl)methyl]-2-[(3r)-1-methylpiperidin-3-yl]benzimidazole,CN1CCC[C@H](C1)C2=NC3=CC=CC=C3N2CC4=CC=C(C=C4)F,CN1CCC[C@@H](c2nc3ccccc3n2Cc2ccc(F)cc2)C1,0.43,High
+635,"n-(6-chloropyridin-3-yl)-3,4-difluorobenzamide",C1=CC(=C(C=C1C(=O)NC2=CN=C(C=C2)Cl)F)F,O=C(Nc1ccc(Cl)nc1)c1ccc(F)c(F)c1,0.44,High
+636,"n-[3-[3-(piperidin-1-ylmethyl)phenoxy]propyl]-1,3-thiazol-2-amine",C1CCN(CC1)CC2=CC(=CC=C2)OCCCNC3=NC=CS3,c1cc(CN2CCCCC2)cc(OCCCNc2nccs2)c1,0.44,High
+637,2-methylpropyl acetate,CC(C)COC(=O)C,CC(=O)OCC(C)C,0.45,High
+638,styrene,C=CC1=CC=CC=C1,C=Cc1ccccc1,0.45,High
+639,"[(3r)-4-(dimethylamino)-3-methyl-1,2-diphenylbutan-2-yl] propanoate",CCC(=O)OC(CC1=CC=CC=C1)(C2=CC=CC=C2)[C@H](C)CN(C)C,CCC(=O)OC(Cc1ccccc1)(c1ccccc1)[C@H](C)CN(C)C,0.46,High
+640,"8-[4-(4-fluorophenyl)-4-oxobutyl]-3-methyl-1-phenyl-1,3,8-triazaspiro[4.5]decan-4-one",CN1CN(C2(C1=O)CCN(CC2)CCCC(=O)C3=CC=C(C=C3)F)C4=CC=CC=C4,CN1CN(c2ccccc2)C2(CCN(CCCC(=O)c3ccc(F)cc3)CC2)C1=O,0.46,High
+641,2-benzhydryl-n-[(5-tert-butyl-2-methoxyphenyl)methyl]-1-azabicyclo[2.2.2]octan-3-amine,CC(C)(C)C1=CC(=C(C=C1)OC)CNC2C3CCN(C2C(C4=CC=CC=C4)C5=CC=CC=C5)CC3,COc1ccc(C(C)(C)C)cc1CNC1C2CCN(CC2)C1C(c1ccccc1)c1ccccc1,0.46,High
+642,"n-(2,4,6-trichlorophenyl)-4,5-dihydro-1h-imidazol-2-amine",C1CN=C(N1)NC2=C(C=C(C=C2Cl)Cl)Cl,Clc1cc(Cl)c(NC2=NCCN2)c(Cl)c1,0.47,High
+643,n-butan-2-yl-1-(2-chlorophenyl)-n-methylisoquinoline-3-carboxamide,CCC(C)N(C)C(=O)C1=CC2=CC=CC=C2C(=N1)C3=CC=CC=C3Cl,CCC(C)N(C)C(=O)c1cc2ccccc2c(-c2ccccc2Cl)n1,0.48,High
+644,"n-[(6-methoxy-2-methyl-1,3-benzothiazol-5-yl)methyl]-2-phenylpiperidin-3-amine",CC1=NC2=C(S1)C=C(C(=C2)CNC3CCCNC3C4=CC=CC=C4)OC,COc1cc2sc(C)nc2cc1CNC1CCCNC1c1ccccc1,0.48,High
+645,2-benzhydryl-n-[(2-methoxy-5-propan-2-ylphenyl)methyl]-1-azabicyclo[2.2.2]octan-3-amine,CC(C)C1=CC(=C(C=C1)OC)CNC2C3CCN(C2C(C4=CC=CC=C4)C5=CC=CC=C5)CC3,COc1ccc(C(C)C)cc1CNC1C2CCN(CC2)C1C(c1ccccc1)c1ccccc1,0.48,High
+646,"1-[6-(diethylaminomethyl)-1,2,3,4-tetrahydronaphthalen-2-yl]-4-[2-(4-fluorophenyl)ethyl]piperazin-2-one",CCN(CC)CC1=CC2=C(CC(CC2)N3CCN(CC3=O)CCC4=CC=C(C=C4)F)C=C1,CCN(CC)Cc1ccc2c(c1)CCC(N1CCN(CCc3ccc(F)cc3)CC1=O)C2,0.48,High
+647,5-chloro-1-(3-chlorophenyl)sulfonyl-4-piperazin-1-ylindole,C1CN(CCN1)C2=C(C=CC3=C2C=CN3S(=O)(=O)C4=CC(=CC=C4)Cl)Cl,O=S(=O)(c1cccc(Cl)c1)n1ccc2c(N3CCNCC3)c(Cl)ccc21,0.48,High
+648,"9h-pyrido[3,4-b]indole",C1=CC=C2C(=C1)C3=C(N2)C=NC=C3,c1ccc2c(c1)[nH]c1cnccc12,0.48,High
+649,"5-(4-chlorophenyl)-6-ethylpyrimidine-2,4-diamine",CCC1=C(C(=NC(=N1)N)N)C2=CC=C(C=C2)Cl,CCc1nc(N)nc(N)c1-c1ccc(Cl)cc1,0.49,High
+650,"n-[(6-methoxy-2-methyl-1,3-benzoxazol-5-yl)methyl]-2-phenylpiperidin-3-amine",CC1=NC2=C(O1)C=C(C(=C2)CNC3CCCNC3C4=CC=CC=C4)OC,COc1cc2oc(C)nc2cc1CNC1CCCNC1c1ccccc1,0.49,High
 651,"5-methyl-2,5,19-triazatetracyclo[13.4.0.02,7.08,13]nonadeca-1(15),8,10,12,16,18-hexaene",CN1CCN2C(C1)C3=CC=CC=C3CC4=C2N=CC=C4,CN1CCN2c3ncccc3Cc3ccccc3C2C1,0.5,High
 652,"n'-[(4-methoxyphenyl)methyl]-n,n-dimethyl-n'-pyridin-2-ylethane-1,2-diamine",CN(C)CCN(CC1=CC=C(C=C1)OC)C2=CC=CC=N2,COc1ccc(CN(CCN(C)C)c2ccccn2)cc1,0.5,High
 653,"6-chloro-5-phenyl-1,3-dihydro-1,4-benzodiazepin-2-one",C1C(=O)NC2=C(C(=CC=C2)Cl)C(=N1)C3=CC=CC=C3,O=C1CN=C(c2ccccc2)c2c(Cl)cccc2N1,0.5,High
@@ -768,7 +768,7 @@
 782,"4-(3,4-dichlorophenyl)-n-methyl-1,2,3,4-tetrahydronaphthalen-1-amine",CNC1CCC(C2=CC=CC=C12)C3=CC(=C(C=C3)Cl)Cl,CNC1CCC(c2ccc(Cl)c(Cl)c2)c2ccccc21,1.6,High
 783,1-[6-chloro-5-(trifluoromethyl)pyridin-2-yl]piperazine,C1CN(CCN1)C2=NC(=C(C=C2)C(F)(F)F)Cl,FC(F)(F)c1ccc(N2CCNCC2)nc1Cl,1.64,High
 784,"(5s,5ar,8ar,9r)-5-[[(2r,4ar,6r,7r,8r,8as)-7,8-dihydroxy-2-methyl-4,4a,6,7,8,8a-hexahydropyrano[3,2-d][1,3]dioxin-6-yl]oxy]-9-(4-hydroxy-3,5-dimethoxyphenyl)-5a,6,8a,9-tetrahydro-5h-[2]benzofuro[6,5-f][1,3]benzodioxol-8-one",C[C@@H]1OC[C@@H]2[C@@H](O1)[C@@H]([C@H]([C@@H](O2)O[C@H]3[C@H]4COC(=O)[C@@H]4[C@@H](C5=CC6=C(C=C35)OCO6)C7=CC(=C(C(=C7)OC)O)OC)O)O,COc1cc([C@@H]2c3cc4c(cc3[C@@H](O[C@@H]3O[C@@H]5CO[C@@H](C)O[C@H]5[C@H](O)[C@H]3O)[C@H]3COC(=O)C23)OCO4)cc(OC)c1O,-1.5,Low
-785,"1-[4-[4-[[(2r,4s)-2-(2,4-dichlorophenyl)-2-(imidazol-1-ylmethyl)-1,3-dioxolan-4-yl]methoxy]phenyl]piperazin-1-yl]ethanone",CC(=O)N1CCN(CC1)C2=CC=C(C=C2)OC[C@H]3CO[C@](O3)(CN4C=CN=C4)C5=C(C=C(C=C5)Cl)Cl,CC(=O)N1CCN(c2ccc(OC[C@H]3CO[C@](Cn4ccnc4)(c4ccc(Cl)cc4Cl)O3)cc2)CC1,-0.28,Medium
+785,"1-[4-[4-[[(2r,4s)-2-(2,4-dichlorophenyl)-2-(imidazol-1-ylmethyl)-1,3-dioxolan-4-yl]methoxy]phenyl]piperazin-1-yl]ethanone",CC(=O)N1CCN(CC1)C2=CC=C(C=C2)OC[C@H]3CO[C@](O3)(CN4C=CN=C4)C5=C(C=C(C=C5)Cl)Cl,CC(=O)N1CCN(c2ccc(OC[C@H]3CO[C@](Cn4ccnc4)(c4ccc(Cl)cc4Cl)O3)cc2)CC1,-0.28,Low
 786,"(2r,3r,4r,5r)-hexane-1,2,3,4,5,6-hexol",C([C@H]([C@H]([C@@H]([C@@H](CO)O)O)O)O)O,OC[C@@H](O)[C@@H](O)[C@H](O)[C@H](O)CO,-1.6,Low
 787,"1-cyano-3-[3-[2-(diaminomethylideneamino)-1,3-thiazol-4-yl]phenyl]-2-methylguanidine",CN=C(NC#N)NC1=CC=CC(=C1)C2=CSC(=N2)N=C(N)N,CN=C(NC#N)Nc1cccc(-c2csc(=NC(=N)N)[nH]2)c1,-1.54,Low
 788,"2-(1,8-diethyl-4,9-dihydro-3h-pyrano[3,4-b]indol-1-yl)acetic acid",CCC1=C2C(=CC=C1)C3=C(N2)C(OCC3)(CC)CC(=O)O,CCc1cccc2c3c([nH]c12)C(CC)(CC(=O)O)OCC3,-1.42,Low
@@ -795,20 +795,20 @@
 809,"1-[(2r,4s,5s)-4-azido-5-(hydroxymethyl)oxolan-2-yl]-5-methylpyrimidine-2,4-dione",CC1=CN(C(=O)NC1=O)[C@H]2C[C@@H]([C@H](O2)CO)N=[N+]=[N-],Cc1cn([C@H]2C[C@H](N=[N+]=[N-])[C@@H](CO)O2)c(=O)[nH]c1=O,-0.7,Low
 810,"2-(3,4-dimethoxyphenyl)-5-[2-(3,4-dimethoxyphenyl)ethyl-methylamino]-2-propan-2-ylpentanenitrile",CC(C)C(CCCN(C)CCC1=CC(=C(C=C1)OC)OC)(C#N)C2=CC(=C(C=C2)OC)OC,COc1ccc(CCN(C)CCCC(C#N)(c2ccc(OC)c(OC)c2)C(C)C)cc1OC,-0.7,Low
 811,"3-[2-[4-(6-fluoro-1,2-benzoxazol-3-yl)piperidin-1-yl]ethyl]-9-hydroxy-2-methyl-6,7,8,9-tetrahydropyrido[1,2-a]pyrimidin-4-one",CC1=C(C(=O)N2CCCC(C2=N1)O)CCN3CCC(CC3)C4=NOC5=C4C=CC(=C5)F,Cc1nc2n(c(=O)c1CCN1CCC(c3noc4cc(F)ccc34)CC1)CCCC2O,-0.7,Low
-812,2-acetyloxybenzoate,CC(=O)OC1=CC=CC=C1C(=O)[O-],CC(=O)Oc1ccccc1C(=O)[O-],-0.5,Medium
-813,"n,n-dimethyl-2-[6-methyl-2-(4-methylphenyl)imidazo[1,2-a]pyridin-3-yl]acetamide",CC1=CC=C(C=C1)C2=C(N3C=C(C=CC3=N2)C)CC(=O)N(C)C,Cc1ccc(-c2nc3ccc(C)cn3c2CC(=O)N(C)C)cc1,-0.48,Medium
-814,n-methyl-2-[3-(1-methylpiperidin-4-yl)-1h-indol-5-yl]ethanesulfonamide,CNS(=O)(=O)CCC1=CC2=C(C=C1)NC=C2C3CCN(CC3)C,CNS(=O)(=O)CCc1ccc2[nH]cc(C3CCN(C)CC3)c2c1,-0.46,Medium
-815,"4-[2-(dipropylamino)ethyl]-7-hydroxy-1,3-dihydroindol-2-one",CCCN(CCC)CCC1=C2CC(=O)NC2=C(C=C1)O,CCCN(CCC)CCc1ccc(O)c2[nH]c(O)cc12,-0.43,Medium
-816,1-[3-[2-(dimethylamino)ethyl]-1h-indol-5-yl]-n-methylmethanesulfonamide,CNS(=O)(=O)CC1=CC2=C(C=C1)NC=C2CCN(C)C,CNS(=O)(=O)Cc1ccc2[nH]cc(CCN(C)C)c2c1,-0.4,Medium
-817,"5-[3-(tert-butylamino)-2-hydroxypropoxy]-3,4-dihydro-1h-quinolin-2-one",CC(C)(C)NCC(COC1=CC=CC2=C1CCC(=O)N2)O,CC(C)(C)NCC(O)COc1cccc2c1CCC(=O)N2,-0.4,Medium
-818,10-[2-(1-methylpiperidin-2-yl)ethyl]-2-methylsulfinylphenothiazine,CN1CCCCC1CCN2C3=CC=CC=C3SC4=C2C=C(C=C4)S(=O)C,CN1CCCCC1CCN1c2ccccc2Sc2ccc([S+](C)[O-])cc21,-0.4,Medium
-819,n-(4-hydroxyphenyl)acetamide,CC(=O)NC1=CC=C(C=C1)O,CC(=O)Nc1ccc(O)cc1,-0.3,Medium
-820,n-methyl-2-pyridin-2-ylethanamine,CNCCC1=CC=CC=N1,CNCCc1ccccn1,-0.3,Medium
-821,dichloromethane,C(Cl)Cl,ClCCl,-0.3,Medium
-822,"(4r,4ar,7s,7ar,12bs)-3-methyl-2,4,4a,7,7a,13-hexahydro-1h-4,12-methanobenzofuro[3,2-e]isoquinoline-7,9-diol",CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)O)O[C@H]3[C@H](C=C4)O,CN1CC[C@]23c4c5ccc(O)c4O[C@H]2[C@@H](O)C=C[C@H]3[C@H]1C5,-0.3,Medium
-823,"3-ethyl-3-methylpyrrolidine-2,5-dione",CCC1(CC(=O)NC1=O)C,CCC1(C)CC(=O)NC1=O,-0.3,Medium
-824,"8-chloro-6-(2-fluorophenyl)-1-methyl-4h-imidazo[1,5-a][1,4]benzodiazepin-4-ol",CC1=NC=C2N1C3=C(C=C(C=C3)Cl)C(=NC2O)C4=CC=CC=C4F,Cc1ncc2n1-c1ccc(Cl)cc1C(c1ccccc1F)=NC2O,-0.3,Medium
-825,"ethyl 4-(13-chloro-4-azatricyclo[9.4.0.03,8]pentadeca-1(11),3(8),4,6,12,14-hexaen-2-ylidene)piperidine-1-carboxylate",CCOC(=O)N1CCC(=C2C3=C(CCC4=C2N=CC=C4)C=C(C=C3)Cl)CC1,CCOC(=O)N1CCC(=C2c3ccc(Cl)cc3CCc3cccnc32)CC1,-0.3,Medium
+812,2-acetyloxybenzoate,CC(=O)OC1=CC=CC=C1C(=O)[O-],CC(=O)Oc1ccccc1C(=O)[O-],-0.5,Low
+813,"n,n-dimethyl-2-[6-methyl-2-(4-methylphenyl)imidazo[1,2-a]pyridin-3-yl]acetamide",CC1=CC=C(C=C1)C2=C(N3C=C(C=CC3=N2)C)CC(=O)N(C)C,Cc1ccc(-c2nc3ccc(C)cn3c2CC(=O)N(C)C)cc1,-0.48,Low
+814,n-methyl-2-[3-(1-methylpiperidin-4-yl)-1h-indol-5-yl]ethanesulfonamide,CNS(=O)(=O)CCC1=CC2=C(C=C1)NC=C2C3CCN(CC3)C,CNS(=O)(=O)CCc1ccc2[nH]cc(C3CCN(C)CC3)c2c1,-0.46,Low
+815,"4-[2-(dipropylamino)ethyl]-7-hydroxy-1,3-dihydroindol-2-one",CCCN(CCC)CCC1=C2CC(=O)NC2=C(C=C1)O,CCCN(CCC)CCc1ccc(O)c2[nH]c(O)cc12,-0.43,Low
+816,1-[3-[2-(dimethylamino)ethyl]-1h-indol-5-yl]-n-methylmethanesulfonamide,CNS(=O)(=O)CC1=CC2=C(C=C1)NC=C2CCN(C)C,CNS(=O)(=O)Cc1ccc2[nH]cc(CCN(C)C)c2c1,-0.4,Low
+817,"5-[3-(tert-butylamino)-2-hydroxypropoxy]-3,4-dihydro-1h-quinolin-2-one",CC(C)(C)NCC(COC1=CC=CC2=C1CCC(=O)N2)O,CC(C)(C)NCC(O)COc1cccc2c1CCC(=O)N2,-0.4,Low
+818,10-[2-(1-methylpiperidin-2-yl)ethyl]-2-methylsulfinylphenothiazine,CN1CCCCC1CCN2C3=CC=CC=C3SC4=C2C=C(C=C4)S(=O)C,CN1CCCCC1CCN1c2ccccc2Sc2ccc([S+](C)[O-])cc21,-0.4,Low
+819,n-(4-hydroxyphenyl)acetamide,CC(=O)NC1=CC=C(C=C1)O,CC(=O)Nc1ccc(O)cc1,-0.3,Low
+820,n-methyl-2-pyridin-2-ylethanamine,CNCCC1=CC=CC=N1,CNCCc1ccccn1,-0.3,Low
+821,dichloromethane,C(Cl)Cl,ClCCl,-0.3,Low
+822,"(4r,4ar,7s,7ar,12bs)-3-methyl-2,4,4a,7,7a,13-hexahydro-1h-4,12-methanobenzofuro[3,2-e]isoquinoline-7,9-diol",CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)O)O[C@H]3[C@H](C=C4)O,CN1CC[C@]23c4c5ccc(O)c4O[C@H]2[C@@H](O)C=C[C@H]3[C@H]1C5,-0.3,Low
+823,"3-ethyl-3-methylpyrrolidine-2,5-dione",CCC1(CC(=O)NC1=O)C,CCC1(C)CC(=O)NC1=O,-0.3,Low
+824,"8-chloro-6-(2-fluorophenyl)-1-methyl-4h-imidazo[1,5-a][1,4]benzodiazepin-4-ol",CC1=NC=C2N1C3=C(C=C(C=C3)Cl)C(=NC2O)C4=CC=CC=C4F,Cc1ncc2n1-c1ccc(Cl)cc1C(c1ccccc1F)=NC2O,-0.3,Low
+825,"ethyl 4-(13-chloro-4-azatricyclo[9.4.0.03,8]pentadeca-1(11),3(8),4,6,12,14-hexaen-2-ylidene)piperidine-1-carboxylate",CCOC(=O)N1CCC(=C2C3=C(CCC4=C2N=CC=C4)C=C(C=C3)Cl)CC1,CCOC(=O)N1CCC(=C2c3ccc(Cl)cc3CCc3cccnc32)CC1,-0.3,Low
 826,2-propylpentanoic acid,CCCC(CCC)C(=O)O,CCCC(CCC)C(=O)O,-0.2,Medium
 827,"3-methyl-2,4,4a,7,7a,13-hexahydro-1h-4,12-methanobenzofuro[3,2-e]isoquinoline-7,9-diol",CN1CCC23C4C1CC5=C2C(=C(C=C5)O)OC3C(C=C4)O,CN1CCC23c4c5ccc(O)c4OC2C(O)C=CC3C1C5,-0.2,Medium
 828,(5-ethenyl-1-azabicyclo[2.2.2]octan-2-yl)-(6-methoxyquinolin-4-yl)methanol,COC1=CC2=C(C=CN=C2C=C1)C(C3CC4CCN3CC4C=C)O,C=CC1CN2CCC1CC2C(O)c1ccnc2ccc(OC)cc12,-0.2,Medium
@@ -859,23 +859,23 @@
 873,"1,3-xylene",CC1=CC(=CC=C1)C,Cc1cccc(C)c1,0.2,Medium
 874,"2-chloro-1-(difluoromethoxy)-1,1,2-trifluoroethane",C(C(OC(F)F)(F)F)(F)Cl,FC(F)OC(F)(F)C(F)Cl,0.24,Medium
 875,3-(1-methylpyrrolidin-2-yl)pyridine,CN1CCCC1C2=CN=CC=C2,CN1CCCC1c1cccnc1,0.24,Medium
-876,1-bromopropane,CCCBr,CCCBr,0.27,Medium
-877,1-(3-methylphenoxy)-3-(propan-2-ylamino)propan-2-ol,CC1=CC(=CC=C1)OCC(CNC(C)C)O,Cc1cccc(OCC(O)CNC(C)C)c1,0.28,Medium
-878,"1,1,2-trichloroethene",C(=C(Cl)Cl)Cl,ClC=C(Cl)Cl,0.3,Medium
-879,"2-bromo-2-chloro-1,1,1-trifluoroethane",C(C(F)(F)F)(Cl)Br,FC(F)(F)C(Cl)Br,0.3,Medium
-880,chloroform,C(Cl)(Cl)Cl,ClC(Cl)Cl,0.3,Medium
-881,"7-chloro-1-methyl-5-phenyl-1,5-benzodiazepine-2,4-dione",CN1C(=O)CC(=O)N(C2=C1C=CC(=C2)Cl)C3=CC=CC=C3,CN1C(=O)CC(=O)N(c2ccccc2)c2cc(Cl)ccc21,0.3,Medium
-882,"1,1,1-trichloroethane",CC(Cl)(Cl)Cl,CC(Cl)(Cl)Cl,0.4,Medium
-883,"7-chloro-5-phenyl-1h-1,5-benzodiazepine-2,4-dione",C1C(=O)NC2=C(C=C(C=C2)Cl)N(C1=O)C3=CC=CC=C3,O=C1CC(=O)N(c2ccccc2)c2cc(Cl)ccc2N1,0.4,Medium
-884,2-[2-[4-[(4-chlorophenyl)-phenylmethyl]piperazin-1-yl]ethoxy]ethanol,OCCOCC[NH+]1CC[NH+](CC1)C(c2ccccc2)c3ccc(Cl)cc3,OCCOCC[NH+]1CC[NH+](C(c2ccccc2)c2ccc(Cl)cc2)CC1,0.4,Medium
-885,benzene,C1=CC=CC=C1,c1ccccc1,0.4,Medium
-886,toluene,CC1=CC=CC=C1,Cc1ccccc1,0.4,Medium
-887,"1,4-xylene",CC1=CC=C(C=C1)C,Cc1ccc(C)cc1,0.4,Medium
-888,"8-chloro-6-(2-fluorophenyl)-1-methyl-4h-imidazo[1,5-a][1,4]benzodiazepine",CC1=NC=C2N1C3=C(C=C(C=C3)Cl)C(=NC2)C4=CC=CC=C4F,Cc1ncc2n1-c1ccc(Cl)cc1C(c1ccccc1F)=NC2,0.4,Medium
-889,1-(1-phenylcyclohexyl)piperidine,C1CCC(CC1)(C2=CC=CC=C2)N3CCCCC3,c1ccc(C2(N3CCCCC3)CCCCC2)cc1,0.4,Medium
-890,"2-chloro-2-(difluoromethoxy)-1,1,1-trifluoroethane",C(C(F)(F)F)(OC(F)F)Cl,FC(F)OC(Cl)C(F)(F)F,0.42,Medium
-891,"7-chloro-5-(2-chlorophenyl)-3-hydroxy-1,3-dihydro-1,4-benzodiazepin-2-one",C1=CC=C(C(=C1)C2=NC(C(=O)NC3=C2C=C(C=C3)Cl)O)Cl,O=C1N=C(c2ccccc2Cl)c2cc(Cl)ccc2NC1O,0.44,Medium
-892,"6-(2,3-dichlorophenyl)-1,2,4-triazine-3,5-diamine",C1=CC(=C(C(=C1)Cl)Cl)C2=C(N=C(N=N2)N)N,Nc1nnc(-c2cccc(Cl)c2Cl)c(N)n1,0.48,Medium
+876,1-bromopropane,CCCBr,CCCBr,0.27,High
+877,1-(3-methylphenoxy)-3-(propan-2-ylamino)propan-2-ol,CC1=CC(=CC=C1)OCC(CNC(C)C)O,Cc1cccc(OCC(O)CNC(C)C)c1,0.28,High
+878,"1,1,2-trichloroethene",C(=C(Cl)Cl)Cl,ClC=C(Cl)Cl,0.3,High
+879,"2-bromo-2-chloro-1,1,1-trifluoroethane",C(C(F)(F)F)(Cl)Br,FC(F)(F)C(Cl)Br,0.3,High
+880,chloroform,C(Cl)(Cl)Cl,ClC(Cl)Cl,0.3,High
+881,"7-chloro-1-methyl-5-phenyl-1,5-benzodiazepine-2,4-dione",CN1C(=O)CC(=O)N(C2=C1C=CC(=C2)Cl)C3=CC=CC=C3,CN1C(=O)CC(=O)N(c2ccccc2)c2cc(Cl)ccc21,0.3,High
+882,"1,1,1-trichloroethane",CC(Cl)(Cl)Cl,CC(Cl)(Cl)Cl,0.4,High
+883,"7-chloro-5-phenyl-1h-1,5-benzodiazepine-2,4-dione",C1C(=O)NC2=C(C=C(C=C2)Cl)N(C1=O)C3=CC=CC=C3,O=C1CC(=O)N(c2ccccc2)c2cc(Cl)ccc2N1,0.4,High
+884,2-[2-[4-[(4-chlorophenyl)-phenylmethyl]piperazin-1-yl]ethoxy]ethanol,OCCOCC[NH+]1CC[NH+](CC1)C(c2ccccc2)c3ccc(Cl)cc3,OCCOCC[NH+]1CC[NH+](C(c2ccccc2)c2ccc(Cl)cc2)CC1,0.4,High
+885,benzene,C1=CC=CC=C1,c1ccccc1,0.4,High
+886,toluene,CC1=CC=CC=C1,Cc1ccccc1,0.4,High
+887,"1,4-xylene",CC1=CC=C(C=C1)C,Cc1ccc(C)cc1,0.4,High
+888,"8-chloro-6-(2-fluorophenyl)-1-methyl-4h-imidazo[1,5-a][1,4]benzodiazepine",CC1=NC=C2N1C3=C(C=C(C=C3)Cl)C(=NC2)C4=CC=CC=C4F,Cc1ncc2n1-c1ccc(Cl)cc1C(c1ccccc1F)=NC2,0.4,High
+889,1-(1-phenylcyclohexyl)piperidine,C1CCC(CC1)(C2=CC=CC=C2)N3CCCCC3,c1ccc(C2(N3CCCCC3)CCCCC2)cc1,0.4,High
+890,"2-chloro-2-(difluoromethoxy)-1,1,1-trifluoroethane",C(C(F)(F)F)(OC(F)F)Cl,FC(F)OC(Cl)C(F)(F)F,0.42,High
+891,"7-chloro-5-(2-chlorophenyl)-3-hydroxy-1,3-dihydro-1,4-benzodiazepin-2-one",C1=CC=C(C(=C1)C2=NC(C(=O)NC3=C2C=C(C=C3)Cl)O)Cl,O=C1N=C(c2ccccc2Cl)c2cc(Cl)ccc2NC1O,0.44,High
+892,"6-(2,3-dichlorophenyl)-1,2,4-triazine-3,5-diamine",C1=CC(=C(C(=C1)Cl)Cl)C2=C(N=C(N=N2)N)N,Nc1nnc(-c2cccc(Cl)c2Cl)c(N)n1,0.48,High
 893,"7-chloro-1-methyl-5-phenyl-3h-1,4-benzodiazepin-2-one",CN1C(=O)CN=C(C2=C1C=CC(=C2)Cl)C3=CC=CC=C3,CN1C(=O)CN=C(c2ccccc2)c2cc(Cl)ccc21,0.5,High
 894,"8-[4-(4-pyrimidin-2-ylpiperazin-1-yl)butyl]-8-azaspiro[4.5]decane-7,9-dione",C1CCC2(C1)CC(=O)N(C(=O)C2)CCCCN3CCN(CC3)C4=NC=CC=N4,O=C1CC2(CCCC2)CC(=O)N1CCCCN1CCN(c2ncccn2)CC1,0.5,High
 895,"7-chloro-5-phenyl-1,3-dihydro-1,4-benzodiazepin-2-one",C1C(=O)NC2=C(C=C(C=C2)Cl)C(=N1)C3=CC=CC=C3,O=C1CN=C(c2ccccc2)c2cc(Cl)ccc2N1,0.5,High

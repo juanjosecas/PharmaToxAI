@@ -26,11 +26,15 @@ from sklearn.svm import SVC, SVR
 # Helper functions for lazy imports of optional dependencies
 # ============================================================
 
+
 def _get_xgboost_regressor():
     """Lazy import XGBoost regressor to handle optional dependency."""
     try:
         from xgboost import XGBRegressor
-        return XGBRegressor(n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist")
+
+        return XGBRegressor(
+            n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist"
+        )
     except ImportError:
         raise ImportError(
             "XGBoost is not installed. Install it with: pip install xgboost"
@@ -41,6 +45,7 @@ def _get_lightgbm_regressor():
     """Lazy import LightGBM regressor to handle optional dependency."""
     try:
         from lightgbm import LGBMRegressor
+
         return LGBMRegressor(n_estimators=100, random_state=42, n_jobs=-1, verbose=-1)
     except ImportError:
         raise ImportError(
@@ -52,8 +57,13 @@ def _get_xgboost_classifier():
     """Lazy import XGBoost classifier to handle optional dependency."""
     try:
         from xgboost import XGBClassifier
+
         return XGBClassifier(
-            n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist", eval_metric="logloss"
+            n_estimators=100,
+            random_state=42,
+            n_jobs=-1,
+            tree_method="hist",
+            eval_metric="logloss",
         )
     except ImportError:
         raise ImportError(
@@ -65,6 +75,7 @@ def _get_lightgbm_classifier():
     """Lazy import LightGBM classifier to handle optional dependency."""
     try:
         from lightgbm import LGBMClassifier
+
         return LGBMClassifier(n_estimators=100, random_state=42, n_jobs=-1, verbose=-1)
     except ImportError:
         raise ImportError(
@@ -73,6 +84,7 @@ def _get_lightgbm_classifier():
 
 
 # detect GPU support
+
 
 def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
     """
@@ -107,6 +119,7 @@ def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
     if model_type == "xgboost":
         try:
             import xgboost as xgb
+
             devices = xgb.rabit.get_num_visible_devices()
             if devices > 0:
                 has_gpu = True
@@ -123,6 +136,7 @@ def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
     elif model_type == "lgbm":
         try:
             import lightgbm as lgb
+
             has_gpu = lgb.basic._LIB.LGBM_BoosterGetDevice is not None
             if has_gpu:
                 reason = "LightGBM compiled with GPU support"
@@ -137,8 +151,13 @@ def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
     elif model_type == "catboost":
         try:
             import catboost
+
             has_gpu = "GPU" in catboost.config.get_catboost_bin_type()
-            reason = "CatBoost GPU backend detected" if has_gpu else "CPU-only build of CatBoost"
+            reason = (
+                "CatBoost GPU backend detected"
+                if has_gpu
+                else "CPU-only build of CatBoost"
+            )
         except Exception as e:
             reason = f"CatBoost GPU check failed: {e}"
 
@@ -147,12 +166,26 @@ def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
     # ==========================================================
     elif model_type in ["mlp"]:
         has_gpu = cuda_available
-        reason = "PyTorch CUDA backend available" if cuda_available else "PyTorch running on CPU"
+        reason = (
+            "PyTorch CUDA backend available"
+            if cuda_available
+            else "PyTorch running on CPU"
+        )
 
     # ==========================================================
     # Scikit-learn models (RF, SVR, ElasticNet, etc.)
     # ==========================================================
-    elif model_type in ["random_forest", "extratrees", "svr", "knn", "lasso", "elasticnet", "gboost", "hgb", "gpr"]:
+    elif model_type in [
+        "random_forest",
+        "extratrees",
+        "svr",
+        "knn",
+        "lasso",
+        "elasticnet",
+        "gboost",
+        "hgb",
+        "gpr",
+    ]:
         has_gpu = False
         reason = "Scikit-learn algorithms are CPU-only (no GPU backend)"
 
@@ -166,9 +199,16 @@ def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
 
         # Optional: check hardware visibility
         try:
-            subprocess.run(["nvidia-smi"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+            subprocess.run(
+                ["nvidia-smi"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
         except Exception:
-            print("⚠️  No NVIDIA driver or GPU detected by system (nvidia-smi not found).")
+            print(
+                "⚠️  No NVIDIA driver or GPU detected by system (nvidia-smi not found)."
+            )
 
     return has_gpu
 
@@ -292,7 +332,9 @@ def make_param_grid(model_type: str, mode: str = "balanced") -> Dict[str, list]:
         grid_alpha = np.logspace(-3, 1, 5).tolist()
         return {
             "alpha": grid_alpha,
-            "l1_ratio": grid([0.5], [0.2, 0.8], [0.1, 0.9]) if model_type == "elasticnet" else [1.0],
+            "l1_ratio": grid([0.5], [0.2, 0.8], [0.1, 0.9])
+            if model_type == "elasticnet"
+            else [1.0],
             "max_iter": [5000],
         }
 
@@ -331,7 +373,9 @@ def make_param_grid(model_type: str, mode: str = "balanced") -> Dict[str, list]:
     # ==========================================================
     elif model_type == "mlp":
         return {
-            "hidden_layer_sizes": grid([(50,), (100,)], [(50, 50), (100, 50)], [(100, 100, 50)]),
+            "hidden_layer_sizes": grid(
+                [(50,), (100,)], [(50, 50), (100, 50)], [(100, 100, 50)]
+            ),
             "activation": ["relu", "tanh"],
             "alpha": grid([0.0001], [0.001, 0.01], [0.1]),
             "learning_rate_init": grid([0.001], [0.01], [0.0005, 0.05]),
@@ -340,9 +384,12 @@ def make_param_grid(model_type: str, mode: str = "balanced") -> Dict[str, list]:
 
     else:
         raise ValueError(
-            f"Unknown model_type '{model_type}'. Supported types: xgboost, lgbm, catboost, random_forest, extratrees, gboost, knn, svr, lasso, elasticnet, gpr, hgb, mlp.")
+            f"Unknown model_type '{model_type}'. Supported types: xgboost, lgbm, catboost, random_forest, extratrees, gboost, knn, svr, lasso, elasticnet, gpr, hgb, mlp."
+        )
+
 
 from itertools import product
+
 
 def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
     """
@@ -363,7 +410,6 @@ def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
 
     total_cv_fits = total_combinations * cv
     effective_jobs = max(1, n_jobs)
-
 
     print(f"🔢 Grid Size Estimation")
     print(f"{'Total combinations:':25s} {total_combinations:,}")
@@ -401,8 +447,11 @@ def train_qsar_model(
     from sklearn.compose import TransformedTargetRegressor
     from sklearn.feature_selection import VarianceThreshold, RFE
     from sklearn.preprocessing import (
-        RobustScaler, StandardScaler, PowerTransformer,
-        QuantileTransformer, FunctionTransformer
+        RobustScaler,
+        StandardScaler,
+        PowerTransformer,
+        QuantileTransformer,
+        FunctionTransformer,
     )
     from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
     from sklearn.utils.validation import check_X_y
@@ -437,7 +486,9 @@ def train_qsar_model(
     avg_kurt = pd.DataFrame(X_clean).kurt().mean()
     scaler = RobustScaler() if avg_kurt > 3 else StandardScaler()
     if verbose >= 1:
-        print(f"[train_qsar_model] Avg kurtosis={avg_kurt:.2f} → using {'RobustScaler' if avg_kurt > 3 else 'StandardScaler'}")
+        print(
+            f"[train_qsar_model] Avg kurtosis={avg_kurt:.2f} → using {'RobustScaler' if avg_kurt > 3 else 'StandardScaler'}"
+        )
 
     # ------------------------------------------------------------
     # 3. Selección de modelo y grilla
@@ -445,11 +496,7 @@ def train_qsar_model(
     model_type = model_type.lower()
     # if i want to use other key names later, i can map them here. Like xgb, lgbm, rf, etc.
 
-    model_aliases = {
-        "xgb": "xgboost",
-        "lgb": "lgbm",
-        "rf": "random_forest"
-    }
+    model_aliases = {"xgb": "xgboost", "lgb": "lgbm", "rf": "random_forest"}
     if model_type in model_aliases:
         model_type = model_aliases[model_type]
     else:
@@ -457,9 +504,14 @@ def train_qsar_model(
 
     if model_type == "xgboost":
         base_estimator = XGBRegressor(
-            random_state=random_state, n_jobs=-1, tree_method="hist",
-            objective="reg:squarederror", booster="gbtree",
-            reg_lambda=1.0, reg_alpha=0.0, gamma=0.0
+            random_state=random_state,
+            n_jobs=-1,
+            tree_method="hist",
+            objective="reg:squarederror",
+            booster="gbtree",
+            reg_lambda=1.0,
+            reg_alpha=0.0,
+            gamma=0.0,
         )
         param_grid = {
             "max_depth": [3, 5, 7, 10],
@@ -473,7 +525,10 @@ def train_qsar_model(
         }
     elif model_type == "random_forest":
         from sklearn.ensemble import RandomForestRegressor
-        base_estimator = RandomForestRegressor(random_state=random_state, n_jobs=-1, bootstrap=True)
+
+        base_estimator = RandomForestRegressor(
+            random_state=random_state, n_jobs=-1, bootstrap=True
+        )
         param_grid = {
             "n_estimators": [200, 500, 800],
             "max_depth": [None, 10, 20, 40],
@@ -483,10 +538,12 @@ def train_qsar_model(
         }
     elif model_type == "lasso":
         from sklearn.linear_model import Lasso
+
         base_estimator = Lasso(random_state=random_state, max_iter=10000)
         param_grid = {"alpha": [1e-3, 1e-2, 1e-1, 1, 10], "tol": [1e-3, 1e-4]}
     elif model_type == "svr":
         from sklearn.svm import SVR
+
         base_estimator = SVR(cache_size=2000)
         param_grid = {
             "C": [0.1, 1.0, 10.0, 100.0],
@@ -496,8 +553,10 @@ def train_qsar_model(
         }
     elif model_type == "lgbm":
         base_estimator = LGBMRegressor(
-            random_state=random_state, n_jobs=-1, objective="regression",
-            boosting_type="gbdt"
+            random_state=random_state,
+            n_jobs=-1,
+            objective="regression",
+            boosting_type="gbdt",
         )
         param_grid = {
             "num_leaves": [31, 63, 127],
@@ -510,6 +569,7 @@ def train_qsar_model(
         }
     elif model_type == "catboost":
         from catboost import CatBoostRegressor
+
         base_estimator = CatBoostRegressor(
             random_state=random_state,
             thread_count=-1,
@@ -526,6 +586,7 @@ def train_qsar_model(
         }
     elif model_type == "elasticnet":
         from sklearn.linear_model import ElasticNet
+
         base_estimator = ElasticNet(random_state=random_state, max_iter=10000)
         param_grid = {
             "alpha": [1e-3, 1e-2, 1e-1, 1, 10],
@@ -533,6 +594,7 @@ def train_qsar_model(
         }
     elif model_type == "extratrees":
         from sklearn.ensemble import ExtraTreesRegressor
+
         base_estimator = ExtraTreesRegressor(
             random_state=random_state,
             n_jobs=-1,
@@ -546,6 +608,7 @@ def train_qsar_model(
         }
     elif model_type == "gboost":
         from sklearn.ensemble import GradientBoostingRegressor
+
         base_estimator = GradientBoostingRegressor(random_state=random_state)
         param_grid = {
             "n_estimators": [200, 500, 1000],
@@ -555,6 +618,7 @@ def train_qsar_model(
         }
     elif model_type == "knn":
         from sklearn.neighbors import KNeighborsRegressor
+
         base_estimator = KNeighborsRegressor(n_jobs=-1)
         param_grid = {
             "n_neighbors": [3, 5, 7, 11],
@@ -564,14 +628,18 @@ def train_qsar_model(
     elif model_type == "gpr":
         from sklearn.gaussian_process import GaussianProcessRegressor
         from sklearn.gaussian_process.kernels import RBF, ConstantKernel as C
+
         kernel = C(1.0, (1e-3, 1e3)) * RBF(length_scale=1.0)
-        base_estimator = GaussianProcessRegressor(kernel=kernel, alpha=1e-6, normalize_y=True)
+        base_estimator = GaussianProcessRegressor(
+            kernel=kernel, alpha=1e-6, normalize_y=True
+        )
         param_grid = {
             "alpha": [1e-6, 1e-4, 1e-2],
             "kernel": [C(1.0) * RBF(0.5), C(1.0) * RBF(1.0)],
         }
     elif model_type == "hgb":
         from sklearn.ensemble import HistGradientBoostingRegressor
+
         base_estimator = HistGradientBoostingRegressor(random_state=random_state)
         param_grid = {
             "max_depth": [3, 5, 10],
@@ -581,6 +649,7 @@ def train_qsar_model(
         }
     elif model_type == "mlp":
         from sklearn.neural_network import MLPRegressor
+
         base_estimator = MLPRegressor(random_state=random_state, max_iter=1000)
         param_grid = {
             "hidden_layer_sizes": [(64, 32), (128, 64, 32)],
@@ -608,14 +677,15 @@ def train_qsar_model(
     # 5. Pipeline de características (varianza, escalado, RFE opcional)
     # ------------------------------------------------------------
     from sklearn.feature_selection import VarianceThreshold, RFE
+
     pipeline_steps = [("variance", VarianceThreshold(0.01))]
     if model_type in ["lasso", "svr"]:
         pipeline_steps.append(("scaler", scaler))
     if run_rfe:
         selector = RFE(
             estimator=base_estimator,
-            n_features_to_select=max(int(X_clean.shape[1]*0.5), 10),
-            step=0.1
+            n_features_to_select=max(int(X_clean.shape[1] * 0.5), 10),
+            step=0.1,
         )
         pipeline_steps.append(("rfe", selector))
     pipeline_steps.append(("regressor", base_estimator))
@@ -627,23 +697,31 @@ def train_qsar_model(
     transformer = None
     if transform_target:
         if transform_method == "quantile_uniform":
-            transformer = QuantileTransformer(output_distribution="uniform", n_quantiles=min(len(y_clean),500))
+            transformer = QuantileTransformer(
+                output_distribution="uniform", n_quantiles=min(len(y_clean), 500)
+            )
         elif transform_method == "quantile_normal":
-            transformer = QuantileTransformer(output_distribution="normal", n_quantiles=min(len(y_clean),500))
+            transformer = QuantileTransformer(
+                output_distribution="normal", n_quantiles=min(len(y_clean), 500)
+            )
         elif transform_method == "yeojohnson":
             transformer = PowerTransformer(method="yeo-johnson")
         elif transform_method == "log1p":
             transformer = FunctionTransformer(np.log1p, np.expm1)
         elif transform_method == "sqrt":
-            transformer = FunctionTransformer(np.sqrt, lambda x: np.power(x,2))
-    model = TransformedTargetRegressor(regressor=feature_pipeline, transformer=transformer) if transformer else feature_pipeline
+            transformer = FunctionTransformer(np.sqrt, lambda x: np.power(x, 2))
+    model = (
+        TransformedTargetRegressor(regressor=feature_pipeline, transformer=transformer)
+        if transformer
+        else feature_pipeline
+    )
 
     # ------------------------------------------------------------
     # 7. Tuning de hiperparámetros
     # ------------------------------------------------------------
     if tune and param_grid:
         pref = "regressor__regressor__" if transformer else "regressor__"
-        grid = {f"{pref}{k}": v for k,v in param_grid.items()}
+        grid = {f"{pref}{k}": v for k, v in param_grid.items()}
         use_random_search = reg_params and reg_params.get("search") == "random"
         cv_value = 5 if use_cv else _get_no_cv_splitter(len(X_clean))
         if use_random_search:
@@ -852,6 +930,7 @@ def _get_param_grid(grid: Dict[str, list]) -> Dict[str, list]:
     """Genera prefijos para Pipeline -> TransformedTargetRegressor."""
     return {f"regressor__regressor__{k}": v for k, v in grid.items()}
 
+
 def _get_no_cv_splitter(n_samples: int) -> list[tuple[np.ndarray, np.ndarray]]:
     """Build a single split that trains and scores on the full dataset."""
     indices = np.arange(n_samples)
@@ -917,9 +996,7 @@ def train_regression_model(
         "random_forest": {
             "cls": lambda: __import__(
                 "sklearn.ensemble"
-            ).ensemble.RandomForestRegressor(
-                n_jobs=-1, random_state=42
-            ),
+            ).ensemble.RandomForestRegressor(n_jobs=-1, random_state=42),
             "scale": "none",
             "grid": {
                 "max_depth": [10, 20, None],
@@ -1051,8 +1128,7 @@ def train_regression_model(
     if tune and cfg["grid"]:
         if isinstance(model, TransformedTargetRegressor):
             param_grid = {
-                f"regressor__regressor__{k}": v
-                for k, v in cfg["grid"].items()
+                f"regressor__regressor__{k}": v for k, v in cfg["grid"].items()
             }
         else:
             param_grid = {f"regressor__{k}": v for k, v in cfg["grid"].items()}
@@ -1085,12 +1161,11 @@ def train_regression_model(
     return cv_model
 
 
-
 # Legacy alias for backward compatibility
 def train_model(*args, **kwargs):
     """
     Legacy function name. Use train_regression_model() instead.
-    
+
     This function is maintained for backward compatibility only.
     """
     return train_regression_model(*args, **kwargs)
@@ -1185,7 +1260,7 @@ def cross_validate_model(
     model: Any,
     X: pd.DataFrame,
     y: pd.Series,
-    cv = 5, # KFold(n_splits=5, shuffle=True, random_state=42) is also allowed and means 5-fold CV with shuffling
+    cv=5,  # KFold(n_splits=5, shuffle=True, random_state=42) is also allowed and means 5-fold CV with shuffling
     kfold_shuffle: bool = True,
     return_train_score: bool = True,
     verbose: int = 1,
@@ -1195,7 +1270,6 @@ def cross_validate_model(
     import pandas as pd
     import time
 
-   
     # 1. Diccionario corregido para compatibilidad
     scoring = {
         "r2": "r2",
@@ -1209,6 +1283,7 @@ def cross_validate_model(
 
     # if the cv is an integer, create a KFold with shuffling if specified
     from sklearn.model_selection import KFold, cross_validate
+
     if isinstance(cv, int):
         cv = KFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42)
 
@@ -1235,26 +1310,33 @@ def cross_validate_model(
         # 2. Lógica de signo mejorada
         # Invertimos si empieza con 'neg_' O si es RMSE/MAE/MAPE/MaxError para visualización
         should_invert = metric.startswith("neg_")
-        
-        test_scores = -cv_results[f"test_{metric}"] if should_invert else cv_results[f"test_{metric}"]
-        train_scores = -cv_results[f"train_{metric}"] if should_invert else cv_results[f"train_{metric}"]
+
+        test_scores = (
+            -cv_results[f"test_{metric}"]
+            if should_invert
+            else cv_results[f"test_{metric}"]
+        )
+        train_scores = (
+            -cv_results[f"train_{metric}"]
+            if should_invert
+            else cv_results[f"train_{metric}"]
+        )
 
         n_folds = cv.get_n_splits() if hasattr(cv, "get_n_splits") else cv
 
-
-        df_metric = pd.DataFrame({
-            "fold": range(1, n_folds + 1),
-            "train_score": train_scores,
-            "test_score": test_scores,
-        })
+        df_metric = pd.DataFrame(
+            {
+                "fold": range(1, n_folds + 1),
+                "train_score": train_scores,
+                "test_score": test_scores,
+            }
+        )
         # Limpiamos el nombre de la métrica para el diccionario final
         clean_name = metric.replace("neg_", "")
         results[clean_name] = df_metric
 
     # RESUMEN COMPLETO
     print(f"CV COMPLETO ({cv}-fold) - {type(model).__name__}")
-
-
 
     summary = pd.DataFrame(
         {
@@ -1291,7 +1373,7 @@ def cross_validate_model(
         }
     )
 
-    #print(summary.to_string(index=False))
+    # print(summary.to_string(index=False))
 
     # QSAR-specific metrics
     print("QSAR Quality Metrics:")
@@ -1369,7 +1451,9 @@ def optimize_in_memory(
             print(f"[optimize_in_memory] Using default param grid for {model_type}")
     else:
         if verbose:
-            print(f"[optimize_in_memory] Using custom param grid ({len(param_grid)} params)")
+            print(
+                f"[optimize_in_memory] Using custom param grid ({len(param_grid)} params)"
+            )
 
     # ===============================================================
     # 3. Preparar grilla con prefijo si es Pipeline
@@ -1391,7 +1475,6 @@ def optimize_in_memory(
         n_jobs=-1,
         verbose=1 if verbose else 0,
         return_train_score=True,
-
     )
 
     grid.fit(X_train, y_train)
@@ -1459,7 +1542,7 @@ def save_experiment(
     Save EVERYTHING to reconstruct complete QSAR experiment.
 
     Includes: model, data, scaler, CV, AD, metadata.
-    
+
     TODO: Add ONNX export for deployment in production environments
     TODO: Add automatic report generation (PDF/HTML) with metrics and plots
     TODO: Consider storing feature importance rankings for interpretability
@@ -1538,17 +1621,17 @@ def save_experiment(
     # 6. METADATA (enhanced with versions and params)
     # Extract model parameters if available
     model_params = {}
-    if hasattr(model, 'get_params'):
+    if hasattr(model, "get_params"):
         try:
             model_params = model.get_params()
         except (AttributeError, TypeError, ValueError):
             # Some models may not support get_params properly
             pass
-    
+
     # Get best params if GridSearchCV
-    if hasattr(model, 'best_params_'):
-        model_params['best_params'] = model.best_params_
-        
+    if hasattr(model, "best_params_"):
+        model_params["best_params"] = model.best_params_
+
     metadata = {
         "experiment_name": experiment_name,
         "model_type": type(model).__name__,
@@ -1695,14 +1778,14 @@ def train_multiple_models(
     run_rfe: bool = False,
     random_state: int = 42,
     verbose: bool = True,
-    **kwargs
+    **kwargs,
 ) -> Dict[str, Any]:
     """
     Train multiple QSAR models sequentially and return all trained models.
-    
+
     This function trains one model after another using the existing train_qsar_model
     function. Each model is trained independently on the same data.
-    
+
     Args:
         X_train: Feature matrix (pandas DataFrame)
         y_train: Target variable (pandas Series)
@@ -1710,19 +1793,19 @@ def train_multiple_models(
                     ['xgboost', 'random_forest', 'lasso', 'lgbm']
         tune: If True, perform GridSearchCV hyperparameter tuning for each model
         transform_target: If True, apply target transformation
-        transform_method: Method for target transformation ('quantile_uniform', 
+        transform_method: Method for target transformation ('quantile_uniform',
                          'quantile_normal', 'yeojohnson', 'log1p', 'sqrt', None)
         run_rfe: If True, apply Recursive Feature Elimination before training
         random_state: Random seed for reproducibility
         verbose: If True, print progress information (default: True)
         **kwargs: Additional parameters passed to train_qsar_model
-    
+
     Returns:
         Dictionary with model_type as keys and trained models as values
-        
+
     Example:
         >>> models = train_multiple_models(
-        ...     X_train, y_train, 
+        ...     X_train, y_train,
         ...     model_types=['xgboost', 'random_forest', 'lasso'],
         ...     tune=True
         ... )
@@ -1730,20 +1813,22 @@ def train_multiple_models(
         >>> rf_model = models['random_forest']
     """
     if model_types is None:
-        model_types = ['xgboost', 'random_forest', 'lasso', 'lgbm']
-    
+        model_types = ["xgboost", "random_forest", "lasso", "lgbm"]
+
     trained_models = {}
-    
+
     if verbose:
-        print(f"[train_multiple_models] Training {len(model_types)} models sequentially...")
+        print(
+            f"[train_multiple_models] Training {len(model_types)} models sequentially..."
+        )
         print(f"[train_multiple_models] Models to train: {', '.join(model_types)}")
         print(f"{'=' * 70}")
-    
+
     for i, model_type in enumerate(model_types, 1):
         if verbose:
             print(f"\n[{i}/{len(model_types)}] Training {model_type.upper()}...")
             print(f"{'-' * 70}")
-        
+
         try:
             model = train_qsar_model(
                 X=X_train,
@@ -1755,50 +1840,57 @@ def train_multiple_models(
                 tune=tune,
                 random_state=random_state,
                 verbose=verbose,
-                **kwargs
+                **kwargs,
             )
-            
+
             trained_models[model_type] = model
             if verbose:
-                print(f"[train_multiple_models] [OK] {model_type.upper()} training completed successfully")
-            
+                print(
+                    f"[train_multiple_models] [OK] {model_type.upper()} training completed successfully"
+                )
+
         except Exception as e:
             if verbose:
-                print(f"[train_multiple_models] [ERROR] Error training {model_type}: {str(e)}")
-                print(f"[train_multiple_models] Skipping {model_type} and continuing with next model")
+                print(
+                    f"[train_multiple_models] [ERROR] Error training {model_type}: {str(e)}"
+                )
+                print(
+                    f"[train_multiple_models] Skipping {model_type} and continuing with next model"
+                )
             continue
-    
+
     if verbose:
         print(f"\n{'=' * 70}")
         print(f"[train_multiple_models] Training complete!")
-        print(f"[train_multiple_models] Successfully trained {len(trained_models)}/{len(model_types)} models")
+        print(
+            f"[train_multiple_models] Successfully trained {len(trained_models)}/{len(model_types)} models"
+        )
         print(f"[train_multiple_models] Models: {', '.join(trained_models.keys())}")
-    
+
     return trained_models
 
 
 def create_ensemble(
-    models: Dict[str, Any],
-    model_names: Optional[List[str]] = None
+    models: Dict[str, Any], model_names: Optional[List[str]] = None
 ) -> Dict[str, Any]:
     """
     Create an ensemble from a dictionary of trained models.
-    
+
     This function allows selecting specific models from a collection of trained
     models to create an ensemble. If no specific models are selected, all
     models in the dictionary are used.
-    
+
     Args:
         models: Dictionary with model names as keys and trained models as values
         model_names: List of model names to include in the ensemble. If None,
                     all models in the dictionary are included
-    
+
     Returns:
         Dictionary containing:
         - 'models': Dictionary of selected models
         - 'model_names': List of model names in the ensemble
         - 'n_models': Number of models in the ensemble
-        
+
     Example:
         >>> all_models = train_multiple_models(X_train, y_train)
         >>> ensemble = create_ensemble(all_models, model_names=['xgboost', 'random_forest'])
@@ -1806,28 +1898,30 @@ def create_ensemble(
     """
     if model_names is None:
         model_names = list(models.keys())
-    
+
     selected_models = {}
-    
+
     for name in model_names:
         if name not in models:
-            print(f"[create_ensemble] Warning: Model '{name}' not found in models dictionary. Skipping.")
+            print(
+                f"[create_ensemble] Warning: Model '{name}' not found in models dictionary. Skipping."
+            )
             continue
         selected_models[name] = models[name]
-    
+
     if not selected_models:
         raise ValueError("No valid models selected for ensemble. Check model names.")
-    
+
     ensemble = {
-        'models': selected_models,
-        'model_names': list(selected_models.keys()),
-        'n_models': len(selected_models)
+        "models": selected_models,
+        "model_names": list(selected_models.keys()),
+        "n_models": len(selected_models),
     }
-    
+
     print(f"[create_ensemble] Ensemble created with {ensemble['n_models']} models:")
-    for name in ensemble['model_names']:
+    for name in ensemble["model_names"]:
         print(f"  - {name}")
-    
+
     return ensemble
 
 
@@ -1835,26 +1929,26 @@ def ensemble_predict_with_interval(
     ensemble: Dict[str, Any],
     X: pd.DataFrame,
     confidence: float = 0.95,
-    aggregation: str = 'mean'
+    aggregation: str = "mean",
 ) -> Dict[str, np.ndarray]:
     """
     Make predictions using an ensemble of models and compute prediction intervals.
-    
+
     This function generates predictions from each model in the ensemble and
     combines them to produce a final prediction with confidence intervals.
     The interval represents the uncertainty across different models.
-    
+
     Note: Prediction intervals are calculated using a normal approximation based
     on the standard deviation of predictions across models. This is appropriate
     when models produce reasonably consistent predictions. For highly divergent
     models, the actual coverage may differ from the nominal confidence level.
-    
+
     Args:
         ensemble: Ensemble dictionary created by create_ensemble()
         X: Feature matrix for prediction (pandas DataFrame)
         confidence: Confidence level for prediction interval (default: 0.95)
         aggregation: Method to aggregate predictions ('mean' or 'median')
-    
+
     Returns:
         Dictionary containing:
         - 'predictions': Final aggregated predictions
@@ -1862,7 +1956,7 @@ def ensemble_predict_with_interval(
         - 'upper_bound': Upper bound of prediction interval
         - 'std': Standard deviation across models
         - 'individual_predictions': Dictionary with predictions from each model
-        
+
     Example:
         >>> ensemble = create_ensemble(models, model_names=['xgboost', 'random_forest'])
         >>> results = ensemble_predict_with_interval(ensemble, X_test, confidence=0.95)
@@ -1871,18 +1965,20 @@ def ensemble_predict_with_interval(
         >>> upper = results['upper_bound']
         >>> print(f"Prediction: {y_pred[0]:.2f} [{lower[0]:.2f}, {upper[0]:.2f}]")
     """
-    if 'models' not in ensemble:
-        raise ValueError("Invalid ensemble dictionary. Use create_ensemble() to create a valid ensemble.")
-    
-    models = ensemble['models']
-    model_names = ensemble['model_names']
-    
+    if "models" not in ensemble:
+        raise ValueError(
+            "Invalid ensemble dictionary. Use create_ensemble() to create a valid ensemble."
+        )
+
+    models = ensemble["models"]
+    model_names = ensemble["model_names"]
+
     print(f"[ensemble_predict] Generating predictions from {len(models)} models...")
-    
+
     # Collect predictions from each model
     individual_predictions = {}
     predictions_array = []
-    
+
     for name in model_names:
         model = models[name]
         try:
@@ -1893,41 +1989,45 @@ def ensemble_predict_with_interval(
         except Exception as e:
             print(f"[ensemble_predict]   [ERROR] Error with {name}: {str(e)}")
             continue
-    
+
     if not predictions_array:
         raise ValueError("No successful predictions from any model in the ensemble.")
-    
+
     # Convert to numpy array for easier manipulation (shape: n_models x n_samples)
     predictions_array = np.array(predictions_array)
-    
+
     # Aggregate predictions
-    if aggregation == 'mean':
+    if aggregation == "mean":
         final_predictions = np.mean(predictions_array, axis=0)
-    elif aggregation == 'median':
+    elif aggregation == "median":
         final_predictions = np.median(predictions_array, axis=0)
     else:
-        raise ValueError(f"Unknown aggregation method: {aggregation}. Use 'mean' or 'median'.")
-    
+        raise ValueError(
+            f"Unknown aggregation method: {aggregation}. Use 'mean' or 'median'."
+        )
+
     # Calculate standard deviation across models
     std_predictions = np.std(predictions_array, axis=0)
-    
+
     # Calculate prediction intervals using normal approximation
     z_score = norm.ppf((1 + confidence) / 2)
     margin = z_score * std_predictions
-    
+
     lower_bound = final_predictions - margin
     upper_bound = final_predictions + margin
-    
+
     print(f"[ensemble_predict] Aggregation: {aggregation}")
     print(f"[ensemble_predict] Confidence level: {confidence * 100}%")
-    print(f"[ensemble_predict] Mean std across predictions: {np.mean(std_predictions):.4f}")
-    
+    print(
+        f"[ensemble_predict] Mean std across predictions: {np.mean(std_predictions):.4f}"
+    )
+
     return {
-        'predictions': final_predictions,
-        'lower_bound': lower_bound,
-        'upper_bound': upper_bound,
-        'std': std_predictions,
-        'individual_predictions': individual_predictions
+        "predictions": final_predictions,
+        "lower_bound": lower_bound,
+        "upper_bound": upper_bound,
+        "std": std_predictions,
+        "individual_predictions": individual_predictions,
     }
 
 
@@ -1939,15 +2039,15 @@ def ensemble_predict_with_interval(
 class ClassifierWithLabelEncoder:
     """
     Wrapper for classification models that handles label encoding transparently.
-    
+
     This wrapper ensures predictions return original label space automatically,
     making it seamless for users to work with string or categorical labels.
     """
-    
+
     def __init__(self, model, label_encoder=None):
         """
         Initialize wrapper with a fitted model and optional label encoder.
-        
+
         Args:
             model: Fitted sklearn classifier or GridSearchCV object
             label_encoder: LabelEncoder used during training (optional)
@@ -1955,64 +2055,64 @@ class ClassifierWithLabelEncoder:
         self.model = model
         self.label_encoder = label_encoder
         self._is_encoded = label_encoder is not None
-        
+
         # Store original classes for reference
         if self._is_encoded:
             self.classes_ = label_encoder.classes_
-        elif hasattr(model, 'classes_'):
+        elif hasattr(model, "classes_"):
             self.classes_ = model.classes_
         else:
             self.classes_ = None
-    
+
     def predict(self, X):
         """
         Predict class labels, automatically returning original label space.
-        
+
         Args:
             X: Feature matrix
-            
+
         Returns:
             Predictions in original label space (before encoding)
         """
         y_pred_encoded = self.model.predict(X)
-        
+
         if self._is_encoded:
             return self.label_encoder.inverse_transform(y_pred_encoded)
         return y_pred_encoded
-    
+
     def predict_proba(self, X):
         """
         Predict class probabilities.
-        
+
         Args:
             X: Feature matrix
-            
+
         Returns:
             Class probabilities
         """
         return self.model.predict_proba(X)
-    
+
     def predict_encoded(self, X):
         """
         Predict class labels in encoded space (numeric).
-        
+
         Useful for internal operations that require encoded labels.
-        
+
         Args:
             X: Feature matrix
-            
+
         Returns:
             Predictions in encoded label space (numeric)
         """
         return self.model.predict(X)
-    
+
     def transform_labels(self, y):
         """
         Transform labels from original to encoded space.
-        
+
         Args:
             y: Labels in original space
-            
+
         Returns:
             Labels in encoded space (numeric)
         """
@@ -2021,14 +2121,14 @@ class ClassifierWithLabelEncoder:
                 return self.label_encoder.transform(y.values)
             return self.label_encoder.transform(y)
         return y
-    
+
     def inverse_transform_labels(self, y):
         """
         Transform labels from encoded to original space.
-        
+
         Args:
             y: Labels in encoded space
-            
+
         Returns:
             Labels in original space
         """
@@ -2037,13 +2137,13 @@ class ClassifierWithLabelEncoder:
                 return self.label_encoder.inverse_transform(y.values)
             return self.label_encoder.inverse_transform(y)
         return y
-    
+
     def __getattr__(self, name):
         """
         Delegate attribute access to underlying model.
         """
         return getattr(self.model, name)
-    
+
     def __repr__(self):
         return f"ClassifierWithLabelEncoder(model={self.model}, encoded={self._is_encoded})"
 
@@ -2087,18 +2187,22 @@ def train_classification_model(
     # Convert y to pandas Series if it isn't already
     if not isinstance(y, pd.Series):
         y = pd.Series(y)
-    
+
     mask = y.notnull()
     X_clean = X.loc[mask].copy()
     y_clean = y.loc[mask].copy()
 
     if X_clean.shape[0] == 0 or y_clean.shape[0] == 0:
-        raise ValueError("No hay muestras con valores válidos en X o y después de eliminar NaNs.")
+        raise ValueError(
+            "No hay muestras con valores válidos en X o y después de eliminar NaNs."
+        )
 
     # 2) Comprobar al menos dos clases
     unique_labels = pd.unique(y_clean)
     if unique_labels.size < 2:
-        raise ValueError("y debe contener al menos dos clases para entrenar un clasificador.")
+        raise ValueError(
+            "y debe contener al menos dos clases para entrenar un clasificador."
+        )
 
     # 3) Codificar etiquetas si son no enteras / objetos / categóricas
     label_encoder = None
@@ -2115,7 +2219,9 @@ def train_classification_model(
 
     n_classes = len(np.unique(y_for_fit))
     if n_classes < 2:
-        raise ValueError("Se requieren al menos dos clases distintas después del encoding.")
+        raise ValueError(
+            "Se requieren al menos dos clases distintas después del encoding."
+        )
 
     # 4) Selección del escalador por kurtosis (si aplica)
     avg_kurt = X_clean.apply(lambda col: col.kurt()).mean()
@@ -2125,7 +2231,10 @@ def train_classification_model(
     mtype = model_type.lower()
     if mtype == "xgboost":
         base_estimator = XGBClassifier(
-            random_state=random_state, n_jobs=-1, tree_method="hist", eval_metric="logloss"
+            random_state=random_state,
+            n_jobs=-1,
+            tree_method="hist",
+            eval_metric="logloss",
         )
         param_grid = {
             "max_depth": [3, 5, 7],
@@ -2144,10 +2253,18 @@ def train_classification_model(
         base_estimator = LogisticRegression(random_state=random_state, max_iter=5000)
         param_grid = {"C": [0.01, 0.1, 1.0, 10.0], "penalty": ["l2"]}
     elif mtype == "svc":
-        base_estimator = SVC(cache_size=1000, probability=True, random_state=random_state)
-        param_grid = {"C": [0.1, 1.0, 10.0], "gamma": ["scale", "auto"], "kernel": ["rbf"]}
+        base_estimator = SVC(
+            cache_size=1000, probability=True, random_state=random_state
+        )
+        param_grid = {
+            "C": [0.1, 1.0, 10.0],
+            "gamma": ["scale", "auto"],
+            "kernel": ["rbf"],
+        }
     elif mtype == "lgbm":
-        base_estimator = LGBMClassifier(random_state=random_state, n_jobs=-1, verbose=-1)
+        base_estimator = LGBMClassifier(
+            random_state=random_state, n_jobs=-1, verbose=-1
+        )
         param_grid = {
             "max_depth": [3, 5, 7],
             "learning_rate": [0.01, 0.1],
@@ -2172,7 +2289,9 @@ def train_classification_model(
         else:
             rfe_estimator = base_estimator
         n_features_to_select = max(int(X_clean.shape[1] * 0.5), 10)
-        rfe = RFE(estimator=rfe_estimator, n_features_to_select=n_features_to_select, step=0.1)
+        rfe = RFE(
+            estimator=rfe_estimator, n_features_to_select=n_features_to_select, step=0.1
+        )
         pipeline_steps.append(("rfe", rfe))
 
     pipeline_steps.append(("classifier", base_estimator))
@@ -2206,7 +2325,7 @@ def train_classification_model(
 
     # 10) Wrap the model with ClassifierWithLabelEncoder for automatic label handling
     wrapped_model = ClassifierWithLabelEncoder(cv_model, label_encoder)
-    
+
     return wrapped_model
 
 
@@ -2337,7 +2456,7 @@ def grid_search_cv_classification(
 ) -> Tuple[Any, Dict[str, Any]]:
     """
     Perform grid search with cross-validation for classification.
-    
+
     Automatically handles label encoding for non-numeric labels and returns
     a wrapped model that transforms predictions back to original label space.
 
@@ -2360,22 +2479,22 @@ def grid_search_cv_classification(
     # Convert y_train to pandas Series if needed for consistent dtype checking
     if not isinstance(y_train, pd.Series):
         y_train = pd.Series(y_train)
-    
+
     # Check if labels need encoding
     label_encoder = None
-    y_train_values = y_train.values if hasattr(y_train, 'values') else y_train
+    y_train_values = y_train.values if hasattr(y_train, "values") else y_train
     needs_encoding = (
         not np.issubdtype(pd.Series(y_train_values).dtype, np.integer)
         or pd.Series(y_train_values).dtype.kind == "O"
         or str(pd.Series(y_train_values).dtype).startswith("category")
     )
-    
+
     if needs_encoding:
         label_encoder = LabelEncoder()
         y_train_encoded = label_encoder.fit_transform(y_train_values)
     else:
         y_train_encoded = y_train_values
-    
+
     base_model = _get_classifier_instance(model_type, random_state=random_state)
 
     if param_grid is None:
@@ -2385,7 +2504,7 @@ def grid_search_cv_classification(
         raise ValueError(
             "Parameter grid is empty. Please provide valid hyperparameters for grid search."
         )
-    
+
     # Adjust scoring for multiclass if needed
     n_classes = len(np.unique(y_train_encoded))
     if scoring == "roc_auc" and n_classes > 2:
@@ -2406,20 +2525,22 @@ def grid_search_cv_classification(
     for param, value in grid_search.best_params_.items():
         print(f"  {param}: {value}")
     print(f"Best CV score: {grid_search.best_score_:.4f}")
-    
+
     # Wrap the best estimator with label encoder if needed
-    wrapped_model = ClassifierWithLabelEncoder(grid_search.best_estimator_, label_encoder)
+    wrapped_model = ClassifierWithLabelEncoder(
+        grid_search.best_estimator_, label_encoder
+    )
 
     return wrapped_model, grid_search.best_params_
 
 
 def cross_validate_classification(
-        model: Any,
-        X: pd.DataFrame,
-        y: pd.Series,
-        cv: int = 5,
-        return_train_score: bool = True,
-        random_state: int = 42,
+    model: Any,
+    X: pd.DataFrame,
+    y: pd.Series,
+    cv: int = 5,
+    return_train_score: bool = True,
+    random_state: int = 42,
 ) -> Dict[str, pd.DataFrame]:
     """
     Perform cross-validation with multiple classification metrics.
@@ -2455,9 +2576,9 @@ def cross_validate_classification(
 
     # Check if we need to encode labels
     needs_encoding = (
-            not np.issubdtype(y.dtype, np.integer)
-            or y.dtype.kind == "O"
-            or str(y.dtype).startswith("category")
+        not np.issubdtype(y.dtype, np.integer)
+        or y.dtype.kind == "O"
+        or str(y.dtype).startswith("category")
     )
 
     if needs_encoding:
@@ -2484,9 +2605,11 @@ def cross_validate_classification(
         scoring = {
             "accuracy": "accuracy",
             "balanced_accuracy": "balanced_accuracy",
-            "precision": make_scorer(precision_score, average='weighted', zero_division=0),
-            "recall": make_scorer(recall_score, average='weighted', zero_division=0),
-            "f1": make_scorer(f1_score, average='weighted', zero_division=0),
+            "precision": make_scorer(
+                precision_score, average="weighted", zero_division=0
+            ),
+            "recall": make_scorer(recall_score, average="weighted", zero_division=0),
+            "f1": make_scorer(f1_score, average="weighted", zero_division=0),
             "roc_auc": "roc_auc_ovr_weighted",
         }
 
@@ -2508,11 +2631,13 @@ def cross_validate_classification(
         test_scores = cv_results[f"test_{metric}"]
         train_scores = cv_results[f"train_{metric}"]
 
-        df_metric = pd.DataFrame({
-            "fold": range(1, cv + 1),
-            "train_score": train_scores,
-            "test_score": test_scores,
-        })
+        df_metric = pd.DataFrame(
+            {
+                "fold": range(1, cv + 1),
+                "train_score": train_scores,
+                "test_score": test_scores,
+            }
+        )
         results[metric] = df_metric
 
     # Summary
@@ -2523,7 +2648,14 @@ def cross_validate_classification(
 
     summary = pd.DataFrame(
         {
-            "Metric": ["Accuracy", "Balanced_Acc", "Precision", "Recall", "F1", "ROC_AUC"],
+            "Metric": [
+                "Accuracy",
+                "Balanced_Acc",
+                "Precision",
+                "Recall",
+                "F1",
+                "ROC_AUC",
+            ],
             "Test_Mean": [
                 results["accuracy"]["test_score"].mean(),
                 results["balanced_accuracy"]["test_score"].mean(),
@@ -2549,12 +2681,18 @@ def cross_validate_classification(
                 results["roc_auc"]["train_score"].mean(),
             ],
             "Overfitting(Gap)": [
-                results["accuracy"]["train_score"].mean() - results["accuracy"]["test_score"].mean(),
-                results["balanced_accuracy"]["train_score"].mean() - results["balanced_accuracy"]["test_score"].mean(),
-                results["precision"]["train_score"].mean() - results["precision"]["test_score"].mean(),
-                results["recall"]["train_score"].mean() - results["recall"]["test_score"].mean(),
-                results["f1"]["train_score"].mean() - results["f1"]["test_score"].mean(),
-                results["roc_auc"]["train_score"].mean() - results["roc_auc"]["test_score"].mean(),
+                results["accuracy"]["train_score"].mean()
+                - results["accuracy"]["test_score"].mean(),
+                results["balanced_accuracy"]["train_score"].mean()
+                - results["balanced_accuracy"]["test_score"].mean(),
+                results["precision"]["train_score"].mean()
+                - results["precision"]["test_score"].mean(),
+                results["recall"]["train_score"].mean()
+                - results["recall"]["test_score"].mean(),
+                results["f1"]["train_score"].mean()
+                - results["f1"]["test_score"].mean(),
+                results["roc_auc"]["train_score"].mean()
+                - results["roc_auc"]["test_score"].mean(),
             ],
         }
     )
@@ -2563,7 +2701,9 @@ def cross_validate_classification(
 
     # Additional info for multiclass
     if n_classes > 2:
-        print(f"\n📊 Note: Precision, Recall, and F1 use 'weighted' average for multiclass")
+        print(
+            f"\n📊 Note: Precision, Recall, and F1 use 'weighted' average for multiclass"
+        )
 
     return {
         "summary": summary,
@@ -2649,16 +2789,16 @@ def save_classification_experiment(
     # 5. Metadata (enhanced with versions)
     # Extract model parameters
     model_params = {}
-    if hasattr(model, 'get_params'):
+    if hasattr(model, "get_params"):
         try:
             model_params = model.get_params()
         except (AttributeError, TypeError, ValueError):
             # Some models may not support get_params properly
             pass
-    
-    if hasattr(model, 'best_params_'):
-        model_params['best_params'] = model.best_params_
-    
+
+    if hasattr(model, "best_params_"):
+        model_params["best_params"] = model.best_params_
+
     metadata = {
         "experiment_name": experiment_name,
         "model_type": type(model).__name__,
@@ -2702,7 +2842,9 @@ def save_classification_experiment(
     return saved_files
 
 
-def load_classification_experiment(experiment_path: str, print_info: bool = False) -> Dict[str, Any]:
+def load_classification_experiment(
+    experiment_path: str, print_info: bool = False
+) -> Dict[str, Any]:
     """
     Load complete classification experiment for reproducibility.
 

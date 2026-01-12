@@ -416,6 +416,7 @@ def train_qsar_model(
     transform_target: bool = True,
     transform_method: Optional[str] = None,
     tune: bool = True,
+    use_cv: bool = True,
     random_state: int = 42,
     verbose: int = 1,  # 0: silent, 1: normal, 2: detailed
     reg_params: Optional[Dict[str, Any]] = None,
@@ -423,6 +424,9 @@ def train_qsar_model(
     """
     Advanced QSAR model training with robust preprocessing and optional hyperparameter tuning.
     Compatible with XGBoost, LightGBM, RandomForest, Lasso, and SVR.
+
+    Set use_cv=False to skip CV during tuning for faster iterations, and
+    run cross_validate_model() afterwards for proper evaluation.
     """
 
     import time, warnings, logging
@@ -674,11 +678,12 @@ def train_qsar_model(
         pref = "regressor__regressor__" if transformer else "regressor__"
         grid = {f"{pref}{k}": v for k,v in param_grid.items()}
         use_random_search = reg_params and reg_params.get("search") == "random"
+        cv_value = 5 if use_cv else _get_no_cv_splitter(len(X_clean))
         if use_random_search:
             search = RandomizedSearchCV(
                 model,
                 param_distributions=grid,
-                cv=5,
+                cv=cv_value,
                 scoring="neg_mean_squared_error",
                 n_jobs=-1,
                 verbose=(1 if verbose >= 2 else 0),
@@ -689,7 +694,7 @@ def train_qsar_model(
             search = GridSearchCV(
                 model,
                 param_grid=grid,
-                cv=5,
+                cv=cv_value,
                 scoring="neg_mean_squared_error",
                 n_jobs=-1,
                 verbose=(1 if verbose >= 2 else 0),
@@ -880,6 +885,11 @@ def _get_param_grid(grid: Dict[str, list]) -> Dict[str, list]:
     """Genera prefijos para Pipeline -> TransformedTargetRegressor."""
     return {f"regressor__regressor__{k}": v for k, v in grid.items()}
 
+def _get_no_cv_splitter(n_samples: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Build a single split that trains and scores on the full dataset."""
+    indices = np.arange(n_samples)
+    return [(indices, indices)]
+
 
 def train_regression_model(
     X_train: pd.DataFrame,
@@ -888,9 +898,16 @@ def train_regression_model(
     tune: bool = True,
     transformer: str | None = None,  # None, "auto", or explicit string
     fast: bool = False,
+    use_cv: bool = True,
     verbose: bool = True,
     **kwargs,
 ) -> Any:
+    """
+    Train a regression model with optional hyperparameter tuning.
+
+    Set use_cv=False to skip CV during tuning for faster iterations, and
+    run cross_validate_model() afterwards for proper evaluation.
+    """
     import time
     import numpy as np
 
@@ -1073,10 +1090,11 @@ def train_regression_model(
         else:
             param_grid = {f"regressor__{k}": v for k, v in cfg["grid"].items()}
 
+        cv_value = 5 if use_cv else _get_no_cv_splitter(len(X_train))
         cv_model = GridSearchCV(
             model,
             param_grid=param_grid,
-            cv=5,
+            cv=cv_value,
             scoring="neg_mean_squared_error",
             n_jobs=-1,
         )
@@ -1117,6 +1135,7 @@ def grid_search_cv(
     model_type: str = "random_forest",
     param_grid: Dict[str, list] = None,
     cv: int = 5,
+    use_cv: bool = True,
     scoring: str = "neg_mean_squared_error",
     n_jobs: int = -1,
 ) -> Tuple[Any, Dict[str, Any]]:
@@ -1129,6 +1148,7 @@ def grid_search_cv(
         model_type: Type of model ('xgboost', 'svr', or 'lgbm')
         param_grid: Hyperparameter grid (uses defaults if None)
         cv: Number of cross-validation folds
+        use_cv: Whether to use CV during tuning (False uses a single full-data split)
         scoring: Scoring metric
         n_jobs: Number of parallel jobs
 
@@ -1137,6 +1157,10 @@ def grid_search_cv(
 
     Example:
         model, params = grid_search_cv(X_train, y_train, model_type="svr")
+
+    Note:
+        Set use_cv=False to skip CV during tuning for faster iterations, and
+        run cross_validate_model() afterwards for proper evaluation.
     """
     # Get base model using unified function
     base_model = _get_model_instance(model_type)
@@ -1170,10 +1194,11 @@ def grid_search_cv(
 
     else:
         # Perform grid search
+        cv_value = cv if use_cv else _get_no_cv_splitter(len(X_train))
         grid_search = GridSearchCV(
             estimator=base_model,
             param_grid=param_grid,
-            cv=cv,
+            cv=cv_value,
             scoring=scoring,
             n_jobs=n_jobs,
             verbose=1,
@@ -1320,6 +1345,7 @@ def optimize_in_memory(
     y_train: pd.Series,
     model_type: str,
     cv: int = 5,
+    use_cv: bool = True,
     scoring: str = "neg_mean_squared_error",
     param_grid: Dict = None,
     verbose: bool = True,
@@ -1334,12 +1360,17 @@ def optimize_in_memory(
         X_train, y_train: Training data
         model_type: Type for param grid defaults ('xgboost', 'random_forest', etc.)
         cv: Number of folds for cross-validation
+        use_cv: Whether to use CV during tuning (False uses a single full-data split)
         scoring: Scoring metric for optimization
         param_grid: Optional custom parameter grid
         verbose: Whether to print progress
 
     Returns:
         (optimized_model, best_params)
+
+    Note:
+        Set use_cv=False to skip CV during tuning for faster iterations, and
+        run cross_validate_model() afterwards for proper evaluation.
     """
 
     from typing import Any, Dict, Tuple
@@ -1384,11 +1415,12 @@ def optimize_in_memory(
     # ===============================================================
     # 4. Ejecutar GridSearchCV
     # ===============================================================
+    cv_value = cv if use_cv else _get_no_cv_splitter(len(X_train))
     grid = GridSearchCV(
         model,
         param_grid=param_grid,
         scoring=scoring,
-        cv=cv,
+        cv=cv_value,
         n_jobs=-1,
         verbose=1 if verbose else 0,
         return_train_score=True,

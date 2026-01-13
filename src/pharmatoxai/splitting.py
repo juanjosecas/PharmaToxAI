@@ -227,6 +227,28 @@ def split_dataset(
 ) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
     """
     Dispatch split strategy by name.
+
+    Args:
+        df: DataFrame con los datos.
+        target_col: Nombre de la columna objetivo.
+        scaffold_col: Nombre de la columna scaffold.
+        method: Estrategia de split ('stratified', 'scaffold', 'scaffold_stratified', 'random').
+        test_size: Fracción del set de test.
+        n_bins: Número de bins para estratificación (solo regresión).
+        random_state: Semilla para reproducibilidad.
+        target_type: Tipo de objetivo ('regression' o 'classification').
+    Returns:
+        train_idx, test_idx, train_df, test_df
+
+        
+    Example:
+        train_idx, test_idx, train_df, test_df = split_dataset(
+            df,
+            target_col="Activity",
+            scaffold_col="Scaffold",
+            method="scaffold_stratified",
+            target_type="regression",
+        )
     """
     from typing import Tuple
     import pandas as pd

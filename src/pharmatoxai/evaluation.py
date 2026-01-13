@@ -75,7 +75,7 @@ def concordance_correlation_coefficient(
     return 2 * cov / denom
 
 
-def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict[str, float]:
+def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict:
     """
     Compute common regression metrics (R2, RMSE, MAE, CCC, Pearson, Spearman).
 

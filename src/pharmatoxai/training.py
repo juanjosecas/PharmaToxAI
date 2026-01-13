@@ -17,6 +17,7 @@ import sklearn
 from scipy.stats import norm, skew
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.linear_model import LinearRegression, Lasso, LogisticRegression, Ridge
+from sklearn.metrics import make_scorer
 from sklearn.model_selection import GridSearchCV, cross_val_score, cross_validate
 from sklearn.preprocessing import LabelEncoder
 from sklearn.svm import SVC, SVR
@@ -408,14 +409,32 @@ def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
     total_cv_fits = total_combinations * cv
     effective_jobs = max(1, n_jobs)
 
-    print(f"🔢 Grid Size Estimation")
+    print("Grid Size Estimation")
     print(f"{'Total combinations:':25s} {total_combinations:,}")
     print(f"{'CV folds:':25s} {cv}")
     print(f"{'Total model fits:':25s} {total_cv_fits:,}")
     print(f"{'Parallel jobs (n_jobs):':25s} {effective_jobs}")
     print(f"{'Effective serial fits:':25s} {int(total_cv_fits / effective_jobs):,}")
-    print(f"Expected time grows linearly with total_cv_fits.")
+    print("Expected time grows linearly with total_cv_fits.")
     print("You can use mode='minimal' or RandomizedSearchCV for faster tuning.")
+
+def qsar_consensus_scorer(y_true, y_pred):
+    """
+    Penaliza el MAE si el R2 es mediocre (< 0.5).
+    Optimizado para pIC50 en PharmaToxAI.
+    """
+    from sklearn.metrics import make_scorer, mean_absolute_error, r2_score
+    
+    mae = mean_absolute_error(y_true, y_pred)
+    r2 = r2_score(y_true, y_pred)
+
+    # Si el R2 es malo, castigamos el MAE artificialmente
+    penalty = 1.0 if r2 < 0.5 else 0.0
+
+    # Retornamos negativo porque sklearn maximiza
+    return -(mae + penalty)
+
+
 
 
 def train_qsar_model(
@@ -430,6 +449,14 @@ def train_qsar_model(
     random_state: int = 42,
     verbose: int = 1,  # 0: silent, 1: normal, 2: detailed
     reg_params: Optional[Dict[str, Any]] = None,
+    use_random_search: bool = False,
+    n_jobs: int = -1,
+    scoring: list[str | list] = [
+        "neg_root_mean_squared_error",
+        "neg_mean_absolute_error",
+        "r2",
+    ],  # all possible options in sklearn: https://scikit-learn.org/stable/modules/model_evaluation.html#scoring-parameter, it can even be a list or a callable. Example: ['neg_root_mean_squared_error', 'neg_mean_absolute_error', 'r2']
+    reg: Optional[Dict[str, Any]] = None,
 ) -> Any:
     """
     Advanced QSAR model training with robust preprocessing and optional hyperparameter tuning.
@@ -502,13 +529,19 @@ def train_qsar_model(
     if model_type == "xgboost":
         base_estimator = XGBRegressor(
             random_state=random_state,
-            n_jobs=-1,
+            n_jobs=n_jobs,
             tree_method="hist",
-            objective="reg:squarederror",
-            booster="gbtree",
-            reg_lambda=1.0,
-            reg_alpha=0.0,
-            gamma=0.0,
+            objective="reg:squarederror",  # CAMBIO CRÍTICO: Menos sensible a esos outliers azules
+            n_estimators=500,
+            learning_rate=0.01,  # Más lento para no sobreajustar rápido
+            max_depth=3,  # Árboles más cortos (stumps) para generalizar
+            subsample=0.7,
+            colsample_bytree=0.6,  # Obligalo a usar menos descriptores por árbol
+            reg_lambda=20.0,  # Duplicá L2
+            reg_alpha=1.0,  # Aumentá L1 para limpiar descriptores basura
+            gamma=0.5,  # Penalidad de partición más severa
+            min_child_weight=5,  # Exigí más moléculas por hoja para validar una regla
+            max_features="sqrt"  # Similar a Random Forest
         )
         param_grid = {
             "max_depth": [3, 5, 7, 10],
@@ -524,7 +557,16 @@ def train_qsar_model(
         from sklearn.ensemble import RandomForestRegressor
 
         base_estimator = RandomForestRegressor(
-            random_state=random_state, n_jobs=-1, bootstrap=True
+            random_state=random_state,
+            n_jobs=n_jobs,
+            bootstrap=True,
+            # Modificaciones para QSAR:
+            n_estimators=400,           # Suficiente para que la varianza converja
+            max_depth=15,               # Evita que el modelo aprenda cada molécula de memoria
+            min_samples_leaf=3,         # Exige que al menos 3 moléculas compartan patrón
+            max_features="sqrt",        # Típico para descriptores. Si usas fingerprints, probá 0.3
+            max_samples=0.8,            # Proporción del dataset para cada árbol
+            oob_score=True              # Validación cruzada "gratis" durante el entrenamiento
         )
         param_grid = {
             "n_estimators": [200, 500, 800],
@@ -535,25 +577,56 @@ def train_qsar_model(
         }
     elif model_type == "lasso":
         from sklearn.linear_model import Lasso
+        from sklearn.preprocessing import StandardScaler
+        from sklearn.pipeline import Pipeline
 
-        base_estimator = Lasso(random_state=random_state, max_iter=10000)
-        param_grid = {"alpha": [1e-3, 1e-2, 1e-1, 1, 10], "tol": [1e-3, 1e-4]}
+        base_estimator = Pipeline([
+            ('scaler', StandardScaler()), 
+            ('model', Lasso(
+                alpha=0.01,           # Valor inicial más realista para QSAR
+                random_state=random_state,
+                max_iter=100000,      # Aumentado para asegurar convergencia
+                tol=1e-4,             # Tolerancia para el gradiente
+                selection='cyclic'    # 'random' puede ser más rápido en datasets grandes
+            ))
+        ])
+        param_grid = {
+            "alpha": [1e-3, 1e-2, 1e-1, 1, 10], 
+            "tol": [1e-3, 1e-4]
+        }
     elif model_type == "svr":
         from sklearn.svm import SVR
+        from sklearn.preprocessing import StandardScaler
+        from sklearn.pipeline import Pipeline
 
-        base_estimator = SVR(cache_size=2000)
+        # Pipeline obligatorio para evitar leak de datos y asegurar escalado
+        base_estimator = Pipeline([
+            ('scaler', StandardScaler()),
+            ('model', SVR(cache_size=2000))
+        ])
+        
         param_grid = {
-            "C": [0.1, 1.0, 10.0, 100.0],
-            "epsilon": [0.01, 0.1, 0.2],
-            "kernel": ["rbf", "poly"],
-            "degree": [2, 3, 4],
+            "model__C": [0.1, 1.0, 10.0, 100.0, 1000.0], # Ampliado para capturar márgenes duros
+            "model__epsilon": [0.05, 0.1, 0.2, 0.5],     # Acorde al error típico de pIC50/pLD50
+            "model__kernel": ["rbf"],                    # RBF es superior para SAR no lineal
+            "model__gamma": ["scale", "auto", 0.01, 0.1] # Crucial para la "curvatura" del modelo
         }
     elif model_type == "lgbm":
         base_estimator = LGBMRegressor(
             random_state=random_state,
-            n_jobs=-1,
+            n_jobs=n_jobs,
             objective="regression",
             boosting_type="gbdt",
+            # Ajustes para PharmaToxAI:
+            n_estimators=1000,          # Usar muchos con early_stopping
+            learning_rate=0.03,         # Paso lento para no pasarse del mínimo
+            num_leaves=20,              # Valor bajo para evitar sobreajuste
+            max_depth=7,                # Limite adicional a num_leaves
+            min_child_samples=10,       # Mínimo de moléculas por hoja
+            subsample=0.8,              # Bagging de filas
+            colsample_bytree=0.7,       # Bagging de descriptores
+            reg_alpha=0.1,              # L1 para descriptores irrelevantes
+            reg_lambda=0.1              # L2 para estabilidad de pesos
         )
         param_grid = {
             "num_leaves": [31, 63, 127],
@@ -569,10 +642,20 @@ def train_qsar_model(
 
         base_estimator = CatBoostRegressor(
             random_state=random_state,
-            thread_count=-1,
-            loss_function="RMSE",
+            thread_count=n_jobs,
+            loss_function=scoring,
             verbose=0,
             allow_writing_files=False,
+            # Ajustes específicos para PharmaToxAI:
+            iterations=1000,
+            learning_rate=0.05,
+            depth=6,                         # Profundidad 6 es el "sweet spot" en química
+            l2_leaf_reg=5.0,                 # Regularización L2 más agresiva
+            bootstrap_type='Bernoulli',      # Mejor para datasets de tamaño medio
+            subsample=0.8,
+            leaf_estimation_iterations=10,   # Mejora la precisión de los valores en las hojas
+            od_type='Iter',                  # Detector de sobreajuste
+            od_wait=50                       # Espera 50 iteraciones antes de cortar
         )
         param_grid = {
             "depth": [4, 6, 8, 10],
@@ -594,7 +677,7 @@ def train_qsar_model(
 
         base_estimator = ExtraTreesRegressor(
             random_state=random_state,
-            n_jobs=-1,
+            n_jobs=n_jobs,
             bootstrap=False,
         )
         param_grid = {
@@ -616,7 +699,7 @@ def train_qsar_model(
     elif model_type == "knn":
         from sklearn.neighbors import KNeighborsRegressor
 
-        base_estimator = KNeighborsRegressor(n_jobs=-1)
+        base_estimator = KNeighborsRegressor(n_jobs=n_jobs)
         param_grid = {
             "n_neighbors": [3, 5, 7, 11],
             "weights": ["uniform", "distance"],
@@ -671,20 +754,17 @@ def train_qsar_model(
                     print(f"[train_qsar_model] Could not set {k}={v}")
 
     # ------------------------------------------------------------
-    # 5. Pipeline de características (varianza, escalado, RFE opcional)
+    # 5. Pipeline de características (modificación para RFE dinámico)
     # ------------------------------------------------------------
-    from sklearn.feature_selection import VarianceThreshold, RFE
-
     pipeline_steps = [("variance", VarianceThreshold(0.01))]
     if model_type in ["lasso", "svr"]:
         pipeline_steps.append(("scaler", scaler))
+
     if run_rfe:
-        selector = RFE(
-            estimator=base_estimator,
-            n_features_to_select=max(int(X_clean.shape[1] * 0.5), 10),
-            step=0.1,
-        )
+        # Usamos un valor temporal, el GridSearch lo sobreescribirá
+        selector = RFE(estimator=base_estimator, step=0.1)
         pipeline_steps.append(("rfe", selector))
+
     pipeline_steps.append(("regressor", base_estimator))
     feature_pipeline = Pipeline(pipeline_steps)
 
@@ -716,18 +796,33 @@ def train_qsar_model(
     # ------------------------------------------------------------
     # 7. Tuning de hiperparámetros
     # ------------------------------------------------------------
+    # Crear el objeto scorer para sklearn
+    from sklearn.metrics import make_scorer
+
+    qsar_scorer = make_scorer(qsar_consensus_scorer, greater_is_better=True)
+
     if tune and param_grid:
-        pref = "regressor__regressor__" if transformer else "regressor__"
-        grid = {f"{pref}{k}": v for k, v in param_grid.items()}
-        use_random_search = reg_params and reg_params.get("search") == "random"
+        # Prefijo base según si hay transformador de target
+        pref = "regressor__" if transformer else ""
+        
+        # 1. Mapear parámetros del regressor
+        grid = {f"{pref}regressor__{k}": v for k, v in param_grid.items()}
+        
+        # 2. Agregar proporciones de RFE si corresponde
+        if run_rfe:
+            proporciones = [0.1, 0.25, 0.5, 0.8] # is this reasonable?
+            # Calculamos N real basándonos en X_clean post-VarianceThreshold (estimado)
+            n_features_options = [max(int(X_clean.shape[1] * p), 10) for p in proporciones]
+            grid[f"{pref}rfe__n_features_to_select"] = n_features_options
+        use_random_search = use_random_search or (len(grid) > 5)
         cv_value = 5 if use_cv else _get_no_cv_splitter(len(X_clean))
         if use_random_search:
             search = RandomizedSearchCV(
                 model,
                 param_distributions=grid,
                 cv=cv_value,
-                scoring="neg_mean_squared_error",
-                n_jobs=-1,
+                scoring=qsar_scorer,  # in QSAR we could use MAE as well
+                n_jobs=n_jobs,
                 verbose=(1 if verbose >= 2 else 0),
                 n_iter=30,
                 random_state=random_state,
@@ -737,8 +832,8 @@ def train_qsar_model(
                 model,
                 param_grid=grid,
                 cv=cv_value,
-                scoring="neg_mean_squared_error",
-                n_jobs=-1,
+                scoring=qsar_scorer,
+                n_jobs=n_jobs,
                 verbose=(1 if verbose >= 2 else 0),
             )
         final_model = search
@@ -1135,7 +1230,7 @@ def train_regression_model(
             model,
             param_grid=param_grid,
             cv=cv_value,
-            scoring="neg_mean_squared_error",
+            scoring="neg_mean_absolute_error",
             n_jobs=-1,
         )
     else:
@@ -1175,7 +1270,7 @@ def grid_search_cv(
     param_grid: Dict[str, list] = None,
     cv: int = 5,
     use_cv: bool = True,
-    scoring: str = "neg_mean_squared_error",
+    scoring: str = "neg_mean_absolute_error",
     n_jobs: int = -1,
 ) -> Tuple[Any, Dict[str, Any]]:
     """
@@ -1377,6 +1472,7 @@ def cross_validate_model(
     print(f"  Q² (CV R²): {results['r2']['test_score'].mean():.4f}")
     print(f"  RMSE_CV: {results['rmse']['test_score'].mean():.4f}")
     print(f"  Overfitting gap (R²_train - Q²): {summary['Overfitting(Gap)'][0]:.4f}")
+    
 
     return {
         "summary": summary,
@@ -1392,7 +1488,7 @@ def optimize_in_memory(
     model_type: str,
     cv: int = 5,
     use_cv: bool = True,
-    scoring: str = "neg_mean_squared_error",
+    scoring: str = "neg_mean_absolute_error",
     param_grid: Dict = None,
     verbose: bool = True,
     n_jobs: int = -1,

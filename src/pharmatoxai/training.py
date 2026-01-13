@@ -11,11 +11,16 @@ from datetime import datetime
 import os
 import pickle
 import joblib
+import json
+import time
+import zipfile
+import subprocess
 import numpy as np
 import pandas as pd
 
 import sklearn
-from scipy.stats import norm, skew
+from scipy.stats import norm
+from sklearn.preprocessing import StandardScaler, RobustScaler
 
 
 # ============================================================
@@ -23,71 +28,127 @@ from scipy.stats import norm, skew
 # ============================================================
 
 
-def _get_xgboost_regressor():
-    """Lazy import XGBoost regressor to handle optional dependency."""
-    try:
-        from xgboost import XGBRegressor
+def _get_regression_param_grid(model_type: str) -> Dict[str, list]:
+    """Return parameter grid for regression model tuning.
 
-        return XGBRegressor(
-            n_estimators=100, random_state=42, n_jobs=-1, tree_method="hist"
-        )
-    except ImportError:
-        raise ImportError(
-            "XGBoost is not installed. Install it with: pip install xgboost"
-        )
+    Returns empty dict if no tuning parameters defined for model type.
 
+    Args:
+        model_type (str): Type of regression model
 
-def _get_lightgbm_regressor():
-    """Lazy import LightGBM regressor to handle optional dependency."""
-    try:
-        from lightgbm import LGBMRegressor
+    Returns:
+        Dict[str, list]: Parameter grid for GridSearchCV
 
-        return LGBMRegressor(n_estimators=100, random_state=42, n_jobs=-1, verbose=-1)
-    except ImportError:
-        raise ImportError(
-            "LightGBM is not installed. Install it with: pip install lightgbm"
-        )
+        Example:
+            >>> grid = _get_regression_param_grid('xgboost')
+            >>> print(grid)
+            {'n_estimators': [50, 100, 200], 'max_depth': [3, 5, 7], 'learning_rate': [0.01, 0.1]}
+    """
+    mt = model_type.lower()
 
-
-def _get_xgboost_classifier():
-    """Lazy import XGBoost classifier to handle optional dependency."""
-    try:
-        from xgboost import XGBClassifier
-
-        return XGBClassifier(
-            n_estimators=100,
-            random_state=42,
-            n_jobs=-1,
-            tree_method="hist",
-            eval_metric="logloss",
-        )
-    except ImportError:
-        raise ImportError(
-            "XGBoost is not installed. Install it with: pip install xgboost"
-        )
-
-
-def _get_lightgbm_classifier():
-    """Lazy import LightGBM classifier to handle optional dependency."""
-    try:
-        from lightgbm import LGBMClassifier
-
-        return LGBMClassifier(n_estimators=100, random_state=42, n_jobs=-1, verbose=-1)
-    except ImportError:
-        raise ImportError(
-            "LightGBM is not installed. Install it with: pip install lightgbm"
-        )
+    if mt == "xgboost":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [3, 5, 7],
+            "learning_rate": [0.01, 0.1],
+        }
+    if mt == "lgbm":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [3, 5, 7],
+            "learning_rate": [0.01, 0.1],
+        }
+    if mt == "random_forest":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [5, 10, 15],
+        }
+    if mt == "svr":
+        return {
+            "C": [0.1, 1, 10],
+            "kernel": ["rbf", "linear"],
+        }
+    if mt == "lasso":
+        return {
+            "alpha": [0.001, 0.01, 0.1, 1],
+        }
+    if mt == "elasticnet":
+        return {
+            "alpha": [0.001, 0.01, 0.1],
+            "l1_ratio": [0.25, 0.5, 0.75],
+        }
+    return {}
 
 
-def _prefix_grid(grid: Dict[str, list], *, has_ttr: bool) -> Dict[str, list]:
-    # Pipeline step fijo: "estimator"
-    # TTR envuelve: regressor__<pipeline params>
-    pref = "regressor__" if has_ttr else ""
-    return {f"{pref}estimator__{k}": v for k, v in grid.items()}
+def _get_classification_param_grid(model_type: str) -> Dict[str, list]:
+    """Return parameter grid for classification model tuning.
+
+    Returns empty dict if no tuning parameters defined for model type.
+    Args:
+        model_type (str): Type of classification model
+    Returns:
+        Dict[str, list]: Parameter grid for GridSearchCV
+
+        Example:
+            >>> grid = _get_classification_param_grid('xgboost')
+            >>> print(grid)
+            {'n_estimators': [50, 100, 200], 'max_depth': [3, 5, 7], 'learning_rate': [0.01, 0.1]}
+    """
+    mt = model_type.lower()
+
+    if mt == "xgboost":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [3, 5, 7],
+            "learning_rate": [0.01, 0.1],
+        }
+    if mt == "lgbm":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [3, 5, 7],
+            "learning_rate": [0.01, 0.1],
+        }
+    if mt == "random_forest":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [5, 10, 15],
+        }
+    if mt == "logistic":
+        return {
+            "C": [0.1, 1, 10],
+        }
+    if mt == "svc":
+        return {
+            "C": [0.1, 1, 10],
+            "kernel": ["rbf", "linear"],
+        }
+    return {}
 
 
 def _make_regressor(model_type: str, random_state: int, n_jobs: int):
-    """Create a bare regressor. No scaling, no pipeline, no tuning."""
+    """
+    Create a bare regressor. No scaling, no pipeline, no tuning.
+
+    Args:
+        model_type (str): Type of regression model
+        random_state (int): Random seed for reproducibility
+        n_jobs (int): Number of parallel jobs
+
+    Returns:
+        Regressor object
+
+        Example:
+            >>> model = _make_regressor('xgboost', random_state=42, n_jobs=-1)
+            >>> print(model)
+            XGBRegressor(base_score=None, booster=None, colsample_bylevel=None,
+                         colsample_bynode=None, colsample_bytree=None, gamma=None,
+                         learning_rate=None, max_delta_step=None, max_depth=None,
+                         min_child_weight=None, missing=nan, n_estimators=None,
+                         n_jobs=-1, nthread=None, objective='reg:squarederror',
+                         random_state=42, reg_alpha=None, reg_lambda=None,
+                         scale_pos_weight=None, seed=None, silent=None,
+                         subsample=None, tree_method='hist', verbosity=None)
+    """
     mt = model_type.lower()
 
     if mt == "xgboost":
@@ -137,7 +198,28 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
 
 
 def _make_classifier(model_type: str, random_state: int, n_jobs: int):
-    """Create a bare classifier. No scaling, no pipeline, no tuning."""
+    """
+    Create a bare classifier. No scaling, no pipeline, no tuning.
+    
+    Args:
+        model_type (str): Type of classification model
+        random_state (int): Random seed for reproducibility
+        n_jobs (int): Number of parallel jobs
+
+    Returns:
+        Classifier object
+        Example:
+            >>> model = _make_classifier('xgboost', random_state=42, n_jobs=-1)
+            >>> print(model)
+            XGBClassifier(base_score=None, booster=None, colsample_bylevel=None,
+                          colsample_bynode=None, colsample_bytree=None, gamma=None,
+                          learning_rate=None, max_delta_step=None, max_depth=None,
+                          min_child_weight=None, missing=nan, n_estimators=None,
+                          n_jobs=-1, nthread=None, objective='binary:logistic',
+                          random_state=42, reg_alpha=None, reg_lambda=None,
+                          scale_pos_weight=None, seed=None, silent=None,
+                          subsample=None, tree_method='hist', verbosity=None)
+    """
     mt = model_type.lower()
 
     if mt == "xgboost":
@@ -205,13 +287,23 @@ def _select_scaler(X: pd.DataFrame):
 
 
 def _make_target_transformer(method: str | None, y: pd.Series):
-    """Build a target transformer. Kept explicit on purpose."""
+    """
+    Build a target transformer. Kept explicit on purpose.
+    Args:
+        method (str | None): Transformation method
+        y (pd.Series): Target variable
+    Returns:
+        Transformer object or None
+        Example:
+            >>> transformer = _make_target_transformer('yeojohnson', y)
+            >>> print(transformer)
+            PowerTransformer(method='yeo-johnson', standardize=True)
+    """
     from sklearn.preprocessing import (
         PowerTransformer,
         QuantileTransformer,
         FunctionTransformer,
     )
-    import numpy as np
 
     if method is None:
         return None
@@ -234,33 +326,38 @@ def _make_target_transformer(method: str | None, y: pd.Series):
     raise ValueError(f"Unknown target transform: {method}")
 
 
-# detect GPU support
-
-
 def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
     """
     Check if a given QSAR/QSPR model type supports GPU acceleration in this environment.
 
     Supports: xgboost, lgbm, catboost, hgb, mlp, gboost, random_forest, svr, knn, elasticnet, lasso.
-    """
-    import importlib
-    import subprocess
-    import torch
+    
+    Args:
+        model_type (str): Type of the model to check for GPU support.
+        verbose (bool): Whether to print detailed information about GPU detection.
 
+    Returns:
+        bool: True if GPU support is detected, False otherwise.
+
+    Example:
+        >>> detect_gpu_support('xgboost')
+        Model type: xgboost
+        GPU supported: Yes
+        Details: XGBoost GPU backend available (1 device(s))
+        True
+
+    """
     model_type = model_type.lower()
     has_gpu = False
     reason = ""
 
     try:
-        # Check CUDA availability (for frameworks like Torch)
+        import torch
+
         cuda_available = torch.cuda.is_available()
-        # CUDA version
         cuda_version = torch.version.cuda
-        # GPUs count
         gpu_count = torch.cuda.device_count()
-
         print(f"Detected {gpu_count} CUDA device(s), CUDA version: {cuda_version}")
-
     except Exception:
         cuda_available = False
 
@@ -364,9 +461,6 @@ def detect_gpu_support(model_type: str, verbose: bool = True) -> bool:
     return has_gpu
 
 
-from itertools import product
-
-
 def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
     """
     Estimate the total number of model fits for a given param grid and CV.
@@ -376,6 +470,21 @@ def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
         param_grid (dict): parameter grid as used in GridSearchCV
         cv (int): number of CV folds
         n_jobs (int): parallel jobs (for estimation)
+
+    Returns:
+        None
+
+    Example:
+        >>> param_grid = {'alpha': [0.1, 0.01], 'l1_ratio': [0.5, 0.7]}
+        >>> estimate_grid_size(param_grid, cv=3, n_jobs=2)
+        Grid Size Estimation
+        Total combinations:         4
+        CV folds:                   3
+        Total model fits:           12
+        Parallel jobs (n_jobs):     2
+        Effective serial fits:      6
+        Expected time grows linearly with total_cv_fits.
+        You can use mode='minimal' or RandomizedSearchCV for faster tuning.
     """
     total_combinations = 1
     for k, v in param_grid.items():
@@ -397,27 +506,10 @@ def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
     print("You can use mode='minimal' or RandomizedSearchCV for faster tuning.")
 
 
-def qsar_consensus_scorer(y_true, y_pred):
-    """
-    Penaliza el MAE si el R2 es mediocre (< 0.5).
-    Optimizado para pIC50 en PharmaToxAI.
-    """
-    from sklearn.metrics import make_scorer, mean_absolute_error, r2_score
-
-    mae = mean_absolute_error(y_true, y_pred)
-    r2 = r2_score(y_true, y_pred)
-
-    # Si el R2 es malo, castigamos el MAE artificialmente
-    penalty = 1.0 if r2 < 0.5 else 0.0
-
-    # Retornamos negativo porque sklearn maximiza
-    return -(mae + penalty)
-
-
 def train_qsar_regression(
     X: pd.DataFrame,
     y: pd.Series,
-    model_type: str = "xgboost",
+    model_type: str = "random_forest", # "xgboost" | "lgbm" | "random_forest" | "svr" | "lasso" | "elasticnet"
     *,
     tune: bool = True,
     search: str = "grid",  # "grid" | "random" | "none"
@@ -432,6 +524,28 @@ def train_qsar_regression(
     Train a QSAR regression model with optional tuning and target transform.
 
     This is the single entry point for regression models.
+    Args:
+        X (pd.DataFrame): Feature matrix
+        y (pd.Series): Target vector
+        model_type (str): Type of regression model to train
+        tune (bool): Whether to perform hyperparameter tuning
+        search (str): Search method for tuning ("grid", "random", "none")
+        cv (int): Number of cross-validation folds
+        target_transform (str | None): Target transformation method
+        run_rfe (bool): Whether to run Recursive Feature Elimination
+        scoring (str): Scoring metric for model evaluation
+        n_jobs (int): Number of parallel jobs
+        random_state (int): Random seed for reproducibility
+    Returns:
+        Trained regression model (possibly with tuning and target transformation).
+
+    Example:
+        >>> model = train_qsar_regression(X, y, model_type="xgboost", tune=True, search="grid", cv=3)
+        >>> print(model)
+
+        Example 2:
+        >>> model = train_qsar_regression(X, y, model_type="lasso", tune=False, target_transform="yeojohnson")
+
     """
 
     from sklearn.pipeline import Pipeline
@@ -511,12 +625,6 @@ def train_qsar_regression(
     return model
 
 
-def _get_no_cv_splitter(n_samples: int) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Build a single split that trains and scores on the full dataset."""
-    indices = np.arange(n_samples)
-    return [(indices, indices)]
-
-
 def cross_validate_model(
     model: Any,
     X: pd.DataFrame,
@@ -527,11 +635,28 @@ def cross_validate_model(
     verbose: int = 1,
     return_estimator: bool = True,
 ) -> Dict[str, pd.DataFrame]:
-    import numpy as np
-    import pandas as pd
-    import time
+    """
+    Cross-validate a regression model and return detailed metrics.
 
-    # 1. Diccionario corregido para compatibilidad
+    Args:
+        model: Trained model to cross-validate
+        X: Feature matrix
+        y: Target vector
+        cv: Number of folds or custom cross-validator object
+        kfold_shuffle: If True, shuffle data in KFold
+        return_train_score: If True, return training scores
+        verbose: Verbosity level
+        return_estimator: If True, return fitted estimators
+
+    Returns:
+        Dict with summary, detailed results, and cv objects
+
+    Example:
+        >>> results = cross_validate_model(model, X, y, cv=3)
+        >>> print(results["summary"])
+
+    """
+    # 1. Scoring dictionary for regression metrics
     scoring = {
         "r2": "r2",
         "neg_rmse": "neg_root_mean_squared_error",
@@ -568,8 +693,7 @@ def cross_validate_model(
     print(f"\nCross-validation {cv} completed in {time_elapsed:.2f} seconds.\n")
 
     for metric in metrics:
-        # 2. Lógica de signo mejorada
-        # Invertimos si empieza con 'neg_' O si es RMSE/MAE/MAPE/MaxError para visualización
+        # 2. Logic to handle sign inversion for negative metrics
         should_invert = metric.startswith("neg_")
 
         test_scores = (
@@ -592,11 +716,11 @@ def cross_validate_model(
                 "test_score": test_scores,
             }
         )
-        # Limpiamos el nombre de la métrica para el diccionario final
+        # Clean metric name for output dictionary
         clean_name = metric.replace("neg_", "")
         results[clean_name] = df_metric
 
-    # RESUMEN COMPLETO
+    # SUMMARY
     print(f"CV COMPLETO ({cv}-fold) - {type(model).__name__}")
 
     summary = pd.DataFrame(
@@ -634,8 +758,6 @@ def cross_validate_model(
         }
     )
 
-    # print(summary.to_string(index=False))
-
     # QSAR-specific metrics
     print("QSAR Quality Metrics:")
     print(f"  Q² (CV R²): {results['r2']['test_score'].mean():.4f}")
@@ -645,7 +767,7 @@ def cross_validate_model(
     return {
         "summary": summary,
         "detailed": results,
-        "cv_objects": cv_results,  # Raw sklearn output
+        "cv_objects": cv_results,
     }
 
 
@@ -677,10 +799,12 @@ def save_experiment(
         model: Trained model
         X_train, X_test, y_train, y_test: Complete datasets
         scaler: Scaler used (StandardScaler, etc.)
-        cv_results: Results from cross_validate_model_complete()
+        cv_results: Results from cross_validate_model()
         ad_flags, thresholds: Applicability Domain
         feature_names: List of feature names
         output_dir: Output directory
+        experiment_name: Experiment name (auto-generated if None)
+        compress: If True, compress experiment to zip
 
     Returns:
         Dict with paths of saved files
@@ -775,16 +899,12 @@ def save_experiment(
     }
 
     meta_path = os.path.join(full_path, "metadata.json")
-    import json
-
     with open(meta_path, "w") as f:
         json.dump(metadata, f, indent=2, default=str)
 
     saved_files["metadata"] = meta_path
 
     if compress:
-        import zipfile
-
         zip_path = f"{full_path}.zip"
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
             for root, dirs, files in os.walk(full_path):
@@ -802,14 +922,10 @@ def save_experiment(
     return saved_files
 
 
-# =======================
-# ==== Load experiment ====
-# =======================
-
-
 def load_experiment(experiment_path: str, print_info: bool = False) -> Dict[str, Any]:
     """
     Load complete experiment for reproduction.
+
     Args:
         experiment_path: Folder of saved experiment
         print_info: If True, print summary of loaded experiment
@@ -817,13 +933,9 @@ def load_experiment(experiment_path: str, print_info: bool = False) -> Dict[str,
     Returns:
         Dict with model, data, scaler, CV, AD, etc.
 
-    Example
+    Example:
         loaded = load_experiment('experiment_complete/permeability_model_v1')
-
-
     """
-    import json
-
     # Read metadata
     meta_path = os.path.join(experiment_path, "metadata.json")
     with open(meta_path, "r") as f:
@@ -1047,14 +1159,6 @@ class ClassifierWithLabelEncoder:
     making it seamless for users to work with string or categorical labels.
     """
 
-    from typing import Any
-    from sklearn.preprocessing import LabelEncoder
-    from sklearn.base import BaseEstimator
-    from sklearn.model_selection import GridSearchCV
-    from sklearn.utils.validation import check_is_fitted
-    from sklearn.utils.multiclass import unique_labels
-    from sklearn.exceptions import NotFittedError
-
     def __init__(self, model, label_encoder=None):
         """
         Initialize wrapper with a fitted model and optional label encoder.
@@ -1235,184 +1339,3 @@ def train_qsar_classification(
     pipe.fit(Xc, y_fit)
 
     return ClassifierWithLabelEncoder(pipe, le)
-
-
-def save_classification_experiment(
-    model: Any,
-    X_train: pd.DataFrame,
-    X_test: pd.DataFrame,
-    y_train: pd.Series,
-    y_test: pd.Series,
-    scaler: Any = None,
-    cv_results: Dict = None,
-    output_dir: str = "experiment_classification",
-    experiment_name: str = None,
-    compress: bool = False,
-) -> Dict[str, str]:
-    """
-    Save complete classification experiment for reproducibility.
-
-    Args:
-        model: Trained classifier
-        X_train, X_test, y_train, y_test: Complete datasets
-        scaler: Scaler used (StandardScaler, etc.)
-        cv_results: Cross-validation results
-        output_dir: Output directory
-        experiment_name: Experiment name (auto-generated if None)
-        compress: If True, compress experiment to zip
-
-    Returns:
-        Dict with paths of saved files
-
-    Example:
-        saved = save_classification_experiment(
-            model, X_train, X_test, y_train, y_test, experiment_name="exp_v1"
-        )
-    """
-    if experiment_name is None:
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        experiment_name = f"classification_experiment_{timestamp}"
-
-    full_path = os.path.join(output_dir, experiment_name)
-    os.makedirs(full_path, exist_ok=True)
-
-    saved_files = {}
-
-    # 1. Model
-    model_path = os.path.join(full_path, "model.pkl")
-    joblib.dump(model, model_path)
-    saved_files["model"] = model_path
-
-    # 2. Data
-    X_train.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
-    X_test.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
-    pd.DataFrame({"y_train": y_train}).to_csv(
-        os.path.join(full_path, "y_train.csv"), index=False
-    )
-    pd.DataFrame({"y_test": y_test}).to_csv(
-        os.path.join(full_path, "y_test.csv"), index=False
-    )
-
-    saved_files["X_train"] = f"{full_path}/X_train.csv"
-    saved_files["X_test"] = f"{full_path}/X_test.csv"
-    saved_files["y_train"] = f"{full_path}/y_train.csv"
-    saved_files["y_test"] = f"{full_path}/y_test.csv"
-
-    # 3. Scaler
-    if scaler is not None:
-        scaler_path = os.path.join(full_path, "scaler.pkl")
-        joblib.dump(scaler, scaler_path)
-        saved_files["scaler"] = scaler_path
-
-    # 4. CV Results
-    if cv_results is not None:
-        cv_path = os.path.join(full_path, "cv_results.pkl")
-        with open(cv_path, "wb") as f:
-            pickle.dump(cv_results, f)
-        saved_files["cv_results"] = cv_path
-
-    # 5. Metadata (enhanced with versions)
-    # Extract model parameters
-    model_params = {}
-    if hasattr(model, "get_params"):
-        try:
-            model_params = model.get_params()
-        except (AttributeError, TypeError, ValueError):
-            # Some models may not support get_params properly
-            pass
-
-    if hasattr(model, "best_params_"):
-        model_params["best_params"] = model.best_params_
-
-    metadata = {
-        "experiment_name": experiment_name,
-        "model_type": type(model).__name__,
-        "n_features": X_train.shape[1],
-        "n_train": len(X_train),
-        "n_test": len(X_test),
-        "features_selected": X_train.columns.tolist(),
-        "timestamp": datetime.now().isoformat(),
-        "sklearn_version": sklearn.__version__,
-        "numpy_version": np.__version__,
-        "pandas_version": pd.__version__,
-        "random_state": 42,
-        "model_params": model_params,
-        "saved_files": saved_files,
-    }
-
-    meta_path = os.path.join(full_path, "metadata.json")
-    import json
-
-    with open(meta_path, "w") as f:
-        json.dump(metadata, f, indent=2, default=str)
-
-    saved_files["metadata"] = meta_path
-
-    if compress:
-        import zipfile
-
-        zip_path = f"{full_path}.zip"
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-            for root, dirs, files in os.walk(full_path):
-                for file in files:
-                    file_path = os.path.join(root, file)
-                    arcname = os.path.relpath(file_path, start=full_path)
-                    zipf.write(file_path, arcname)
-        print(f"Experiment compressed to: {zip_path}")
-
-    print(f"CLASSIFICATION EXPERIMENT saved at: {full_path}")
-    print(f"Files: {len(saved_files)}")
-    print(f"Train: {X_train.shape}, Test: {X_test.shape}")
-
-    return saved_files
-
-
-def load_classification_experiment(
-    experiment_path: str, print_info: bool = False
-) -> Dict[str, Any]:
-    """
-    Load complete classification experiment for reproducibility.
-
-    Args:
-        experiment_path: Path to experiment folder
-        print_info: If True, print experiment summary
-
-    Returns:
-        Dict with model, data, scaler, CV results, etc.
-
-    Example:
-        loaded = load_classification_experiment('experiment_classification/model_v1')
-    """
-    import json
-
-    meta_path = os.path.join(experiment_path, "metadata.json")
-    with open(meta_path, "r") as f:
-        metadata = json.load(f)
-
-    loaded = {}
-
-    # Load model
-    model_path = metadata["saved_files"]["model"]
-    loaded["model"] = joblib.load(model_path)
-
-    # Load data
-    loaded["X_train"] = pd.read_csv(metadata["saved_files"]["X_train"])
-    loaded["X_test"] = pd.read_csv(metadata["saved_files"]["X_test"])
-    loaded["y_train"] = pd.read_csv(metadata["saved_files"]["y_train"])["y_train"]
-    loaded["y_test"] = pd.read_csv(metadata["saved_files"]["y_test"])["y_test"]
-
-    # Scaler if exists
-    if "scaler" in metadata["saved_files"]:
-        loaded["scaler"] = joblib.load(metadata["saved_files"]["scaler"])
-
-    # CV results if exists
-    if "cv_results" in metadata["saved_files"]:
-        with open(metadata["saved_files"]["cv_results"], "rb") as f:
-            loaded["cv_results"] = pickle.load(f)
-
-    if print_info:
-        print(f"Classification experiment loaded: {metadata['experiment_name']}")
-        print(f"{metadata['n_train']} train, {metadata['n_test']} test samples")
-        print(f"Model: {type(loaded['model']).__name__}")
-
-    return loaded

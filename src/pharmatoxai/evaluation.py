@@ -6,7 +6,6 @@ from typing import Dict, Tuple, Any, Optional
 import logging
 import numpy as np
 import pandas as pd
-import time
 from scipy import stats
 from scipy.stats import chi2
 
@@ -74,6 +73,47 @@ def concordance_correlation_coefficient(
 
     return 2 * cov / denom
 
+# other regression metrics
+def biased_rmse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """
+    Compute biased Root Mean Squared Error (RMSE).
+
+    Example:
+        rmse = biased_rmse(y_true, y_pred)
+    """
+    return np.sqrt(np.mean((y_true - y_pred) ** 2))
+
+def mape(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """
+    Compute Mean Absolute Percentage Error (MAPE).
+
+    Example:
+        mape_value = mape(y_true, y_pred)
+    """
+    return np.mean(np.abs((y_true - y_pred) / y_true)) * 100
+
+def smape(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """
+    Compute Symmetric Mean Absolute Percentage Error (sMAPE).
+
+    Example:
+        smape_value = smape(y_true, y_pred)
+    """
+    return np.mean(
+        2 * np.abs(y_pred - y_true) / (np.abs(y_true) + np.abs(y_pred))
+    ) * 100
+
+def rmsle(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """
+    Compute Root Mean Squared Logarithmic Error (RMSLE).
+
+    Example:
+        rmsle_value = rmsle(y_true, y_pred)
+    """
+    return np.sqrt(
+        np.mean((np.log1p(y_pred) - np.log1p(y_true)) ** 2)
+    )
+
 
 def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict:
     """
@@ -90,6 +130,9 @@ def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict:
         "RMSE": np.sqrt(mean_squared_error(y_true, y_pred)),
         "MAE": mean_absolute_error(y_true, y_pred),
         "CCC": concordance_correlation_coefficient(y_true, y_pred),
+        "MAPE": mape(y_true, y_pred),
+        "sMAPE": smape(y_true, y_pred),
+        "RMSLE": rmsle(y_true, y_pred),
         "Pearson_R": pearson_r,
         "Spearman_R": spearman_r,
     }
@@ -97,17 +140,21 @@ def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict:
 
 def evaluate_model(
     model: Any,
-    X_test: pd.DataFrame,
-    y_test: pd.Series,
+    X: pd.DataFrame,
+    y: pd.Series,
 ) -> Dict[str, float]:
     """
-    Evaluate a fitted model on a test set.
+    Evaluate a fitted model on a set.
 
     Example:
         metrics = evaluate_model(model, X_test, y_test)
     """
-    y_pred = model.predict(X_test)
-    return calculate_metrics(y_test.values, y_pred)
+    if hasattr(model, 'predict'):
+        y_pred = model.predict(X)
+        return calculate_metrics(y.values, y_pred)
+    else:
+        raise ValueError("Model does not have a predict method.")
+
 
 
 def evaluate_regression_with_train(
@@ -153,6 +200,12 @@ def evaluate_regression_with_train(
     # Flag if train R² is much better than test R² (gap > 0.15 is concerning)
     overfitting_flag = r2_gap > 0.15
     overfitting_severity = "high" if r2_gap > 0.3 else ("moderate" if r2_gap > 0.15 else "low")
+
+    # create a dataframe of metrics
+    metrics_df = pd.DataFrame({
+        "train": train_metrics,
+        "test": test_metrics,
+    })
     
     return {
         "train": train_metrics,
@@ -164,10 +217,14 @@ def evaluate_regression_with_train(
             "Test_R2": test_metrics["R2"],
             "Test_RMSE": test_metrics["RMSE"],
             "Test_MAE": test_metrics["MAE"],
+            "Test_MAPE": test_metrics["MAPE"],
+            "Test_sMAPE": test_metrics["sMAPE"],
+            "Test_RMSLE": test_metrics["RMSLE"],
             "Train_R2": train_metrics["R2"],
             "R2_Gap": r2_gap,
             "Overfitting": overfitting_flag,
-        }
+        },
+        "metrics_df": metrics_df,
     }
 
 
@@ -1346,8 +1403,68 @@ def expected_calibration_error(
     return ece
 
 
+def active_feat(model, feature_cols):
+    """
+    Devuelve los nombres de las features efectivamente usadas por el modelo.
+    Compatible con VarianceThreshold, RFE, SelectFromModel y pipelines anidados.
+
+    Args:
+        model: Modelo entrenado (puede ser Pipeline, modelo envuelto o standalone)
+        feature_cols: Lista de nombres de features originales
+    Returns:
+        Lista de nombres de features usadas por el modelo
+
+    Example::
+        active_features = active_feat(model, feature_cols)
+
+    """
+    import numpy as np
+    from sklearn.pipeline import Pipeline
+
+    current_features = np.array(feature_cols)
+
+    # Si el modelo está dentro de un wrapper
+    if hasattr(model, "best_estimator_"):
+        model = model.best_estimator_
+    if hasattr(model, "regressor_"):
+        model = model.regressor_
+    if isinstance(model, Pipeline):
+        for name, step in model.named_steps.items():
+            if hasattr(step, "get_support"):
+                current_features = current_features[step.get_support()]
+    return current_features.tolist()
+
+def detect_model_type(model) -> str:
+    """
+    Detect the type of the model: 'pipeline', 'wrapped', or 'standalone'.
+
+    Args:
+        model: Trained model (can be Pipeline, wrapped model, or standalone)
+    Returns:
+        String indicating model type
+    """
+    from sklearn.pipeline import Pipeline
+
+    # Detectar tipo de modelo
+    if isinstance(model, Pipeline):
+        return "pipeline"
+    elif hasattr(model, "model") or hasattr(model, "best_estimator_"):
+        return "wrapped"
+    else:
+        return "standalone"
 
 
+def importances_from_model(model, feature_names: list) -> pd.DataFrame:
+    """
+    Extract feature importances from the model if available.
+
+    Args:
+        model: Trained model (can be Pipeline, wrapped model, or standalone)
+        feature_names: List of feature names
+    Returns:
+        DataFrame with feature importances
+    """
+    
 
 def class_explain_shap(
         model,
@@ -1475,7 +1592,7 @@ def class_explain_shap(
     # ==========================================
     try:
         # Try TreeExplainer first (faster for tree-based models)
-        print("🌳 Using TreeExplainer (optimized for tree-based models)...")
+        print("Using TreeExplainer (optimized for tree-based models)...")
 
         # Sample background data for efficiency
         if X_train_array.shape[0] > sample_size:

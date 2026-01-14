@@ -103,6 +103,38 @@ def _get_scaffold(smiles: str) -> str | None:
         return None
 
 
+def check_class_imbalance(y: pd.Series) -> bool:
+    """
+    Check if a classification target series is imbalanced.
+
+    A binary classification is considered imbalanced if the minority
+    class constitutes less than 20% of the total samples.
+
+    Args:
+        y (pd.Series): Target variable for classification.
+
+    Returns:
+        bool: True if imbalanced, False otherwise.
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+    
+    value_counts = y.value_counts(normalize=True)
+    if len(value_counts) != 2:
+        logger.warning("Target variable is not binary.")
+        return False
+
+    minority_fraction = value_counts.min()
+    is_imbalanced = minority_fraction < 0.2
+
+    if is_imbalanced:
+        logger.info(
+            f"Class imbalance detected: minority class fraction = {minority_fraction:.2f}"
+        )
+    else:
+        logger.info("No significant class imbalance detected.")
+
+    return is_imbalanced
 
 
 def scaffold_stratified_split(

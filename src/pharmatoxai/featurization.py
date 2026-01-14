@@ -291,7 +291,7 @@ def run_mordred(
                 # ETKDG v3 es más robusto para moléculas pequeñas/fármacos
                 res = AllChem.EmbedMolecule(mol, AllChem.ETKDGv3())
                 if res == -1:
-                    logger.warning("3D embedding failed for a molecule. Descriptors will be NaN.")
+                    logger.warning("3D embedding failed for a molecule. 3D Descriptors will be NaN.")
 
     # 2. Configuración única del calculador
     try:
@@ -307,15 +307,17 @@ def run_mordred(
         logger.error(f"mordred calculation failed: {exc}")
         return pd.DataFrame()
 
-
 def calculate_mordred_dataframe(
         df: pd.DataFrame,
         smiles_col: str = "SMILES",
         include_3d: bool = False,
-        nproc: int = None,
+        nproc: int = -1,
 ) -> pd.DataFrame:
     from mordred import Calculator, descriptors
     from rdkit import Chem
+    import time
+
+    start_time = time.time()
 
     # 1. Crear mols manteniendo el índice original del DataFrame
     # Esto es clave para no perder la relación fila-molécula
@@ -342,6 +344,14 @@ def calculate_mordred_dataframe(
 
     # 6. Unir con el DataFrame original (solo las filas que sobrevivieron)
     result = pd.concat([df[valid_mask], mordred_df], axis=1)
+
+    elapsed = time.time() - start_time
+
+    time_per_mol = elapsed / len(valid_mols)
+    if include_3d:
+        logger.info(f"Mordred 3D descriptors calculated for {len(result)} molecules in {elapsed:.1f} seconds ({time_per_mol:.2f} s/mol)")
+    else:
+        logger.info(f"Mordred descriptors calculated for {len(result)} molecules in {elapsed:.1f} seconds ({time_per_mol:.2f} s/mol)")
 
     return result
 

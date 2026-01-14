@@ -750,72 +750,138 @@ def calculate_classification_metrics(
     return metrics
 
 
+
 def evaluate_classification_model(
-    model: Any,
+    model: any,  # sklearn model or pipeline
     X_test: pd.DataFrame,
     y_test: pd.Series,
-    average: str = None,
-) -> Dict[str, float]:
+    average: str | None = None,
+    show_confusion: bool = True,
+) -> dict:
     """
-    Evaluate a fitted classification model on a test set.
-    
-    Automatically handles label encoding/decoding when the model uses a label encoder.
+    Evaluate a fitted QSAR classification model (pure sklearn pipeline/classifier).
 
     Args:
-        model: Trained classifier (with or without label encoding)
+        model: Trained classification model (Pipeline, XGBClassifier, etc.)
         X_test: Test features
-        y_test: Test target (in original label space)
-        average: Averaging method for multiclass ('binary', 'micro', 'macro', 'weighted').
-                 If None, auto-detects based on number of classes.
+        y_test: Test labels (original or encoded)
+        average: Averaging method ('binary', 'macro', 'micro', 'weighted').
+                 If None, auto-detected based on class count.
+        show_confusion: If True, prints confusion matrix and per-class accuracy.
 
     Returns:
-        Dictionary with classification metrics
-
-    Example:
-        metrics = evaluate_classification_model(model, X_test, y_test)
+        dict with evaluation metrics
     """
-    # Auto-detect average method if not specified
-    if average is None:
-        n_classes = len(np.unique(y_test))
-        average = "binary" if n_classes == 2 else "weighted"
-    
-    # Handle wrapped models with label encoder
-    if hasattr(model, 'transform_labels'):
-        # Model is wrapped with ClassifierWithLabelEncoder
-        y_test_encoded = model.transform_labels(y_test)
-        y_pred_encoded = model.predict_encoded(X_test)
-        
-        # Get probabilities if available
-        y_proba = None
-        if hasattr(model, "predict_proba"):
+
+    from sklearn.metrics import (
+        accuracy_score,
+        balanced_accuracy_score,
+        precision_score,
+        recall_score,
+        f1_score,
+        roc_auc_score,
+        confusion_matrix,
+    )
+    from sklearn.preprocessing import LabelEncoder
+
+    # Detect label encoder if present
+    le = getattr(model, "label_encoder", None) if hasattr(model, "label_encoder") else None
+
+    # Encode test labels if encoder exists or labels are strings
+    if le is not None:
+        y_true = le.transform(y_test)
+    elif y_test.dtype.kind in {"O", "U"} or str(y_test.dtype).startswith("category"):
+        # Auto-encode labels if strings
+        tmp_le = LabelEncoder()
+        y_true = tmp_le.fit_transform(y_test)
+        le = tmp_le
+    else:
+        y_true = np.asarray(y_test)
+
+    # Predictions
+    y_pred = model.predict(X_test)
+    if isinstance(y_pred, pd.Series):
+        y_pred = y_pred.values
+
+    # Ensure predictions are numeric if label encoder available
+    if y_pred.dtype.kind in {"O", "U"} and le is not None:
+        try:
+            y_pred = le.transform(y_pred)
+        except ValueError:
+            pass
+
+    # Predicted probabilities (for ROC-AUC)
+    y_proba = None
+    if hasattr(model, "predict_proba"):
+        try:
             y_proba_full = model.predict_proba(X_test)
             if y_proba_full.shape[1] == 2:
                 y_proba = y_proba_full[:, 1]
             else:
                 y_proba = y_proba_full
-        
-        return calculate_classification_metrics(
-            y_test_encoded, y_pred_encoded, y_proba, average=average
-        )
-    
-    # Handle standard sklearn models without encoding
-    y_test_array = y_test.values if isinstance(y_test, pd.Series) else y_test
-    y_pred = model.predict(X_test)
+        except Exception:
+            y_proba = None
 
-    # Try to get probabilities if available
-    y_proba = None
-    if hasattr(model, "predict_proba"):
-        y_proba_full = model.predict_proba(X_test)
-        # For binary, take probability of positive class
-        if y_proba_full.shape[1] == 2:
-            y_proba = y_proba_full[:, 1]
+    # Auto-select averaging method
+    if average is None:
+        n_classes = len(np.unique(y_true))
+        average = "binary" if n_classes == 2 else "weighted"
+
+    # Compute core metrics
+    metrics = {
+        "Accuracy": accuracy_score(y_true, y_pred),
+        "Balanced_Accuracy": balanced_accuracy_score(y_true, y_pred),
+        "Precision": precision_score(y_true, y_pred, average=average, zero_division=0),
+        "Recall": recall_score(y_true, y_pred, average=average, zero_division=0),
+        "F1": f1_score(y_true, y_pred, average=average, zero_division=0),
+    }
+
+    # Compute ROC-AUC
+    try:
+        if y_proba is not None:
+            if len(np.unique(y_true)) == 2:
+                metrics["ROC_AUC"] = roc_auc_score(y_true, y_proba)
+            else:
+                metrics["ROC_AUC"] = roc_auc_score(
+                    y_true, y_proba, average="weighted", multi_class="ovr"
+                )
         else:
-            y_proba = y_proba_full
+            metrics["ROC_AUC"] = np.nan
+    except Exception:
+        metrics["ROC_AUC"] = np.nan
 
-    return calculate_classification_metrics(
-        y_test_array, y_pred, y_proba, average=average
-    )
+    cm = confusion_matrix(y_true, y_pred)
+    labels = le.classes_ if le is not None else sorted(np.unique(y_test))
 
+    # create a dataframe of confusion matrix
+    cm_df = pd.DataFrame(cm, index=labels, columns=labels)
+
+    # dataframe for per-class accuracy
+    class_acc_df = pd.DataFrame(index=labels, columns=["Accuracy", "TP", "Total"])
+    for i, label in enumerate(labels):
+        class_acc_df.loc[label, "TP"] = cm[i, i]
+        class_acc_df.loc[label, "Total"] = cm[i, :].sum()
+        class_acc_df.loc[label, "Accuracy"] = (
+            cm[i, i] / cm[i, :].sum() if cm[i, :].sum() > 0 else 0
+        )
+
+
+    # Display results
+    print("\n=== QSAR Classification Model Evaluation ===")
+    for k, v in metrics.items():
+        print(f"{k:20s}: {v:.4f}")
+
+    # Confusion Matrix
+    if show_confusion:
+        print("\nConfusion Matrix:")
+        print(pd.DataFrame(cm, index=labels, columns=labels))
+
+        print("\nPer-class performance:")
+        for i, label in enumerate(labels):
+            class_acc = cm[i, i] / cm[i, :].sum() if cm[i, :].sum() > 0 else 0
+            print(f"  {label:<12}: {class_acc:.4f} ({cm[i, i]}/{cm[i, :].sum()})")
+
+    return metrics, cm_df, class_acc_df
 
 def check_class_imbalance(y: np.ndarray) -> Dict[str, Any]:
     """
@@ -1454,908 +1520,399 @@ def detect_model_type(model) -> str:
         return "standalone"
 
 
-def importances_from_model(model, feature_names: list) -> pd.DataFrame:
-    """
-    Extract feature importances from the model if available.
+def importances_from_model(model) -> pd.DataFrame:
+    from sklearn.pipeline import Pipeline
+    from sklearn.feature_selection import RFE
+    # 1. Desenvolver el Wrapper
+    actual_model = model
+    while hasattr(actual_model, "model"):
+        actual_model = actual_model.model
 
-    Args:
-        model: Trained model (can be Pipeline, wrapped model, or standalone)
-        feature_names: List of feature names
-    Returns:
-        DataFrame with feature importances
-    """
-    
+    feature_names = None
 
-def class_explain_shap(
-        model,
-        X_train: pd.DataFrame,
-        X_test: pd.DataFrame,
-        feature_names: list = None,
-        max_display: int = 20,
-        sample_size: int = 100,
-        plot_types: list = ['summary', 'bar', 'waterfall', 'dependence'],
+    if isinstance(actual_model, Pipeline):
+        # 2. Obtener nombres originales del primer paso
+        first_step = actual_model.steps[0][1]
+        if hasattr(first_step, "feature_names_in_"):
+            feature_names = first_step.feature_names_in_
+
+        # 3. Propagar nombres a través de los filtros (VarianceThreshold, RFE, etc.)
+        current_names = feature_names
+        for name, step in actual_model.steps:
+            if hasattr(step, "get_support"):
+                mask = step.get_support()
+                if current_names is not None:
+                    current_names = current_names[mask]
+
+            # Si el paso es el estimador final y es RFE
+            if isinstance(step, RFE):
+                actual_model = step.estimator_
+                break
+            elif name == actual_model.steps[-1][0]:
+                actual_model = step
+
+        feature_names = current_names
+    else:
+        # Si no es pipeline, intentar extraer nombres directos
+        feature_names = getattr(actual_model, "feature_names_in_", None)
+
+    # 4. Extraer importancias
+    importances = None
+    if hasattr(actual_model, "feature_importances_"):
+        importances = actual_model.feature_importances_
+    elif hasattr(actual_model, "coef_"):
+        coefs = actual_model.coef_
+        importances = (
+            np.mean(np.abs(coefs), axis=0) if coefs.ndim > 1 else np.abs(coefs)
+        )
+
+    # 5. Construcción
+    if importances is not None:
+        importances = importances.flatten()
+        if feature_names is not None and len(feature_names) == len(importances):
+            cols = feature_names
+        else:
+            # Si el desajuste persiste, no inventamos nombres erróneos
+            cols = [f"f{i}" for i in range(len(importances))]
+
+        return (
+            pd.DataFrame({"Feature": cols, "Importance": importances})
+            .sort_values(by="Importance", ascending=False)
+            .reset_index(drop=True)
+        )
+
+    return pd.DataFrame(columns=["Feature", "Importance"])
+
+def explain_with_shap(
+    model,
+    X_train: pd.DataFrame,
+    X_test: pd.DataFrame,
+    y_test: pd.Series | None = None,
+    feature_names: list | None = None,
+    sample_size: int = 100,
+    max_display: int = 20,
+    plot_types: list = ["summary", "bar", "waterfall"],
+    n_samples_waterfall: int = 3,
 ):
     """
-    Generate SHAP explanations for a classification model.
-    Supports standalone models, wrapped models, and sklearn Pipelines.
+    Generate SHAP explanations for regression or classification models (supports sklearn & imblearn Pipelines).
 
     Args:
-        model:  Trained model (can be Pipeline, wrapped model, or standalone)
-        X_train: Training features for background data
+        model: Trained sklearn or imblearn Pipeline, or standalone estimator
+        X_train: Training features (background data)
         X_test: Test features to explain
-        feature_names: List of feature names
-        max_display: Maximum number of features to display
-        sample_size: Number of background samples for TreeExplainer
-        plot_types:  Types of plots to generate
+        y_test: True values (optional)
+        feature_names: Optional list of feature names
+        sample_size: Background sample size for SHAP
+        max_display: Max number of features to display
+        plot_types: List of plot types ['summary', 'bar', 'waterfall']
+        n_samples_waterfall: Number of samples for waterfall plots
 
     Returns:
-        Dictionary with SHAP values and explainer
+        dict with SHAP results: explainer, shap_values, feature_importance, etc.
     """
-
     import shap
-    import matplotlib.pyplot as plt
     import numpy as np
     import pandas as pd
+    import matplotlib.pyplot as plt
     from sklearn.pipeline import Pipeline
-    from sklearn.pipeline import Pipeline
-    from sklearn.preprocessing import StandardScaler
-    from sklearn.ensemble import RandomForestClassifier
 
-    pipeline = Pipeline([
-        ('scaler', StandardScaler()),
-        ('classifier', RandomForestClassifier(random_state=42))
-    ])
+    print(f"🔍 Generating SHAP explanations for: {type(model).__name__}")
 
-    print(f"{'=' * 60}")
-    print(f"🔍 GENERATING SHAP EXPLANATIONS")
-    print(f"{'=' * 60}\n")
-
-    # ==========================================
-    # STEP 1: Extract the actual model
-    # ==========================================
+    # ===============================================
+    # STEP 1. Extract actual model from pipeline
+    # ===============================================
     actual_model = model
     is_pipeline = False
 
-    # Unwrap if it's a custom wrapper
-    if hasattr(model, 'model'):
-        actual_model = model.model
-
-    # Check if it's a Pipeline
-    if isinstance(actual_model, Pipeline):
-        print(f"🔧 Detected sklearn Pipeline")
+    if isinstance(model, Pipeline):
         is_pipeline = True
+        steps = [name for name, _ in model.steps]
+        print(f"🧩 Detected sklearn Pipeline: {steps}")
 
-        # Get the final estimator (the model)
-        final_estimator = actual_model.steps[-1][1]
-        print(f"   Pipeline steps: {[name for name, _ in actual_model.steps]}")
-        print(f"   Final estimator: {type(final_estimator).__name__}")
+        # Filter preprocessing steps (ignore oversamplers like SMOTE/ADASYN)
+        preproc_steps = []
+        for name, step in model.steps[:-1]:
+            if hasattr(step, "transform"):
+                preproc_steps.append((name, step))
+            else:
+                print(f"⚠️ Skipping non-transformer step: {name} ({type(step).__name__})")
 
-        # If final estimator is GridSearchCV, unwrap it
-        if hasattr(final_estimator, 'best_estimator_'):
-            print(f"   Found GridSearchCV, extracting best estimator...")
-            final_estimator = final_estimator.best_estimator_
-
-        # Transform the data through the pipeline (excluding final estimator)
-        if len(actual_model.steps) > 1:
-            print(f"   Transforming data through pipeline preprocessing steps...")
-            pipeline_without_model = Pipeline(actual_model.steps[:-1])
-            X_train_transformed = pipeline_without_model.transform(X_train)
-            X_test_transformed = pipeline_without_model.transform(X_test)
+        # Apply preprocessing if available
+        if preproc_steps:
+            preprocessor = Pipeline(preproc_steps)
+            X_train_t = preprocessor.fit_transform(X_train)
+            X_test_t = preprocessor.transform(X_test)
         else:
-            X_train_transformed = X_train
-            X_test_transformed = X_test
+            preprocessor = None
+            X_train_t, X_test_t = X_train, X_test
 
-        # Update the model to explain
-        actual_model = final_estimator
-
+        # Extract final model
+        final_model = model.steps[-1][1]
+        print(f"   ➤ Final estimator: {type(final_model).__name__}")
+        actual_model = final_model
     else:
-        # Not a pipeline, use original data
-        X_train_transformed = X_train
-        X_test_transformed = X_test
+        X_train_t, X_test_t = X_train, X_test
 
-        # If it's GridSearchCV, get best_estimator_
-        if hasattr(actual_model, 'best_estimator_'):
-            print(f"🔧 Detected GridSearchCV, extracting best estimator...")
-            actual_model = actual_model.best_estimator_
+    # Handle GridSearchCV or nested estimator
+    if hasattr(actual_model, "best_estimator_"):
+        print("   🔧 Extracting best_estimator_ from GridSearchCV...")
+        actual_model = actual_model.best_estimator_
 
-    print(f"✅ Model to explain: {type(actual_model).__name__}\n")
-
-    # ==========================================
-    # STEP 2: Prepare data
-    # ==========================================
-    # Convert to numpy if needed
-    X_train_array = X_train_transformed.values if isinstance(X_train_transformed, pd.DataFrame) else X_train_transformed
-    X_test_array = X_test_transformed.values if isinstance(X_test_transformed, pd.DataFrame) else X_test_transformed
-
-    # Handle feature names for transformed data
+    # ===============================================
+    # STEP 2. Handle feature names
+    # ===============================================
     if feature_names is None:
-        if isinstance(X_train_transformed, pd.DataFrame):
-            feature_names = X_train_transformed.columns.tolist()
-        elif isinstance(X_train, pd.DataFrame):
+        if isinstance(X_train, pd.DataFrame):
             feature_names = X_train.columns.tolist()
         else:
-            feature_names = [f"Feature_{i}" for i in range(X_train_array.shape[1])]
+            feature_names = [f"Feature_{i}" for i in range(X_train_t.shape[1])]
 
-    # If data was transformed and feature names don't match, regenerate them
-    if len(feature_names) != X_train_array.shape[1]:
-        print(f"⚠️  Feature names mismatch after transformation.")
-        print(f"   Original features: {len(feature_names)}, Transformed features: {X_train_array.shape[1]}")
-        feature_names = [f"TransformedFeature_{i}" for i in range(X_train_array.shape[1])]
+    # ===============================================
+    # STEP 3. Choose SHAP explainer
+    # ===============================================
+    print(f"\n🧠 Building SHAP explainer for: {type(actual_model).__name__}")
 
-    print(f"📊 Data shape after transformation:")
-    print(f"   Train: {X_train_array.shape}")
-    print(f"   Test: {X_test_array.shape}")
-    print(f"   Features: {len(feature_names)}\n")
-
-    # ==========================================
-    # STEP 3: Select appropriate explainer
-    # ==========================================
-    try:
-        # Try TreeExplainer first (faster for tree-based models)
-        print("Using TreeExplainer (optimized for tree-based models)...")
-
-        # Sample background data for efficiency
-        if X_train_array.shape[0] > sample_size:
-            background_indices = np.random.choice(
-                X_train_array.shape[0],
-                size=sample_size,
-                replace=False
-            )
-            background_data = X_train_array[background_indices]
-        else:
-            background_data = X_train_array
-
-        explainer = shap.TreeExplainer(actual_model)
-        shap_values = explainer.shap_values(X_test_array)
-
-    except Exception as e:
-        print(f"⚠️  TreeExplainer failed: {e}")
-        print("🔄 Falling back to KernelExplainer (slower but works for any model)...")
-
-        # Use a smaller background sample for KernelExplainer
-        background_sample = shap.sample(X_train_array, min(50, X_train_array.shape[0]))
-
-        # Define prediction function
-        if hasattr(actual_model, 'predict_proba'):
-            predict_fn = lambda x: actual_model.predict_proba(x)
-        else:
-            predict_fn = lambda x: actual_model.predict(x)
-
-        explainer = shap.KernelExplainer(predict_fn, background_sample)
-
-        # Explain a subset of test data
-        test_sample_size = min(100, X_test_array.shape[0])
-        test_indices = np.random.choice(X_test_array.shape[0], size=test_sample_size, replace=False)
-        X_test_sample = X_test_array[test_indices]
-
-        shap_values = explainer.shap_values(X_test_sample)
-        X_test_array = X_test_sample  # Update for plotting
-
-    # Determine if multiclass
-    is_multiclass = isinstance(shap_values, list) and len(shap_values) > 2
-
-    print(f"✅ SHAP values computed successfully!")
-    print(f"   Shape: {shap_values[0].shape if is_multiclass else shap_values.shape}")
-    print(f"   Type: {'Multiclass' if is_multiclass else 'Binary'}\n")
-
-    # ==========================================
-    # PLOT 1: Summary Plot (Beeswarm)
-    # ==========================================
-    if 'summary' in plot_types:
-        print("📊 Generating Summary Plot...")
-
-        if is_multiclass:
-            # For multiclass, show all classes
-            for i, class_shap in enumerate(shap_values):
-                plt.figure(figsize=(12, 8))
-                shap.summary_plot(
-                    class_shap,
-                    X_test_array,
-                    feature_names=feature_names,
-                    max_display=max_display,
-                    show=False
-                )
-                plt.title(f'SHAP Summary Plot - Class {i}', fontsize=14, fontweight='bold', pad=15)
-                plt.tight_layout()
-                plt.show()
-        else:
-            # For binary, use class 1
-            shap_for_plot = shap_values[1] if isinstance(shap_values, list) else shap_values
-            shap.summary_plot(
-                shap_for_plot,
-                X_test_array,
-                feature_names=feature_names,
-                max_display=max_display,
-                show=False
-            )
-            plt.title('SHAP Summary Plot (Beeswarm)', fontsize=14, fontweight='bold', pad=15)
-            plt.tight_layout()
-            plt.show()
-
-    # ==========================================
-    # PLOT 2: Bar Plot (Mean absolute SHAP values)
-    # ==========================================
-    if 'bar' in plot_types:
-        print("📊 Generating Bar Plot...")
-
-        if is_multiclass:
-            for i, class_shap in enumerate(shap_values):
-                plt.figure(figsize=(12, 8))
-                shap.summary_plot(
-                    class_shap,
-                    X_test_array,
-                    feature_names=feature_names,
-                    plot_type="bar",
-                    max_display=max_display,
-                    show=False
-                )
-                plt.title(f'SHAP Feature Importance - Class {i}', fontsize=14, fontweight='bold', pad=15)
-                plt.tight_layout()
-                plt.show()
-        else:
-            shap_for_plot = shap_values[1] if isinstance(shap_values, list) else shap_values
-            plt.figure(figsize=(12, 8))
-            shap.summary_plot(
-                shap_for_plot,
-                X_test_array,
-                feature_names=feature_names,
-                plot_type="bar",
-                max_display=max_display,
-                show=False
-            )
-            plt.title('SHAP Feature Importance (Bar)', fontsize=14, fontweight='bold', pad=15)
-            plt.tight_layout()
-            plt.show()
-
-    # ==========================================
-    # PLOT 3: Waterfall Plot (Single Prediction)
-    # ==========================================
-    if 'waterfall' in plot_types:
-        print("📊 Generating Waterfall Plot (first test sample)...")
-
-        if is_multiclass:
-            # Show waterfall for first sample, all classes
-            for i, class_shap in enumerate(shap_values):
-                plt.figure(figsize=(12, 8))
-                shap.plots.waterfall(
-                    shap.Explanation(
-                        values=class_shap[0],
-                        base_values=explainer.expected_value[i] if isinstance(explainer.expected_value,
-                                                                              list) else explainer.expected_value,
-                        data=X_test_array[0],
-                        feature_names=feature_names
-                    ),
-                    max_display=max_display,
-                    show=False
-                )
-                plt.title(f'SHAP Waterfall Plot - Sample 0, Class {i}', fontsize=14, fontweight='bold')
-                plt.tight_layout()
-                plt.show()
-        else:
-            shap_for_plot = shap_values[1] if isinstance(shap_values, list) else shap_values
-            base_value = explainer.expected_value[1] if isinstance(explainer.expected_value,
-                                                                   list) else explainer.expected_value
-
-            plt.figure(figsize=(12, 8))
-            shap.plots.waterfall(
-                shap.Explanation(
-                    values=shap_for_plot[0],
-                    base_values=base_value,
-                    data=X_test_array[0],
-                    feature_names=feature_names
-                ),
-                max_display=max_display,
-                show=False
-            )
-            plt.title('SHAP Waterfall Plot - Sample 0', fontsize=14, fontweight='bold')
-            plt.tight_layout()
-            plt.show()
-
-    # ==========================================
-    # PLOT 4: Dependence Plot (Top 3 features)
-    # ==========================================
-    if 'dependence' in plot_types:
-        print("📊 Generating Dependence Plots (top 3 features)...")
-
-        shap_for_dependence = shap_values[1] if isinstance(shap_values, list) and not is_multiclass else (
-            shap_values[0] if is_multiclass else shap_values)
-
-        # Get top features by mean absolute SHAP
-        mean_abs_shap = np.abs(shap_for_dependence).mean(axis=0)
-        top_indices = np.argsort(mean_abs_shap)[-3:][::-1]
-
-        fig, axes = plt.subplots(1, 3, figsize=(18, 5))
-
-        for idx, feature_idx in enumerate(top_indices):
-            plt.sca(axes[idx])
-            shap.dependence_plot(
-                feature_idx,
-                shap_for_dependence,
-                X_test_array,
-                feature_names=feature_names,
-                show=False,
-                ax=axes[idx]
-            )
-            axes[idx].set_title(f'Dependence:  {feature_names[feature_idx]}',
-                                fontsize=12, fontweight='bold')
-
-        plt.tight_layout()
-        plt.show()
-
-    # ==========================================
-    # Calculate and display feature importance
-    # ==========================================
-    print(f"\n{'=' * 60}")
-    print(f"📊 TOP {max_display} FEATURES BY MEAN |SHAP VALUE|")
-    print(f"{'=' * 60}")
-
-    shap_for_importance = shap_values[1] if isinstance(shap_values, list) and not is_multiclass else (
-        shap_values[0] if is_multiclass else shap_values)
-    mean_abs_shap_values = np.abs(shap_for_importance).mean(axis=0)
-    feature_importance_df = pd.DataFrame({
-        'Feature': feature_names,
-        'Mean_Abs_SHAP': mean_abs_shap_values
-    }).sort_values('Mean_Abs_SHAP', ascending=False).head(max_display)
-
-    print(feature_importance_df.to_string(index=False))
-    print(f"{'=' * 60}\n")
-
-    return {
-        'explainer': explainer,
-        'shap_values': shap_values,
-        'feature_importance': feature_importance_df,
-        'X_test_used': X_test_array,
-        'X_train_used': X_train_array,
-        'feature_names': feature_names,
-        'is_pipeline': is_pipeline,
-        'actual_model': actual_model,
-    }
-
-    # ==========================================
-    # EJEMPLOS DE USO
-    # ==========================================
-
-    # Ejemplo 1: Pipeline simple
-
-
-"""
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.ensemble import RandomForestClassifier
-
-pipeline = Pipeline([
-    ('scaler', StandardScaler()),
-    ('classifier', RandomForestClassifier(random_state=42))
-])
-
-pipeline.fit(X_train, y_train)
-
-shap_results = explain_model_with_shap(
-    model=pipeline,
-    X_train=X_train,
-    X_test=X_test,
-    feature_names=feature_cols,
-    max_display=20,
-    sample_size=100,
-)
-"""
-
-# Ejemplo 2: Modelo envuelto (como el tuyo)
-"""
-shap_results = explain_model_with_shap(
-    model=model,  # Tu ClassifierWithLabelEncoder
-    X_train=X_train,
-    X_test=X_test,
-    feature_names=feature_cols,
-    max_display=20,
-    sample_size=100,
-)
-"""
-
-# Ejemplo 3: Pipeline con GridSearchCV
-"""
-from sklearn. model_selection import GridSearchCV
-
-pipeline_with_cv = Pipeline([
-    ('scaler', StandardScaler()),
-    ('classifier', GridSearchCV(
-        RandomForestClassifier(random_state=42),
-        param_grid={'n_estimators': [100, 200]},
-        cv=3
-    ))
-])
-
-pipeline_with_cv.fit(X_train, y_train)
-
-shap_results = explain_model_with_shap(
-    model=pipeline_with_cv,
-    X_train=X_train,
-    X_test=X_test,
-    feature_names=feature_cols,
-)
-"""
-
-import shap
-import matplotlib.pyplot as plt
-import numpy as np
-import pandas as pd
-from sklearn.pipeline import Pipeline
-
-
-def explain_regression_with_shap(
-        model,
-        X_train: pd.DataFrame,
-        X_test: pd.DataFrame,
-        y_test: pd.Series = None,
-        feature_names: list = None,
-        max_display: int = 20,
-        sample_size: int = 100,
-        plot_types: list = ['summary', 'bar', 'waterfall', 'dependence'],
-        n_samples_waterfall: int = 5,
-):
-    """
-    Generate SHAP explanations for a regression model.
-    Supports standalone models, wrapped models, and sklearn Pipelines.
-
-    Args:
-        model:  Trained regression model (can be Pipeline, wrapped model, or standalone)
-        X_train: Training features for background data
-        X_test: Test features to explain
-        y_test: True values for test set (optional, for comparison)
-        feature_names: List of feature names
-        max_display: Maximum number of features to display
-        sample_size: Number of background samples for TreeExplainer
-        plot_types: Types of plots to generate
-        n_samples_waterfall: Number of samples to show in waterfall plots
-
-    Returns:
-        Dictionary with SHAP values and explainer
-    """
-
-    print(f"{'=' * 60}")
-    print(f"🔍 GENERATING SHAP EXPLANATIONS FOR REGRESSION")
-    print(f"{'=' * 60}\n")
-
-    # ==========================================
-    # STEP 1: Extract the actual model
-    # ==========================================
-    actual_model = model
-    is_pipeline = False
-
-    # Unwrap if it's a custom wrapper
-    if hasattr(model, 'model'):
-        actual_model = model.model
-
-    # Check if it's a Pipeline
-    if isinstance(actual_model, Pipeline):
-        print(f"🔧 Detected sklearn Pipeline")
-        is_pipeline = True
-
-        # Get the final estimator (the model)
-        final_estimator = actual_model.steps[-1][1]
-        print(f"   Pipeline steps: {[name for name, _ in actual_model.steps]}")
-        print(f"   Final estimator: {type(final_estimator).__name__}")
-
-        # If final estimator is GridSearchCV, unwrap it
-        if hasattr(final_estimator, 'best_estimator_'):
-            print(f"   Found GridSearchCV, extracting best estimator...")
-            final_estimator = final_estimator.best_estimator_
-
-        # Transform the data through the pipeline (excluding final estimator)
-        if len(actual_model.steps) > 1:
-            print(f"   Transforming data through pipeline preprocessing steps...")
-            pipeline_without_model = Pipeline(actual_model.steps[:-1])
-            X_train_transformed = pipeline_without_model.transform(X_train)
-            X_test_transformed = pipeline_without_model.transform(X_test)
-        else:
-            X_train_transformed = X_train
-            X_test_transformed = X_test
-
-        # Update the model to explain
-        actual_model = final_estimator
-
+    # Sample background data
+    if isinstance(X_train_t, pd.DataFrame):
+        background_data = X_train_t.sample(min(sample_size, len(X_train_t)), random_state=42)
     else:
-        # Not a pipeline, use original data
-        X_train_transformed = X_train
-        X_test_transformed = X_test
+        background_data = X_train_t[:sample_size]
 
-        # If it's GridSearchCV, get best_estimator_
-        if hasattr(actual_model, 'best_estimator_'):
-            print(f"🔧 Detected GridSearchCV, extracting best estimator...")
-            actual_model = actual_model.best_estimator_
-
-    print(f"✅ Model to explain: {type(actual_model).__name__}\n")
-
-    # ==========================================
-    # STEP 2: Prepare data
-    # ==========================================
-    # Convert to numpy if needed
-    X_train_array = X_train_transformed.values if isinstance(X_train_transformed, pd.DataFrame) else X_train_transformed
-    X_test_array = X_test_transformed.values if isinstance(X_test_transformed, pd.DataFrame) else X_test_transformed
-
-    # Handle feature names for transformed data
-    if feature_names is None:
-        if isinstance(X_train_transformed, pd.DataFrame):
-            feature_names = X_train_transformed.columns.tolist()
-        elif isinstance(X_train, pd.DataFrame):
-            feature_names = X_train.columns.tolist()
-        else:
-            feature_names = [f"Feature_{i}" for i in range(X_train_array.shape[1])]
-
-    # If data was transformed and feature names don't match, regenerate them
-    if len(feature_names) != X_train_array.shape[1]:
-        print(f"⚠️  Feature names mismatch after transformation.")
-        print(f"   Original features: {len(feature_names)}, Transformed features: {X_train_array.shape[1]}")
-        feature_names = [f"TransformedFeature_{i}" for i in range(X_train_array.shape[1])]
-
-    print(f"📊 Data shape after transformation:")
-    print(f"   Train: {X_train_array.shape}")
-    print(f"   Test: {X_test_array.shape}")
-    print(f"   Features: {len(feature_names)}\n")
-
-    # ==========================================
-    # STEP 3: Select appropriate explainer
-    # ==========================================
     try:
-        # Try TreeExplainer first (faster for tree-based models)
-        print("🌳 Using TreeExplainer (optimized for tree-based models)...")
-
-        # Sample background data for efficiency
-        if X_train_array.shape[0] > sample_size:
-            background_indices = np.random.choice(
-                X_train_array.shape[0],
-                size=sample_size,
-                replace=False
-            )
-            background_data = X_train_array[background_indices]
-        else:
-            background_data = X_train_array
-
         explainer = shap.TreeExplainer(actual_model)
-        shap_values = explainer.shap_values(X_test_array)
-
+        shap_values = explainer.shap_values(X_test_t)
+        print("✅ Using TreeExplainer (optimized for tree-based models)")
     except Exception as e:
-        print(f"⚠️  TreeExplainer failed: {e}")
-        print("🔄 Falling back to KernelExplainer (slower but works for any model)...")
-
-        # Use a smaller background sample for KernelExplainer
-        background_sample = shap.sample(X_train_array, min(50, X_train_array.shape[0]))
-
-        # Define prediction function for regression
+        print(f"⚠️ TreeExplainer failed ({e}); switching to KernelExplainer...")
+        background_sample = shap.sample(background_data, min(50, len(background_data)))
         predict_fn = lambda x: actual_model.predict(x)
-
         explainer = shap.KernelExplainer(predict_fn, background_sample)
+        shap_values = explainer.shap_values(X_test_t[:sample_size])
 
-        # Explain a subset of test data
-        test_sample_size = min(100, X_test_array.shape[0])
-        test_indices = np.random.choice(X_test_array.shape[0], size=test_sample_size, replace=False)
-        X_test_sample = X_test_array[test_indices]
+    # Handle SHAP output (list for multiclass)
+    if isinstance(shap_values, list):
+        shap_values = shap_values[0]
 
-        shap_values = explainer.shap_values(X_test_sample)
-        X_test_array = X_test_sample  # Update for plotting
+    print(f"\n✅ SHAP computation done. Shape: {np.array(shap_values).shape}\n")
 
-        # Update y_test if provided
-        if y_test is not None:
-            y_test = y_test.iloc[test_indices] if hasattr(y_test, 'iloc') else y_test[test_indices]
-
-    print(f"✅ SHAP values computed successfully!")
-    print(f"   Shape: {shap_values.shape}")
-    print(f"   Type:  Regression\n")
-
-    # Get predictions
-    y_pred = actual_model.predict(X_test_array)
-
-    # ==========================================
-    # PLOT 1: Summary Plot (Beeswarm)
-    # ==========================================
-    if 'summary' in plot_types:
-        print("📊 Generating Summary Plot...")
-        plt.figure(figsize=(12, 8))
+    # ===============================================
+    # STEP 4. Plots
+    # ===============================================
+    if "summary" in plot_types:
+        print("📊 Generating SHAP Summary Plot (Beeswarm)...")
         shap.summary_plot(
             shap_values,
-            X_test_array,
+            X_test_t,
             feature_names=feature_names,
             max_display=max_display,
-            show=False
+            show=True
         )
-        plt.title('SHAP Summary Plot (Beeswarm) - Regression', fontsize=14, fontweight='bold', pad=15)
-        plt.tight_layout()
-        plt.show()
 
-    # ==========================================
-    # PLOT 2: Bar Plot (Mean absolute SHAP values)
-    # ==========================================
-    if 'bar' in plot_types:
-        print("📊 Generating Bar Plot...")
-        plt.figure(figsize=(12, 8))
+    if "bar" in plot_types:
+        print("📊 Generating SHAP Bar Plot (Mean |SHAP|)...")
         shap.summary_plot(
             shap_values,
-            X_test_array,
+            X_test_t,
             feature_names=feature_names,
             plot_type="bar",
             max_display=max_display,
-            show=False
+            show=True
         )
-        plt.title('SHAP Feature Importance (Bar) - Regression', fontsize=14, fontweight='bold', pad=15)
-        plt.tight_layout()
-        plt.show()
 
-    # ==========================================
-    # PLOT 3: Waterfall Plots (Multiple Samples)
-    # ==========================================
-    if 'waterfall' in plot_types:
-        print(f"📊 Generating Waterfall Plots (first {n_samples_waterfall} samples)...")
-
-        n_plots = min(n_samples_waterfall, len(X_test_array))
-
-        # Select samples:  best, worst, and median predictions (if y_test provided)
-        if y_test is not None:
-            y_test_array = y_test.values if hasattr(y_test, 'values') else y_test
-            errors = np.abs(y_pred - y_test_array)
-
-            # Get indices for best, worst, and middle predictions
-            best_idx = np.argmin(errors)
-            worst_idx = np.argmax(errors)
-            median_idx = np.argsort(errors)[len(errors) // 2]
-
-            # Add random samples if needed
-            sample_indices = [best_idx, worst_idx, median_idx]
-            while len(sample_indices) < n_plots:
-                random_idx = np.random.randint(0, len(X_test_array))
-                if random_idx not in sample_indices:
-                    sample_indices.append(random_idx)
-
-            sample_labels = ['Best Prediction', 'Worst Prediction', 'Median Prediction'] + \
-                            [f'Random Sample {i}' for i in range(len(sample_indices) - 3)]
-        else:
-            # Just use first n samples
-            sample_indices = list(range(n_plots))
-            sample_labels = [f'Sample {i}' for i in sample_indices]
-
-        for idx, label in zip(sample_indices[: n_plots], sample_labels[: n_plots]):
-            plt.figure(figsize=(12, 8))
-
-            base_value = explainer.expected_value
-
+    if "waterfall" in plot_types:
+        n_show = min(n_samples_waterfall, len(X_test_t))
+        print(f"📊 Generating SHAP Waterfall Plots for {n_show} samples...")
+        for i in range(n_show):
             shap.plots.waterfall(
                 shap.Explanation(
-                    values=shap_values[idx],
-                    base_values=base_value,
-                    data=X_test_array[idx],
+                    values=shap_values[i],
+                    base_values=explainer.expected_value,
+                    data=X_test_t[i],
                     feature_names=feature_names
                 ),
                 max_display=max_display,
-                show=False
+                show=True
             )
 
-            title = f'SHAP Waterfall Plot - {label}'
-            if y_test is not None:
-                y_test_array = y_test.values if hasattr(y_test, 'values') else y_test
-                title += f'\nTrue: {y_test_array[idx]:. 3f}, Predicted: {y_pred[idx]:.3f}, Error: {abs(y_test_array[idx] - y_pred[idx]):.3f}'
-            else:
-                title += f'\nPredicted: {y_pred[idx]:.3f}'
+    # ===============================================
+    # STEP 5. Feature importance summary
+    # ===============================================
+    mean_abs = np.abs(shap_values).mean(axis=0)
+    feature_importance = pd.DataFrame({
+        "Feature": feature_names,
+        "MeanAbsSHAP": mean_abs
+    }).sort_values("MeanAbsSHAP", ascending=False).head(max_display)
 
-            plt.title(title, fontsize=12, fontweight='bold')
-            plt.tight_layout()
-            plt.show()
-
-    # ==========================================
-    # PLOT 4: Dependence Plots (Top 3 features)
-    # ==========================================
-    if 'dependence' in plot_types:
-        print("📊 Generating Dependence Plots (top 3 features)...")
-
-        # Get top features by mean absolute SHAP
-        mean_abs_shap = np.abs(shap_values).mean(axis=0)
-        top_indices = np.argsort(mean_abs_shap)[-3:][::-1]
-
-        fig, axes = plt.subplots(1, 3, figsize=(18, 5))
-
-        for idx, feature_idx in enumerate(top_indices):
-            plt.sca(axes[idx])
-            shap.dependence_plot(
-                feature_idx,
-                shap_values,
-                X_test_array,
-                feature_names=feature_names,
-                show=False,
-                ax=axes[idx]
-            )
-            axes[idx].set_title(f'Dependence:  {feature_names[feature_idx]}',
-                                fontsize=12, fontweight='bold')
-
-        plt.tight_layout()
-        plt.show()
-
-    # ==========================================
-    # PLOT 5: Scatter Plot - Predicted vs SHAP Sum
-    # ==========================================
-    if 'scatter' in plot_types:
-        print("📊 Generating Prediction vs SHAP Sum Plot...")
-
-        base_value = explainer.expected_value
-        shap_sum = shap_values.sum(axis=1) + base_value
-
-        plt.figure(figsize=(10, 8))
-        plt.scatter(y_pred, shap_sum, alpha=0.5, s=30)
-
-        # Add diagonal line
-        min_val = min(y_pred.min(), shap_sum.min())
-        max_val = max(y_pred.max(), shap_sum.max())
-        plt.plot([min_val, max_val], [min_val, max_val], 'r--', lw=2, label='Perfect Match')
-
-        plt.xlabel('Model Prediction', fontsize=12, fontweight='bold')
-        plt.ylabel('Base Value + SHAP Sum', fontsize=12, fontweight='bold')
-        plt.title('Model Predictions vs SHAP Explanations', fontsize=14, fontweight='bold', pad=15)
-        plt.legend(fontsize=11)
-        plt.grid(alpha=0.3)
-        plt.tight_layout()
-        plt.show()
-
-        # Calculate correlation
-        correlation = np.corrcoef(y_pred, shap_sum)[0, 1]
-        print(f"   Correlation (Pred vs SHAP): {correlation:.4f}")
-        if correlation > 0.99:
-            print("   ✅ Excellent match - SHAP explanations are consistent with predictions")
-        elif correlation > 0.95:
-            print("   ✅ Good match - SHAP explanations are reliable")
-        else:
-            print("   ⚠️  Lower correlation - may indicate numerical issues")
-
-    # ==========================================
-    # PLOT 6: Actual vs Predicted with SHAP coloring
-    # ==========================================
-    if 'actual_vs_pred' in plot_types and y_test is not None:
-        print("📊 Generating Actual vs Predicted Plot...")
-
-        y_test_array = y_test.values if hasattr(y_test, 'values') else y_test
-
-        # Color by most influential feature
-        mean_abs_shap = np.abs(shap_values).mean(axis=0)
-        top_feature_idx = np.argmax(mean_abs_shap)
-        color_values = X_test_array[:, top_feature_idx]
-
-        plt.figure(figsize=(10, 8))
-        scatter = plt.scatter(y_test_array, y_pred, c=color_values, cmap='viridis',
-                              alpha=0.6, s=50, edgecolors='black', linewidth=0.5)
-
-        # Add diagonal line
-        min_val = min(y_test_array.min(), y_pred.min())
-        max_val = max(y_test_array.max(), y_pred.max())
-        plt.plot([min_val, max_val], [min_val, max_val], 'r--', lw=2, label='Perfect Prediction')
-
-        plt.xlabel('Actual Values', fontsize=12, fontweight='bold')
-        plt.ylabel('Predicted Values', fontsize=12, fontweight='bold')
-        plt.title(f'Actual vs Predicted (colored by {feature_names[top_feature_idx]})',
-                  fontsize=14, fontweight='bold', pad=15)
-
-        cbar = plt.colorbar(scatter)
-        cbar.set_label(feature_names[top_feature_idx], rotation=270, labelpad=20, fontweight='bold')
-
-        plt.legend(fontsize=11)
-        plt.grid(alpha=0.3)
-        plt.tight_layout()
-        plt.show()
-
-        # Calculate metrics
-        from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
-        r2 = r2_score(y_test_array, y_pred)
-        rmse = np.sqrt(mean_squared_error(y_test_array, y_pred))
-        mae = mean_absolute_error(y_test_array, y_pred)
-
-        print(f"   R² Score: {r2:.4f}")
-        print(f"   RMSE: {rmse:.4f}")
-        print(f"   MAE: {mae:.4f}")
-
-    # ==========================================
-    # Calculate and display feature importance
-    # ==========================================
-    print(f"\n{'=' * 60}")
-    print(f"📊 TOP {max_display} FEATURES BY MEAN |SHAP VALUE|")
-    print(f"{'=' * 60}")
-
-    mean_abs_shap_values = np.abs(shap_values).mean(axis=0)
-    feature_importance_df = pd.DataFrame({
-        'Feature': feature_names,
-        'Mean_Abs_SHAP': mean_abs_shap_values
-    }).sort_values('Mean_Abs_SHAP', ascending=False).head(max_display)
-
-    print(feature_importance_df.to_string(index=False))
-    print(f"{'=' * 60}\n")
-
-    # ==========================================
-    # Summary statistics
-    # ==========================================
-    print(f"{'=' * 60}")
-    print(f"📊 SHAP VALUE STATISTICS")
-    print(f"{'=' * 60}")
-    print(f"Base Value (Expected): {explainer.expected_value:.4f}")
-    print(f"SHAP Values Range: [{shap_values.min():.4f}, {shap_values.max():.4f}]")
-    print(f"Mean |SHAP|: {np.abs(shap_values).mean():.4f}")
-    print(f"Predictions Range: [{y_pred.min():.4f}, {y_pred.max():.4f}]")
-    if y_test is not None:
-        y_test_array = y_test.values if hasattr(y_test, 'values') else y_test
-        print(f"Actual Values Range: [{y_test_array.min():.4f}, {y_test_array.max():.4f}]")
-    print(f"{'=' * 60}\n")
+    print("\n=== Top Features by Mean |SHAP| ===")
+    print(feature_importance.to_string(index=False))
 
     return {
-        'explainer': explainer,
-        'shap_values': shap_values,
-        'feature_importance': feature_importance_df,
-        'X_test_used': X_test_array,
-        'X_train_used': X_train_array,
-        'feature_names': feature_names,
-        'predictions': y_pred,
-        'base_value': explainer.expected_value,
-        'is_pipeline': is_pipeline,
-        'actual_model': actual_model,
+        "explainer": explainer,
+        "shap_values": shap_values,
+        "feature_importance": feature_importance,
+        "X_test_used": X_test_t,
+        "actual_model": actual_model,
+        "is_pipeline": is_pipeline,
     }
 
 
-# ==========================================
-# EJEMPLOS DE USO
-# ==========================================
+def explain_class_shap(
+    model,
+    X_train: pd.DataFrame,
+    X_test: pd.DataFrame,
+    y_test: pd.Series | None = None,
+    sample_size: int = 100,
+    max_display: int = 20,
+    plot_types: list = ["summary", "bar", "waterfall"],
+    n_samples_waterfall: int = 3,
+):
+    """
+    Generate SHAP explanations for a fitted QSAR classification pipeline.
+    Compatible with SMOTE, RFE, and any imbalanced-learn pipeline.
+    """
 
-# Ejemplo 1: Uso básico con modelo de regresión
-"""
-from sklearn.ensemble import RandomForestRegressor
+    import shap
+    import numpy as np
+    import pandas as pd
+    import matplotlib.pyplot as plt
+    from sklearn.pipeline import Pipeline
 
-model = RandomForestRegressor(n_estimators=100, random_state=42)
-model.fit(X_train, y_train)
+    print(f"🔍 Generating SHAP explanations for classification model: {type(model).__name__}")
 
-shap_results = explain_regression_with_shap(
-    model=model,
-    X_train=X_train,
-    X_test=X_test,
-    y_test=y_test,
-    feature_names=feature_cols,
-    max_display=20,
-    sample_size=100,
-    plot_types=['summary', 'bar', 'waterfall', 'dependence', 'scatter', 'actual_vs_pred']
-)
-"""
+    # =========================================
+    # STEP 1. Extract preprocessing and classifier
+    # =========================================
+    if not hasattr(model, "steps"):
+        raise ValueError("❌ The provided model is not a sklearn/imb pipeline.")
 
-# Ejemplo 2: Con Pipeline
-"""
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.ensemble import GradientBoostingRegressor
+    steps = [name for name, _ in model.steps]
+    print(f"🧩 Pipeline steps detected: {steps}")
 
-pipeline = Pipeline([
-    ('scaler', StandardScaler()),
-    ('regressor', GradientBoostingRegressor(random_state=42))
-])
+    preproc_steps = []
+    for name, step in model.steps[:-1]:
+        # Only keep transformers
+        if hasattr(step, "transform"):
+            preproc_steps.append((name, step))
+        else:
+            print(f"⚠️ Skipping non-transformer step: {name} ({type(step).__name__})")
 
-pipeline.fit(X_train, y_train)
+    # Build preprocessing pipeline
+    if preproc_steps:
+        from sklearn.pipeline import Pipeline as SkPipeline
+        preprocessor = SkPipeline(preproc_steps)
+        X_train_t = preprocessor.fit_transform(X_train)
+        X_test_t = preprocessor.transform(X_test)
+    else:
+        X_train_t, X_test_t = X_train.values, X_test.values
 
-shap_results = explain_regression_with_shap(
-    model=pipeline,
-    X_train=X_train,
-    X_test=X_test,
-    y_test=y_test,
-    feature_names=feature_cols,
-    max_display=15,
-)
-"""
+    classifier = model.steps[-1][1]
+    if hasattr(classifier, "best_estimator_"):
+        classifier = classifier.best_estimator_
 
-# Ejemplo 3: Con modelo wrapped
-"""
-shap_results = explain_regression_with_shap(
-    model=model,  # Tu modelo wrapped
-    X_train=X_train,
-    X_test=X_test,
-    y_test=y_test,
-    feature_names=feature_cols,
-    n_samples_waterfall=3,  # Mostrar solo 3 waterfalls
-    plot_types=['summary', 'bar', 'dependence']  # Solo estos plots
-)
-"""
+    print(f"🎯 Final classifier: {type(classifier).__name__}")
 
-# Acceder a resultados
-"""
-print("\n📊 Top 10 Most Important Features:")
-print(shap_results['feature_importance'].head(10))
+    # =========================================
+    # STEP 2. Sanitize data and feature names
+    # =========================================
+    # Flatten if necessary (avoid object dtype or 2D per column)
+    X_train_t = np.array(X_train_t)
+    X_test_t = np.array(X_test_t)
 
-print(f"\n📊 Base Value: {shap_results['base_value']:.4f}")
-print(f"📊 First Prediction: {shap_results['predictions'][0]:.4f}")
-"""
+    if X_train_t.ndim != 2 or X_test_t.ndim != 2:
+        raise ValueError("❌ X_train or X_test is not a proper 2D array.")
+
+    if X_train_t.dtype == "object":
+        X_train_t = np.vstack(X_train_t)
+    if X_test_t.dtype == "object":
+        X_test_t = np.vstack(X_test_t)
+
+    # Handle feature names
+    feature_names = (
+        list(X_train.columns)
+        if isinstance(X_train, pd.DataFrame)
+        else [f"Feature_{i}" for i in range(X_train_t.shape[1])]
+    )
+
+    if len(feature_names) != X_train_t.shape[1]:
+        print(f"⚠️ Feature count mismatch. Regenerating generic feature names.")
+        feature_names = [f"Feature_{i}" for i in range(X_train_t.shape[1])]
+
+    print(f"✅ Data shape after transformation: {X_test_t.shape}")
+    print(f"   Features: {len(feature_names)}\n")
+
+    # =========================================
+    # STEP 3. Create SHAP explainer
+    # =========================================
+    try:
+        print("🌳 Using TreeExplainer...")
+        explainer = shap.TreeExplainer(classifier)
+        shap_values = explainer.shap_values(X_test_t)
+    except Exception as e:
+        print(f"⚠️ TreeExplainer failed: {e}")
+        print("🔄 Falling back to KernelExplainer...")
+        background = shap.sample(X_train_t, min(sample_size, len(X_train_t)))
+        predict_fn = lambda x: classifier.predict_proba(x)
+        explainer = shap.KernelExplainer(predict_fn, background)
+        shap_values = explainer.shap_values(X_test_t[:sample_size])
+
+    # =========================================
+    # STEP 4. Handle binary vs multiclass
+    # =========================================
+    if isinstance(shap_values, list):
+        if len(shap_values) == 2:
+            shap_values = shap_values[1]
+        else:
+            shap_values = np.mean(np.abs(np.array(shap_values)), axis=0)
+
+    shap_values = np.array(shap_values)
+    print(f"✅ SHAP computed successfully! Shape: {shap_values.shape}\n")
+
+    # =========================================
+    # STEP 5. Plots
+    # =========================================
+    if "summary" in plot_types:
+        print("📊 Generating Summary Plot (Beeswarm)...")
+        shap.summary_plot(shap_values, X_test_t, feature_names=feature_names,
+                          max_display=max_display, show=True)
+
+    if "bar" in plot_types:
+        print("📊 Generating Bar Plot (Mean |SHAP|)...")
+        shap.summary_plot(shap_values, X_test_t, feature_names=feature_names,
+                          plot_type="bar", max_display=max_display, show=True)
+
+    if "waterfall" in plot_types:
+        print(f"📊 Generating Waterfall Plots for {n_samples_waterfall} samples...")
+        n_show = min(n_samples_waterfall, len(X_test_t))
+        for i in range(n_show):
+            shap.plots.waterfall(
+                shap.Explanation(
+                    values=shap_values[i],
+                    base_values=explainer.expected_value,
+                    data=X_test_t[i],
+                    feature_names=feature_names,
+                ),
+                max_display=max_display,
+                show=True,
+            )
+
+    # =========================================
+    # STEP 6. Feature importance summary
+    # =========================================
+    abs_mean = np.abs(shap_values).mean(axis=0)
+    importance_df = pd.DataFrame({
+        "Feature": feature_names,
+        "MeanAbsSHAP": abs_mean,
+    }).sort_values(by="MeanAbsSHAP", ascending=False)
+
+    print("\n=== Top Features by Mean |SHAP| ===")
+    print(importance_df.head(max_display).to_string(index=False))
+
+    return {
+        "explainer": explainer,
+        "shap_values": shap_values,
+        "feature_importance": importance_df,
+        "classifier": classifier,
+        "X_test_transformed": X_test_t,
+        "is_pipeline": True,
+    }

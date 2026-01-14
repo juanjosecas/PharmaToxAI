@@ -24,7 +24,7 @@ class PharmaToxCurator:
         self.tautomers = tautomers
         self.neutral = neutral
 
-        # Inicialización de herramientas de estandarización
+        # Herramientas de estandarización
         self._normalizer = ST.Normalizer()
         self._reionizer = ST.Reionizer()
         self._uncharger = ST.Uncharger()
@@ -33,18 +33,20 @@ class PharmaToxCurator:
 
         if self.tautomers:
             self._tauto = ST.TautomerEnumerator()
-            # Intento de configurar parámetros según versión de RDKit
+            # Configuración robusta de parámetros
             try:
-                # Versión moderna
                 params = self._tauto.GetParameters()
+                # Evita que el proceso borre centros quirales
                 params.preserveStereo = self.keep_stereo
+                # Evita que la tautomerización invierta la quiralidad si se mantiene
+                params.reassignStereo = self.keep_stereo
+                # Límite para evitar cuelgues en moléculas complejas
+                params.maxTautomers = 100
                 self._tauto.SetParameters(params)
-            except AttributeError:
-                # Versión antigua: RDKit antes de 2021.09
-                # En versiones viejas, preserveStereo no siempre es configurable
-                # o se accede de forma distinta.
-                if hasattr(self._tauto, "SetPreserveStereo"):
-                    self._tauto.SetPreserveStereo(self.keep_stereo)
+            except Exception:
+                # Fallback para versiones de RDKit donde GetParameters no existe
+                if hasattr(self._tauto, "SetMaxTautomers"):
+                    self._tauto.SetMaxTautomers(100)
 
     def curate(self, smiles: str) -> Optional[str]:
         if not isinstance(smiles, str) or not smiles:
@@ -68,7 +70,12 @@ class PharmaToxCurator:
 
             # 3. Tautómeros (Paso más costoso computacionalmente)
             if self.tautomers:
-                mol = self._tauto.Canonicalize(mol)
+                # Intentar canonicalizar preservando información
+                try:
+                    mol = self._tauto.Canonicalize(mol)
+                except Exception:
+                    # Si falla la tautomerización, seguimos con el mol previo
+                    pass
 
             # 4. Post-procesado final
             if self.remove_hs:

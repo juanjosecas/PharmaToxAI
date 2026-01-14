@@ -75,6 +75,13 @@ def save_model(
         ... )
         >>> print(f"Model saved at: {saved['model']}")
     """
+    import platform
+    import socket
+    from sklearn.model_selection import GridSearchCV
+    from sklearn.base import is_classifier
+    # Ensure output directory exists
+    os.makedirs(output_path, exist_ok=True)
+
     # Auto-generate model name if not provided
     if model_name is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -96,6 +103,11 @@ def save_model(
     saved_files["model"] = model_path
     
     # 2. Save data
+    if not isinstance(X_train, pd.DataFrame):
+        X_train = pd.DataFrame(X_train)
+    if not isinstance(y_train, pd.Series):
+        y_train = pd.Series(y_train)
+
     X_train.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
     X_test.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
     pd.DataFrame({"target": y_train}).to_csv(
@@ -155,6 +167,9 @@ def save_model(
         "n_test_samples": len(X_test),
         "feature_names": feature_names if feature_names else X_train.columns.tolist(),
         "timestamp": datetime.now().isoformat(),
+        "python_version": platform.python_version(),
+        "user": os.getenv("USER", "unknown"),
+        "hostname": socket.gethostname(),
         "sklearn_version": sklearn.__version__,
         "numpy_version": np.__version__,
         "pandas_version": pd.__version__,
@@ -291,7 +306,9 @@ def load_model(
         if os.path.exists(cv_path):
             with open(cv_path, "rb") as f:
                 loaded["cv_results"] = pickle.load(f)
-    
+                if isinstance(loaded["cv_results"], dict) and "test_score" in loaded["cv_results"]:
+                    loaded["cv_results"] = pd.DataFrame(loaded["cv_results"])
+
     # Load AD information if requested
     if load_ad_info:
         ad_flags_path = os.path.join(model_path, "ad_flags.csv")
@@ -305,13 +322,13 @@ def load_model(
     
     # Print summary if verbose
     if verbose:
-        print(f"✅ Model loaded successfully: {metadata.get('model_name', 'Unknown')}")
-        print(f"   Task type: {metadata.get('task_type', 'Unknown')}")
-        print(f"   Model type: {metadata.get('model_type', 'Unknown')}")
-        print(f"   Features: {metadata.get('n_features', 'Unknown')}")
-        print(f"   Train samples: {metadata.get('n_train_samples', 'Unknown')}")
-        print(f"   Test samples: {metadata.get('n_test_samples', 'Unknown')}")
-        print(f"   Saved on: {metadata.get('timestamp', 'Unknown')}")
+        print(f"Model loaded successfully: {metadata.get('model_name', 'Unknown')}")
+        print(f"Task type: {metadata.get('task_type', 'Unknown')}")
+        print(f"Model type: {metadata.get('model_type', 'Unknown')}")
+        print(f"Features: {metadata.get('n_features', 'Unknown')}")
+        print(f"Train samples: {metadata.get('n_train_samples', 'Unknown')}")
+        print(f"Test samples: {metadata.get('n_test_samples', 'Unknown')}")
+        print(f"Saved on: {metadata.get('timestamp', 'Unknown')}")
         
         components = ["model", "metadata"]
         if "X_train" in loaded:

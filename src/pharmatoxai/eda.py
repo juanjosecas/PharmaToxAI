@@ -1232,6 +1232,7 @@ def plot_target_transformations(
     transformation_results: Optional[Dict[str, Any]] = None,
     transformations: Optional[List[str]] = None,
     figsize: tuple = (15, 10),
+    save_path: Optional[str] = None,
 ) -> None:
     """
     Plot histograms comparing different transformations of the target variable.
@@ -1309,6 +1310,8 @@ def plot_target_transformations(
         axes[idx].axis("off")
 
     plt.tight_layout()
+    if save_path:
+        plt.savefig(save_path, dpi=300)
     plt.show()
 
 

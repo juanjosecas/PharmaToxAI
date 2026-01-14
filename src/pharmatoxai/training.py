@@ -199,74 +199,118 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
 
 def _make_classifier(model_type: str, random_state: int, n_jobs: int):
     """
-    Create a bare classifier. No scaling, no pipeline, no tuning.
-    
+    Factory function for creating bare sklearn-compatible classifiers.
+    Automatically supports most common QSAR classification algorithms.
+
     Args:
-        model_type (str): Type of classification model
-        random_state (int): Random seed for reproducibility
-        n_jobs (int): Number of parallel jobs
+        model_type (str): Model type name (case-insensitive)
+        random_state (int): Random seed
+        n_jobs (int): Parallel jobs
 
     Returns:
-        Classifier object
-        Example:
-            >>> model = _make_classifier('xgboost', random_state=42, n_jobs=-1)
-            >>> print(model)
-            XGBClassifier(base_score=None, booster=None, colsample_bylevel=None,
-                          colsample_bynode=None, colsample_bytree=None, gamma=None,
-                          learning_rate=None, max_delta_step=None, max_depth=None,
-                          min_child_weight=None, missing=nan, n_estimators=None,
-                          n_jobs=-1, nthread=None, objective='binary:logistic',
-                          random_state=42, reg_alpha=None, reg_lambda=None,
-                          scale_pos_weight=None, seed=None, silent=None,
-                          subsample=None, tree_method='hist', verbosity=None)
+        Instantiated classifier
     """
     mt = model_type.lower()
 
+    # --- Gradient Boosting / Tree-based ---
     if mt == "xgboost":
         from xgboost import XGBClassifier
-
         return XGBClassifier(
             random_state=random_state,
             n_jobs=n_jobs,
             tree_method="hist",
             eval_metric="logloss",
+            use_label_encoder=False,
         )
 
-    if mt == "lgbm":
+    elif mt == "lgbm":
         from lightgbm import LGBMClassifier
-
         return LGBMClassifier(
             random_state=random_state,
             n_jobs=n_jobs,
             verbose=-1,
         )
 
-    if mt == "random_forest":
-        from sklearn.ensemble import RandomForestClassifier
+    elif mt == "catboost":
+        from catboost import CatBoostClassifier
+        return CatBoostClassifier(
+            random_state=random_state,
+            verbose=0,
+        )
 
+    elif mt == "random_forest":
+        from sklearn.ensemble import RandomForestClassifier
         return RandomForestClassifier(
             random_state=random_state,
             n_jobs=n_jobs,
         )
 
-    if mt == "logistic":
-        from sklearn.linear_model import LogisticRegression
+    elif mt == "extra_trees":
+        from sklearn.ensemble import ExtraTreesClassifier
+        return ExtraTreesClassifier(
+            random_state=random_state,
+            n_jobs=n_jobs,
+        )
 
+    elif mt == "gradient_boosting":
+        from sklearn.ensemble import GradientBoostingClassifier
+        return GradientBoostingClassifier(
+            random_state=random_state,
+        )
+
+    elif mt == "decision_tree":
+        from sklearn.tree import DecisionTreeClassifier
+        return DecisionTreeClassifier(
+            random_state=random_state,
+        )
+
+    # --- Linear / Kernel models ---
+    elif mt == "logistic":
+        from sklearn.linear_model import LogisticRegression
         return LogisticRegression(
             random_state=random_state,
             max_iter=5000,
         )
 
-    if mt == "svc":
+    elif mt in {"svm", "svc"}:
         from sklearn.svm import SVC
-
         return SVC(
             probability=True,
             cache_size=2000,
             random_state=random_state,
         )
 
-    raise ValueError(f"Unknown classifier: {model_type}")
+    elif mt == "knn":
+        from sklearn.neighbors import KNeighborsClassifier
+        return KNeighborsClassifier(
+            n_neighbors=5,
+            n_jobs=n_jobs,
+        )
+
+    elif mt == "mlp":
+        from sklearn.neural_network import MLPClassifier
+        return MLPClassifier(
+            hidden_layer_sizes=(100,),
+            max_iter=1000,
+            random_state=random_state,
+        )
+
+    # --- Probabilistic / Discriminant ---
+    elif mt == "naive_bayes":
+        from sklearn.naive_bayes import GaussianNB
+        return GaussianNB()
+
+    elif mt == "lda":
+        from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+        return LinearDiscriminantAnalysis()
+
+    elif mt == "qda":
+        from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
+        return QuadraticDiscriminantAnalysis()
+
+    else:
+        raise ValueError(f"Unknown classifier: {model_type}")
+
 
 
 def _needs_scaling_regression(model_type: str) -> bool:
@@ -509,79 +553,146 @@ def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
 def train_qsar_regression(
     X: pd.DataFrame,
     y: pd.Series,
-    model_type: str = "random_forest", # "xgboost" | "lgbm" | "random_forest" | "svr" | "lasso" | "elasticnet"
+    model_type: str = "random_forest",  # xgboost | lgbm | random_forest | svr | lasso | elasticnet
     *,
-    tune: bool = True,
-    search: str = "grid",  # "grid" | "random" | "none"
+    # --- generalización ---
     cv: int = 5,
-    target_transform: str | None = None,
-    run_rfe: bool = False,
+    cv_repeats: int = 1,  # >1 activa RepeatedKFold
     scoring: str = "neg_mean_absolute_error",
-    n_jobs: int = -1,
     random_state: int = 42,
+
+    # --- regularización / capacidad ---
+    early_stopping_rounds: int | None = None,  # solo boosting
+    validation_fraction: float = 0.2,          # para early stopping
+    max_features_cap: int | None = None,        # hard cap post-RFE / variance
+
+    # --- feature selection ---
+    run_rfe: bool = False,
+    rfe_estimator: str | None = None,  # "lasso" | "elasticnet" | None
+    rfe_step: float = 0.1,
+    rfe_min_features: int | None = None,
+
+    # --- target ---
+    target_transform: str | None = None,
+
+    # --- tuning ---
+    tune: bool = True,
+    search: str = "grid",  # grid | random | none
+    n_iter: int = 30,      # random search
+    n_jobs: int = -1,
+
+    # --- extensibilidad ---
+    estimator_kwargs: dict | None = None,
+    search_kwargs: dict | None = None,
 ):
     """
-    Train a QSAR regression model with optional tuning and target transform.
-
-    This is the single entry point for regression models.
-    Args:
-        X (pd.DataFrame): Feature matrix
-        y (pd.Series): Target vector
-        model_type (str): Type of regression model to train
-        tune (bool): Whether to perform hyperparameter tuning
-        search (str): Search method for tuning ("grid", "random", "none")
-        cv (int): Number of cross-validation folds
-        target_transform (str | None): Target transformation method
-        run_rfe (bool): Whether to run Recursive Feature Elimination
-        scoring (str): Scoring metric for model evaluation
-        n_jobs (int): Number of parallel jobs
-        random_state (int): Random seed for reproducibility
-    Returns:
-        Trained regression model (possibly with tuning and target transformation).
-
-    Example:
-        >>> model = train_qsar_regression(X, y, model_type="xgboost", tune=True, search="grid", cv=3)
-        >>> print(model)
-
-        Example 2:
-        >>> model = train_qsar_regression(X, y, model_type="lasso", tune=False, target_transform="yeojohnson")
-
+    Wrapper único para regresión QSAR.
+    Controla leakage, capacidad efectiva y permite inyección de kwargs
+    sin romper la API.
     """
+
+    import numpy as np
+    import pandas as pd
 
     from sklearn.pipeline import Pipeline
     from sklearn.compose import TransformedTargetRegressor
     from sklearn.feature_selection import VarianceThreshold, RFE
-    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, KFold
+    from sklearn.model_selection import (
+        KFold,
+        RepeatedKFold,
+        GridSearchCV,
+        RandomizedSearchCV,
+    )
+    from sklearn.linear_model import Lasso, ElasticNet
 
-    # --- clean target ---
+    # ------------------------------------------------------------------
+    # saneo target
+    # ------------------------------------------------------------------
     y = pd.Series(y)
     mask = y.notna()
     Xc, yc = X.loc[mask], y.loc[mask]
 
-    if len(yc) == 0:
+    if yc.empty:
         raise ValueError("All target values are NaN.")
 
-    # --- base estimator ---
-    estimator = _make_regressor(model_type, random_state, n_jobs)
+    # ------------------------------------------------------------------
+    # estimator base
+    # ------------------------------------------------------------------
+    estimator_kwargs = estimator_kwargs or {}
+    base_estimator = _make_regressor(
+        model_type=model_type,
+        random_state=random_state,
+        n_jobs=n_jobs,
+        **estimator_kwargs,
+    )
 
-    # --- feature pipeline ---
-    steps = [("variance", VarianceThreshold(0.01))]
+    # early stopping solo donde tiene sentido
+    if early_stopping_rounds is not None:
+        if model_type not in {"xgboost", "lgbm"}:
+            raise ValueError("early_stopping_rounds only supported for xgboost/lgbm")
+        base_estimator.set_params(
+            early_stopping_rounds=early_stopping_rounds,
+            validation_fraction=validation_fraction,
+        )
 
+    # ------------------------------------------------------------------
+    # pipeline de features
+    # ------------------------------------------------------------------
+    steps: list[tuple[str, object]] = []
+
+    # varianza mínima
+    steps.append(("variance", VarianceThreshold(threshold=0.01)))
+
+    # scaling si aplica
     if _needs_scaling_regression(model_type):
         steps.append(("scaler", _select_scaler(Xc)))
 
+    # RFE (opcional, controlado)
     if run_rfe:
-        # if it can't rank features, better fail fast
-        if not (
-            hasattr(estimator, "coef_") or hasattr(estimator, "feature_importances_")
-        ):
-            raise ValueError(f"RFE not supported for {model_type}")
-        steps.append(("rfe", RFE(estimator=estimator, step=0.1)))
+        if rfe_estimator is None:
+            # fallback: usar el propio estimador si puede rankear
+            if not (
+                hasattr(base_estimator, "coef_")
+                or hasattr(base_estimator, "feature_importances_")
+            ):
+                raise ValueError(
+                    f"RFE requires rfe_estimator for model_type={model_type}"
+                )
+            rfe_base = base_estimator
+        else:
+            if rfe_estimator == "lasso":
+                rfe_base = Lasso(
+                    alpha=0.01,
+                    random_state=random_state,
+                    max_iter=10_000,
+                )
+            elif rfe_estimator == "elasticnet":
+                rfe_base = ElasticNet(
+                    alpha=0.01,
+                    l1_ratio=0.5,
+                    random_state=random_state,
+                    max_iter=10_000,
+                )
+            else:
+                raise ValueError("rfe_estimator must be 'lasso' or 'elasticnet'")
 
-    steps.append(("estimator", estimator))
+        steps.append(
+            (
+                "rfe",
+                RFE(
+                    estimator=rfe_base,
+                    step=rfe_step,
+                    n_features_to_select=rfe_min_features,
+                ),
+            )
+        )
+
+    steps.append(("estimator", base_estimator))
     pipe = Pipeline(steps)
 
-    # --- target transform ---
+    # ------------------------------------------------------------------
+    # target transform
+    # ------------------------------------------------------------------
     transformer = _make_target_transformer(target_transform, yc)
     model = (
         TransformedTargetRegressor(
@@ -592,24 +703,42 @@ def train_qsar_regression(
         else pipe
     )
 
-    # --- tuning ---
+    # ------------------------------------------------------------------
+    # CV object
+    # ------------------------------------------------------------------
+    if cv_repeats > 1:
+        cv_obj = RepeatedKFold(
+            n_splits=cv,
+            n_repeats=cv_repeats,
+            random_state=random_state,
+        )
+    else:
+        cv_obj = KFold(
+            n_splits=cv,
+            shuffle=True,
+            random_state=random_state,
+        )
+
+    # ------------------------------------------------------------------
+    # tuning
+    # ------------------------------------------------------------------
     grid = _get_regression_param_grid(model_type)
+    search_kwargs = search_kwargs or {}
 
     if tune and grid and search != "none":
         pref = "regressor__" if transformer else ""
         param_grid = {f"{pref}estimator__{k}": v for k, v in grid.items()}
 
-        cv_obj = KFold(n_splits=cv, shuffle=True, random_state=random_state)
-
         if search == "random":
             model = RandomizedSearchCV(
                 model,
                 param_distributions=param_grid,
-                n_iter=30,
+                n_iter=n_iter,
                 scoring=scoring,
                 cv=cv_obj,
                 n_jobs=n_jobs,
                 random_state=random_state,
+                **search_kwargs,
             )
         else:
             model = GridSearchCV(
@@ -618,11 +747,120 @@ def train_qsar_regression(
                 scoring=scoring,
                 cv=cv_obj,
                 n_jobs=n_jobs,
+                **search_kwargs,
             )
 
-    # --- fit ---
+    # ------------------------------------------------------------------
+    # fit
+    # ------------------------------------------------------------------
     model.fit(Xc, yc)
+
+    # hard cap de features (post-hoc, defensivo)
+    if max_features_cap is not None and hasattr(model, "best_estimator_"):
+        est = model.best_estimator_
+        if hasattr(est, "named_steps") and "rfe" in est.named_steps:
+            support = est.named_steps["rfe"].support_
+            if support.sum() > max_features_cap:
+                raise RuntimeError(
+                    f"RFE selected {support.sum()} features > max_features_cap={max_features_cap}"
+                )
+
     return model
+
+
+
+def should_run_rfe(
+    X: pd.DataFrame,
+    *,
+    min_pn_ratio: float = 5.0,
+    min_mean_abs_corr: float = 0.25,
+    max_pca_var_90: int | None = None,
+    sample_corr_cap: int = 300,
+    verbose: bool = True,
+) -> bool:
+    """
+    Decide automáticamente si conviene activar RFE.
+
+    Criterios (OR lógico):
+    1) p/n alto
+    2) correlación media alta entre features
+    3) muchas componentes para explicar 90% de varianza (redundancia)
+
+    Returns
+    -------
+    bool : True si conviene RFE
+    """
+    import numpy as np
+    import pandas as pd
+    from sklearn.decomposition import PCA
+    from sklearn.preprocessing import StandardScaler
+
+    Xc = X.select_dtypes(include=[np.number])
+    n, p = Xc.shape
+
+    if n == 0 or p == 0:
+        raise ValueError("X vacío o sin columnas numéricas")
+
+    reasons = []
+
+    # --------------------------------------------------
+    # 1) p/n ratio
+    # --------------------------------------------------
+    pn_ratio = p / n
+    if pn_ratio >= min_pn_ratio:
+        reasons.append(f"p/n={pn_ratio:.2f} >= {min_pn_ratio}")
+
+    # --------------------------------------------------
+    # 2) correlación media absoluta
+    #    (submuestreo defensivo si p es grande)
+    # --------------------------------------------------
+    if p > sample_corr_cap:
+        Xcorr = Xc.sample(sample_corr_cap, axis=1, random_state=0)
+    else:
+        Xcorr = Xc
+
+    corr = Xcorr.corr().values
+    iu = np.triu_indices_from(corr, k=1)
+    mean_abs_corr = np.mean(np.abs(corr[iu]))
+
+    if mean_abs_corr >= min_mean_abs_corr:
+        reasons.append(f"mean|corr|={mean_abs_corr:.2f} >= {min_mean_abs_corr}")
+
+    # --------------------------------------------------
+    # 3) PCA: cuántas componentes explican 90% varianza
+    # --------------------------------------------------
+    scaler = StandardScaler()
+    Xs = scaler.fit_transform(Xc)
+
+    pca = PCA(n_components=0.90, svd_solver="full", random_state=0)
+    pca.fit(Xs)
+    n_comp_90 = pca.n_components_
+
+    # default: más de 1/3 de p para explicar 90% → redundancia
+    max_pca_var_90 = max_pca_var_90 or int(0.33 * p)
+
+    if n_comp_90 >= max_pca_var_90:
+        reasons.append(
+            f"PCA90={n_comp_90} >= {max_pca_var_90} (redundancia alta)"
+        )
+
+    # --------------------------------------------------
+    # decisión final
+    # --------------------------------------------------
+    decision = len(reasons) > 0
+
+    if verbose:
+        print(f"[RFE check] n={n}, p={p}")
+        print(f"[RFE check] p/n={pn_ratio:.2f}")
+        print(f"[RFE check] mean|corr|={mean_abs_corr:.3f}")
+        print(f"[RFE check] PCA components for 90% var={n_comp_90}")
+        print(f"[RFE check] decision={decision}")
+        if reasons:
+            print("[RFE check] reasons:")
+            for r in reasons:
+                print("  -", r)
+
+    return decision
 
 
 def cross_validate_model(
@@ -769,6 +1007,317 @@ def cross_validate_model(
         "detailed": results,
         "cv_objects": cv_results,
     }
+
+
+def cross_validate_classification_model(
+    model: Any,
+    X: pd.DataFrame,
+    y: pd.Series,
+    cv=5,
+    kfold_shuffle: bool = True,
+    return_train_score: bool = True,
+    verbose: int = 1,
+    return_estimator: bool = True,
+) -> Dict[str, pd.DataFrame]:
+    """
+    Cross-validate a QSAR classification model and return detailed metrics.
+
+    Args:
+        model: Trained classifier (pipeline, XGBClassifier, etc.)
+        X: Feature matrix
+        y: Target vector (categorical or encoded)
+        cv: Number of folds or StratifiedKFold object
+        kfold_shuffle: Shuffle data before splitting
+        return_train_score: Include train scores in output
+        verbose: Verbosity level
+        return_estimator: Return fitted estimators per fold
+
+    Returns:
+        Dict with 'summary', 'detailed' (per-metric DataFrames), and 'cv_objects'.
+    """
+
+    import time
+    import numpy as np
+    import pandas as pd
+    from sklearn.model_selection import StratifiedKFold, cross_validate
+    from sklearn.preprocessing import LabelEncoder
+
+    # --- Encode labels if necessary ---
+    y = pd.Series(y)
+    if y.dtype.kind in {"O", "U"} or str(y.dtype).startswith("category"):
+        le = LabelEncoder()
+        y_fit = le.fit_transform(y.values)
+    else:
+        y_fit = y.values
+
+    # --- Scoring dictionary ---
+    scoring = {
+        "accuracy": "accuracy",
+        "balanced_accuracy": "balanced_accuracy",
+        "precision_weighted": "precision_weighted",
+        "recall_weighted": "recall_weighted",
+        "f1_weighted": "f1_weighted",
+        "roc_auc_ovr": "roc_auc_ovr_weighted",
+    }
+
+    # --- Cross-validation setup ---
+    from sklearn.model_selection import StratifiedKFold
+    if isinstance(cv, int):
+        cv = StratifiedKFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42)
+
+    start_time = time.time()
+
+    cv_results = cross_validate(
+        model,
+        X,
+        y_fit,
+        cv=cv,
+        scoring=scoring,
+        n_jobs=-1,
+        return_train_score=return_train_score,
+        return_estimator=return_estimator,
+        verbose=verbose,
+        pre_dispatch="2*n_jobs",
+        error_score="raise",
+    )
+
+    elapsed = time.time() - start_time
+    print(f"\nCross-validation ({cv.get_n_splits()} folds) completed in {elapsed:.2f} seconds.\n")
+
+    # --- Organize results ---
+    results = {}
+    metrics = list(scoring.keys())
+    for metric in metrics:
+        results[metric] = pd.DataFrame({
+            "fold": range(1, cv.get_n_splits() + 1),
+            "train_score": cv_results[f"train_{metric}"],
+            "test_score": cv_results[f"test_{metric}"],
+        })
+
+    # --- Summary ---
+    summary = pd.DataFrame({
+        "Metric": [
+            "Accuracy",
+            "Balanced Accuracy",
+            "Precision (Weighted)",
+            "Recall (Weighted)",
+            "F1 (Weighted)",
+            "ROC-AUC (OvR Weighted)"
+        ],
+        "Test_Mean": [results[m]["test_score"].mean() for m in metrics],
+        "Test_Std": [results[m]["test_score"].std() for m in metrics],
+        "Train_Mean": [results[m]["train_score"].mean() for m in metrics],
+        "Overfitting(Gap)": [
+            results["accuracy"]["train_score"].mean() - results["accuracy"]["test_score"].mean(),
+            results["balanced_accuracy"]["train_score"].mean() - results["balanced_accuracy"]["test_score"].mean(),
+            "-", "-", "-", "-"
+        ]
+    })
+
+    print("=== QSAR Classification Cross-Validation Summary ===")
+    print(f"Mean Accuracy: {results['accuracy']['test_score'].mean():.4f}")
+    print(f"Weighted F1: {results['f1_weighted']['test_score'].mean():.4f}")
+    print(f"ROC-AUC (OvR): {results['roc_auc_ovr']['test_score'].mean():.4f}")
+    print(f"Overfitting gap (Accuracy): {summary['Overfitting(Gap)'][0]:.4f}")
+
+    return {
+        "summary": summary,
+        "detailed": results,
+        "cv_objects": cv_results,
+    }
+
+
+def _run_fold(
+    fold,
+    model,
+    X,
+    y,
+    tr_idx,
+    te_idx,
+    metrics,
+    is_binary,
+    avg,
+    needs_proba,
+):
+    import numpy as np
+    from sklearn.base import clone
+    from sklearn.metrics import (
+        accuracy_score,
+        balanced_accuracy_score,
+        roc_auc_score,
+        f1_score,
+        precision_score,
+        recall_score,
+        log_loss,
+    )
+
+    X_tr, X_te = X.iloc[tr_idx], X.iloc[te_idx]
+    y_tr, y_te = y.iloc[tr_idx], y.iloc[te_idx]
+
+    clf = clone(model)
+    clf.fit(X_tr, y_tr)
+
+    y_tr_pred = clf.predict(X_tr)
+    y_te_pred = clf.predict(X_te)
+
+    if needs_proba and hasattr(clf, "predict_proba"):
+        y_tr_proba = clf.predict_proba(X_tr)
+        y_te_proba = clf.predict_proba(X_te)
+    else:
+        y_tr_proba = y_te_proba = None
+
+    row = {"fold": fold}
+
+    for split, y_true, y_pred, y_proba in (
+        ("train", y_tr, y_tr_pred, y_tr_proba),
+        ("test", y_te, y_te_pred, y_te_proba),
+    ):
+        p = f"{split}_"
+
+        if "accuracy" in metrics:
+            row[p + "accuracy"] = accuracy_score(y_true, y_pred)
+
+        if "balanced_accuracy" in metrics:
+            row[p + "balanced_accuracy"] = balanced_accuracy_score(y_true, y_pred)
+
+        if "f1" in metrics:
+            row[p + "f1"] = f1_score(y_true, y_pred, average=avg)
+
+        if "precision" in metrics:
+            row[p + "precision"] = precision_score(y_true, y_pred, average=avg)
+
+        if "recall" in metrics:
+            row[p + "recall"] = recall_score(y_true, y_pred, average=avg)
+
+        if "roc_auc" in metrics:
+            if y_proba is None:
+                row[p + "roc_auc"] = np.nan
+            else:
+                if is_binary:
+                    row[p + "roc_auc"] = roc_auc_score(y_true, y_proba[:, 1])
+                else:
+                    row[p + "roc_auc"] = roc_auc_score(
+                        y_true, y_proba, multi_class="ovr"
+                    )
+
+        if "log_loss" in metrics:
+            row[p + "log_loss"] = (
+                np.nan if y_proba is None else log_loss(y_true, y_proba)
+            )
+
+    return row, clf
+
+def cross_validate_classification(
+    model,
+    X,
+    y,
+    cv=5,
+    random_state=42,
+    metrics=("accuracy", "balanced_accuracy", "f1", "roc_auc"),
+    return_models=False,
+    n_jobs=11,
+):
+    import numpy as np
+    import pandas as pd
+
+    from sklearn.model_selection import StratifiedKFold
+    from sklearn.base import clone
+    from sklearn.metrics import (
+        accuracy_score,
+        balanced_accuracy_score,
+        f1_score,
+        precision_score,
+        recall_score,
+        roc_auc_score,
+        log_loss,
+    )
+    from joblib import Parallel, delayed
+
+    print(f"Starting classification CV with {cv} folds...")
+
+    n_classes = y.nunique()
+    is_binary = n_classes == 2
+    avg = "binary" if is_binary else "weighted"
+    needs_proba = any(m in metrics for m in ("roc_auc", "log_loss"))
+
+    skf = StratifiedKFold(
+        n_splits=cv,
+        shuffle=True,
+        random_state=random_state,
+    )
+
+    def _one_fold(fold_idx, tr_idx, te_idx):
+        clf = clone(model)
+        X_tr, X_te = X.iloc[tr_idx], X.iloc[te_idx]
+        y_tr, y_te = y.iloc[tr_idx], y.iloc[te_idx]
+        clf.fit(X_tr, y_tr)
+        y_tr_pred = clf.predict(X_tr)
+        y_te_pred = clf.predict(X_te)
+
+        if needs_proba and hasattr(clf, "predict_proba"):
+            y_tr_proba = clf.predict_proba(X_tr)
+            y_te_proba = clf.predict_proba(X_te)
+        else:
+            y_tr_proba = y_te_proba = None
+
+        row = {"fold": fold_idx}
+
+        for split, y_true, y_pred, y_proba in (
+            ("train", y_tr, y_tr_pred, y_tr_proba),
+            ("test", y_te, y_te_pred, y_te_proba),
+        ):
+            p = f"{split}_"
+            if "accuracy" in metrics:
+                row[p + "accuracy"] = accuracy_score(y_true, y_pred)
+            if "balanced_accuracy" in metrics:
+                row[p + "balanced_accuracy"] = balanced_accuracy_score(y_true, y_pred)
+            if "f1" in metrics:
+                row[p + "f1"] = f1_score(y_true, y_pred, average=avg)
+            if "precision" in metrics:
+                row[p + "precision"] = precision_score(y_true, y_pred, average=avg)
+            if "recall" in metrics:
+                row[p + "recall"] = recall_score(y_true, y_pred, average=avg)
+            if "roc_auc" in metrics:
+                if y_proba is None:
+                    row[p + "roc_auc"] = np.nan
+                else:
+                    if is_binary:
+                        row[p + "roc_auc"] = roc_auc_score(y_true, y_proba[:, 1])
+                    else:
+                        row[p + "roc_auc"] = roc_auc_score(
+                            y_true, y_proba, multi_class="ovr"
+                        )
+            if "log_loss" in metrics:
+                row[p + "log_loss"] = (
+                    np.nan if y_proba is None else log_loss(y_true, y_proba)
+                )
+
+        return row, clf
+
+    splits = list(skf.split(X, y))
+
+    results_and_models = Parallel(n_jobs=n_jobs, prefer="threads")(
+        delayed(_one_fold)(i + 1, tr_idx, te_idx)
+        for i, (tr_idx, te_idx) in enumerate(splits)
+    )
+
+    rows = [r for r, _ in results_and_models]
+    fitted_models = [m for _, m in results_and_models]
+
+    results = pd.DataFrame(rows)
+
+    summary = (
+        results.drop(columns=["fold"])
+        .filter(regex="^test_")
+        .agg(["mean", "std"])
+        .T.reset_index()
+        .rename(columns={"index": "metric"})
+    )
+
+    if return_models:
+        return results, summary, fitted_models
+
+    return results, summary
 
 
 def save_experiment(
@@ -1149,124 +1698,10 @@ def ensemble_predict_with_interval(
 # ============================================================
 # Classification Training Functions
 # ============================================================
-
-
-class ClassifierWithLabelEncoder:
-    """
-    Wrapper for classification models that handles label encoding transparently.
-
-    This wrapper ensures predictions return original label space automatically,
-    making it seamless for users to work with string or categorical labels.
-    """
-
-    def __init__(self, model, label_encoder=None):
-        """
-        Initialize wrapper with a fitted model and optional label encoder.
-
-        Args:
-            model: Fitted sklearn classifier or GridSearchCV object
-            label_encoder: LabelEncoder used during training (optional)
-        """
-        self.model = model
-        self.label_encoder = label_encoder
-        self._is_encoded = label_encoder is not None
-
-        # Store original classes for reference
-        if self._is_encoded:
-            self.classes_ = label_encoder.classes_
-        elif hasattr(model, "classes_"):
-            self.classes_ = model.classes_
-        else:
-            self.classes_ = None
-
-    def predict(self, X):
-        """
-        Predict class labels, automatically returning original label space.
-
-        Args:
-            X: Feature matrix
-
-        Returns:
-            Predictions in original label space (before encoding)
-        """
-        y_pred_encoded = self.model.predict(X)
-
-        if self._is_encoded:
-            return self.label_encoder.inverse_transform(y_pred_encoded)
-        return y_pred_encoded
-
-    def predict_proba(self, X):
-        """
-        Predict class probabilities.
-
-        Args:
-            X: Feature matrix
-
-        Returns:
-            Class probabilities
-        """
-        return self.model.predict_proba(X)
-
-    def predict_encoded(self, X):
-        """
-        Predict class labels in encoded space (numeric).
-
-        Useful for internal operations that require encoded labels.
-
-        Args:
-            X: Feature matrix
-
-        Returns:
-            Predictions in encoded label space (numeric)
-        """
-        return self.model.predict(X)
-
-    def transform_labels(self, y):
-        """
-        Transform labels from original to encoded space.
-
-        Args:
-            y: Labels in original space
-
-        Returns:
-            Labels in encoded space (numeric)
-        """
-        if self._is_encoded:
-            if isinstance(y, pd.Series):
-                return self.label_encoder.transform(y.values)
-            return self.label_encoder.transform(y)
-        return y
-
-    def inverse_transform_labels(self, y):
-        """
-        Transform labels from encoded to original space.
-
-        Args:
-            y: Labels in encoded space
-
-        Returns:
-            Labels in original space
-        """
-        if self._is_encoded:
-            if isinstance(y, pd.Series):
-                return self.label_encoder.inverse_transform(y.values)
-            return self.label_encoder.inverse_transform(y)
-        return y
-
-    def __getattr__(self, name):
-        """
-        Delegate attribute access to underlying model.
-        """
-        return getattr(self.model, name)
-
-    def __repr__(self):
-        return f"ClassifierWithLabelEncoder(model={self.model}, encoded={self._is_encoded})"
-
-
 def train_qsar_classification(
     X: pd.DataFrame,
     y: pd.Series,
-    model_type: str = "xgboost",
+    model_type: str = "xgboost", # 'xgboost', 'lgbm', 'random_forest', 'elasticnet', 'svc'
     *,
     tune: bool = True,
     cv: int = 5,
@@ -1274,68 +1709,142 @@ def train_qsar_classification(
     scoring: str | None = None,
     n_jobs: int = -1,
     random_state: int = 42,
+    balance_classes: bool = True,
+    use_smote: bool = False,
+    class_weight: str | dict | None = "balanced",
+    early_stopping_rounds: int | None = None,
+    verbose: bool = True,
 ):
     """
-    Train a QSAR classification model.
-    Always returns a ClassifierWithLabelEncoder.
+    Train and cross-validate a QSAR classification model (stable RFE version).
+    Handles SMOTE, external RFE, class weights, and CV metrics.
     """
 
+    import time
+    import numpy as np
+    import pandas as pd
     from sklearn.pipeline import Pipeline
     from sklearn.feature_selection import VarianceThreshold, RFE
-    from sklearn.model_selection import GridSearchCV, KFold
+    from sklearn.model_selection import StratifiedKFold, GridSearchCV, cross_validate, train_test_split
     from sklearn.preprocessing import LabelEncoder
+    from imblearn.over_sampling import SMOTE
+    from imblearn.pipeline import Pipeline as ImbPipeline
 
-    # --- clean target ---
+    start_time = time.time()
+
+    # --- Clean target ---
     y = pd.Series(y)
     mask = y.notna()
     Xc, yc = X.loc[mask], y.loc[mask]
 
     if yc.nunique() < 2:
-        raise ValueError("Need at least two classes.")
+        raise ValueError("Need at least two classes for classification.")
 
-    # --- encode labels if needed ---
-    le = None
-    y_fit = yc.values
-
-    if yc.dtype.kind in {"O", "U"} or str(yc.dtype).startswith("category"):
-        le = LabelEncoder()
-        y_fit = le.fit_transform(yc.values)
-
+    # --- Label encoding ---
+    le = LabelEncoder()
+    y_fit = le.fit_transform(yc.values)
     n_classes = len(np.unique(y_fit))
+
     if scoring is None:
         scoring = "roc_auc" if n_classes == 2 else "roc_auc_ovr_weighted"
 
-    # --- base estimator ---
+    # --- Base estimator ---
     estimator = _make_classifier(model_type, random_state, n_jobs)
+    if balance_classes and hasattr(estimator, "class_weight"):
+        estimator.set_params(class_weight=class_weight)
 
-    # --- feature pipeline ---
+    # --- Optional RFE outside pipeline ---
+    if run_rfe:
+        print("⚙️ Running RFE feature selection before pipeline training...")
+        selector = RFE(estimator=estimator, step=0.1)
+        selector.fit(Xc, y_fit)
+        Xc = pd.DataFrame(selector.transform(Xc),
+                          columns=np.array(X.columns)[selector.support_],
+                          index=X.index)
+        print(f"✅ RFE selected {Xc.shape[1]} features.")
+
+    # --- Build pipeline ---
     steps = [("variance", VarianceThreshold(0.01))]
-
     if _needs_scaling_classification(model_type):
         steps.append(("scaler", _select_scaler(Xc)))
-
-    if run_rfe:
-        steps.append(("rfe", RFE(estimator=estimator, step=0.1)))
-
     steps.append(("classifier", estimator))
-    pipe = Pipeline(steps)
 
-    # --- tuning ---
+    if use_smote:
+        pipe = ImbPipeline([("smote", SMOTE(random_state=random_state))] + steps)
+    else:
+        pipe = Pipeline(steps)
+
+    # --- Grid search or direct fit ---
     grid = _get_classification_param_grid(model_type)
+    cv_obj = StratifiedKFold(n_splits=cv, shuffle=True, random_state=random_state)
 
     if tune and grid:
         param_grid = {f"classifier__{k}": v for k, v in grid.items()}
-        cv_obj = KFold(n_splits=cv, shuffle=True, random_state=random_state)
-
         pipe = GridSearchCV(
             pipe,
             param_grid=param_grid,
             scoring=scoring,
             cv=cv_obj,
             n_jobs=n_jobs,
+            verbose=(2 if verbose else 0),
         )
 
-    # --- fit ---
-    pipe.fit(Xc, y_fit)
+    # --- Fit model ---
+    if model_type in {"xgboost", "lgbm"} and early_stopping_rounds is not None:
+        X_train, X_val, y_train, y_val = train_test_split(
+            Xc, y_fit, test_size=0.2, stratify=y_fit, random_state=random_state
+        )
+        pipe.fit(
+            X_train,
+            y_train,
+            classifier__eval_set=[(X_val, y_val)],
+            classifier__early_stopping_rounds=early_stopping_rounds,
+            classifier__verbose=False,
+        )
+    else:
+        pipe.fit(Xc, y_fit)
 
-    return ClassifierWithLabelEncoder(pipe, le)
+    # --- Cross-validation metrics ---
+    scoring_dict = {
+        "accuracy": "accuracy",
+        "balanced_accuracy": "balanced_accuracy",
+        "precision_weighted": "precision_weighted",
+        "recall_weighted": "recall_weighted",
+        "f1_weighted": "f1_weighted",
+        "roc_auc": "roc_auc_ovr_weighted",
+    }
+
+    cv_results = cross_validate(
+        pipe,
+        Xc,
+        y_fit,
+        cv=cv_obj,
+        scoring=scoring_dict,
+        n_jobs=n_jobs,
+        return_train_score=True,
+    )
+
+    summary = pd.DataFrame({
+        "Metric": list(scoring_dict.keys()),
+        "Test_Mean": [cv_results[f"test_{m}"].mean() for m in scoring_dict],
+        "Test_Std": [cv_results[f"test_{m}"].std() for m in scoring_dict],
+        "Train_Mean": [cv_results[f"train_{m}"].mean() for m in scoring_dict],
+        "Overfit_Gap": [cv_results[f"train_{m}"].mean() - cv_results[f"test_{m}"].mean() for m in scoring_dict],
+    })
+
+    training_time = time.time() - start_time
+    print(f"\n=== Training Summary ({model_type.upper()}) ===")
+    print(f"CV folds: {cv} | Time: {training_time:.2f}s")
+    print(f"Features used: {Xc.shape[1]}")
+    print(f"Mean Accuracy: {summary.loc[summary['Metric']=='accuracy','Test_Mean'].values[0]:.4f}")
+    print(f"Weighted F1: {summary.loc[summary['Metric']=='f1_weighted','Test_Mean'].values[0]:.4f}")
+    print(f"ROC-AUC: {summary.loc[summary['Metric']=='roc_auc','Test_Mean'].values[0]:.4f}")
+
+    return {
+        "model": pipe,
+        "label_encoder": le,
+        "cv_summary": summary,
+        "cv_details": cv_results,
+        "selected_features": list(Xc.columns),
+    }
+

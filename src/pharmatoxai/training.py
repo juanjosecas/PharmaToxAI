@@ -6,6 +6,7 @@ Supports multiple models out-of-the-box with sensible defaults.
 """
 
 from __future__ import annotations
+from tracemalloc import start
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 import os
@@ -609,27 +610,22 @@ def train_qsar_regression(
     cv_repeats: int = 1,  # >1 activa RepeatedKFold
     scoring: str = "neg_mean_absolute_error",
     random_state: int = 42,
-
     # --- regularización / capacidad ---
     early_stopping_rounds: int | None = None,  # solo boosting
-    validation_fraction: float = 0.2,          # para early stopping
-    max_features_cap: int | None = None,        # hard cap post-RFE
-
+    validation_fraction: float = 0.2,  # para early stopping
+    max_features_cap: int | None = None,  # hard cap post-RFE
     # --- feature selection ---
     run_rfe: bool = False,
     rfe_estimator: str | None = None,  # "lasso" | "elasticnet" | None
     rfe_step: float = 0.1,
     rfe_min_features: int | None = None,
-
     # --- target ---
     target_transform: str | None = None,
-
     # --- tuning ---
     tune: bool = True,
-    search: str = "grid",  # grid | random | none
-    n_iter: int = 30,      # random search
+    search: str = "random",  # grid | random | none
+    n_iter: int = 30,  # random search
     n_jobs: int = -1,
-
     # --- extensibilidad ---
     estimator_kwargs: dict | None = None,
     search_kwargs: dict | None = None,
@@ -641,6 +637,7 @@ def train_qsar_regression(
 
     import numpy as np
     import pandas as pd
+    import time
 
     from sklearn.pipeline import Pipeline
     from sklearn.compose import TransformedTargetRegressor
@@ -652,6 +649,8 @@ def train_qsar_regression(
         RandomizedSearchCV,
     )
     from sklearn.linear_model import Lasso, ElasticNet
+
+    start_timer = time.time()
 
     # ------------------------------------------------------------------
     # saneo target
@@ -687,6 +686,7 @@ def train_qsar_regression(
     # ------------------------------------------------------------------
     selected_features = list(Xc.columns)
 
+
     if run_rfe:
         if rfe_estimator is None:
             raise ValueError("External RFE requires rfe_estimator")
@@ -707,18 +707,38 @@ def train_qsar_regression(
         else:
             raise ValueError("rfe_estimator must be 'lasso' or 'elasticnet'")
 
+        n_total = Xc.shape[1]
+
+        # --- control explícito de límites ---
+        min_features = rfe_min_features if rfe_min_features is not None else 10
+        max_features = max_features_cap if max_features_cap is not None else n_total
+
+        if min_features > max_features:
+            raise ValueError("min_features > max_features")
+
+        # proporción objetivo (intermedia)
+        target_frac = 0.3  # ← ajustable
+        target_n = int(n_total * target_frac)
+
+        # clamp duro
+        target_n = max(min_features, min(max_features, target_n))
+
         selector = RFE(
             estimator=rfe_base,
-            step=rfe_step,
-            n_features_to_select=rfe_min_features,
+            step=rfe_step,  # proporción de descarte por iteración
+            n_features_to_select=target_n,  # objetivo explícito
         )
 
         selector.fit(Xc, yc)
 
         support = selector.support_
-        if max_features_cap is not None and support.sum() > max_features_cap:
+        n_selected = support.sum()
+
+        # sanity checks finales
+        if n_selected < min_features or n_selected > max_features:
             raise RuntimeError(
-                f"RFE selected {support.sum()} features > max_features_cap={max_features_cap}"
+                f"RFE selected {n_selected} features "
+                f"(outside [{min_features}, {max_features}])"
             )
 
         selected_features = Xc.columns[support].tolist()
@@ -801,9 +821,25 @@ def train_qsar_regression(
     # ------------------------------------------------------------------
     model.fit(Xc, yc)
 
+    training_time = time.time() - start_timer
+
     return {
         "model": model,
+        "model_type": model_type,
+        "base_estimator": base_estimator,
         "selected_features": selected_features,
+        "X_train": Xc,
+        "y_train": yc,
+        "target_transformer": transformer,
+        "rfe_performed": run_rfe,
+        "rfe_estimator": rfe_estimator,
+        "rfe_n_features": len(selected_features),
+        "training_datetime": datetime.now(),
+        "random_state": random_state,
+        "training_time": training_time,
+        "cv": cv,
+        "cv_repeats": cv_repeats,
+        "scoring": scoring,
     }
 
 

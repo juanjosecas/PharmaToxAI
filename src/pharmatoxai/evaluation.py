@@ -1500,6 +1500,7 @@ def active_feat(model, feature_cols):
                 current_features = current_features[step.get_support()]
     return current_features.tolist()
 
+
 def detect_model_type(model) -> str:
     """
     Detect the type of the model: 'pipeline', 'wrapped', or 'standalone'.
@@ -1518,70 +1519,101 @@ def detect_model_type(model) -> str:
         return "wrapped"
     else:
         return "standalone"
+    
 
 
-def importances_from_model(model) -> pd.DataFrame:
-    from sklearn.pipeline import Pipeline
-    from sklearn.feature_selection import RFE
-    # 1. Desenvolver el Wrapper
-    actual_model = model
-    while hasattr(actual_model, "model"):
-        actual_model = actual_model.model
 
-    feature_names = None
+def importances_from_model(
+    reg_model, features_rfe, X=None, y=None, n_repeats=10, random_state=42
+) -> pd.DataFrame:
+    import numpy as np
+    import pandas as pd
+    from sklearn.inspection import permutation_importance
 
-    if isinstance(actual_model, Pipeline):
-        # 2. Obtener nombres originales del primer paso
-        first_step = actual_model.steps[0][1]
-        if hasattr(first_step, "feature_names_in_"):
-            feature_names = first_step.feature_names_in_
+    print("[importances] starting")
 
-        # 3. Propagar nombres a través de los filtros (VarianceThreshold, RFE, etc.)
-        current_names = feature_names
-        for name, step in actual_model.steps:
-            if hasattr(step, "get_support"):
-                mask = step.get_support()
-                if current_names is not None:
-                    current_names = current_names[mask]
+    features_rfe = np.asarray(features_rfe)
+    print(f"[importances] received features_rfe ({len(features_rfe)})")
 
-            # Si el paso es el estimador final y es RFE
-            if isinstance(step, RFE):
-                actual_model = step.estimator_
-                break
-            elif name == actual_model.steps[-1][0]:
-                actual_model = step
+    # -------------------------------
+    # resolve estimator
+    # -------------------------------
+    estimator = reg_model
 
-        feature_names = current_names
-    else:
-        # Si no es pipeline, intentar extraer nombres directos
-        feature_names = getattr(actual_model, "feature_names_in_", None)
+    if hasattr(estimator, "best_estimator_"):
+        estimator = estimator.best_estimator_
+        print("[importances] using best_estimator_")
 
-    # 4. Extraer importancias
+    if hasattr(estimator, "regressor_"):
+        estimator = estimator.regressor_
+        print("[importances] using regressor_")
+    elif hasattr(estimator, "regressor"):
+        estimator = estimator.regressor
+        print("[importances] using regressor")
+
+    # -------------------------------
+    # native importances
+    # -------------------------------
     importances = None
-    if hasattr(actual_model, "feature_importances_"):
-        importances = actual_model.feature_importances_
-    elif hasattr(actual_model, "coef_"):
-        coefs = actual_model.coef_
+
+    if hasattr(estimator, "feature_importances_"):
+        importances = estimator.feature_importances_
+        print("[importances] using feature_importances_")
+
+    elif hasattr(estimator, "coef_"):
+        coefs = estimator.coef_
         importances = (
             np.mean(np.abs(coefs), axis=0) if coefs.ndim > 1 else np.abs(coefs)
         )
+        print("[importances] using coef_")
 
-    # 5. Construcción
-    if importances is not None:
-        importances = importances.flatten()
-        if feature_names is not None and len(feature_names) == len(importances):
-            cols = feature_names
-        else:
-            # Si el desajuste persiste, no inventamos nombres erróneos
-            cols = [f"f{i}" for i in range(len(importances))]
+    # -------------------------------
+    # permutation fallback
+    # -------------------------------
+    if importances is None:
+        if X is None or y is None:
+            raise ValueError(
+                "Estimator has no native importances. "
+                "Provide X and y for permutation importance."
+            )
 
-        return (
-            pd.DataFrame({"Feature": cols, "Importance": importances})
-            .sort_values(by="Importance", ascending=False)
-            .reset_index(drop=True)
+        print("[importances] using permutation_importance")
+        perm = permutation_importance(
+            estimator,
+            X,
+            y,
+            n_repeats=n_repeats,
+            random_state=random_state,
+            n_jobs=-1,
+        )
+        importances = perm.importances_mean
+
+    importances = np.asarray(importances).ravel()
+    print(f"[importances] extracted {len(importances)} values")
+
+    # -------------------------------
+    # hard check
+    # -------------------------------
+    if len(importances) != len(features_rfe):
+        raise ValueError(
+            f"Mismatch: {len(importances)} importances vs "
+            f"{len(features_rfe)} features_rfe"
         )
 
-    return pd.DataFrame(columns=["Feature", "Importance"])
+    df = (
+        pd.DataFrame(
+            {
+                "Feature": features_rfe,
+                "Importance": importances,
+            }
+        )
+        .sort_values("Importance", ascending=False)
+        .reset_index(drop=True)
+    )
+
+    print("[importances] dataframe built")
+    return df
+
 
 def explain_with_shap(
     model,

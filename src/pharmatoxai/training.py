@@ -128,29 +128,14 @@ def _get_classification_param_grid(model_type: str) -> Dict[str, list]:
 def _make_regressor(model_type: str, random_state: int, n_jobs: int):
     """
     Create a bare regressor. No scaling, no pipeline, no tuning.
-
-    Args:
-        model_type (str): Type of regression model
-        random_state (int): Random seed for reproducibility
-        n_jobs (int): Number of parallel jobs
-
-    Returns:
-        Regressor object
-
-        Example:
-            >>> model = _make_regressor('xgboost', random_state=42, n_jobs=-1)
-            >>> print(model)
-            XGBRegressor(base_score=None, booster=None, colsample_bylevel=None,
-                         colsample_bynode=None, colsample_bytree=None, gamma=None,
-                         learning_rate=None, max_delta_step=None, max_depth=None,
-                         min_child_weight=None, missing=nan, n_estimators=None,
-                         n_jobs=-1, nthread=None, objective='reg:squarederror',
-                         random_state=42, reg_alpha=None, reg_lambda=None,
-                         scale_pos_weight=None, seed=None, silent=None,
-                         subsample=None, tree_method='hist', verbosity=None)
+    Models incluidos: árboles, boosting, lineales, kernel y vecinos.
     """
+
     mt = model_type.lower()
 
+    # --------------------------------------------------
+    # Boosting
+    # --------------------------------------------------
     if mt == "xgboost":
         from xgboost import XGBRegressor
 
@@ -170,6 +155,23 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             verbose=-1,
         )
 
+    if mt == "gradient_boosting":
+        from sklearn.ensemble import GradientBoostingRegressor
+
+        return GradientBoostingRegressor(
+            random_state=random_state,
+        )
+
+    if mt == "hist_gradient_boosting":
+        from sklearn.ensemble import HistGradientBoostingRegressor
+
+        return HistGradientBoostingRegressor(
+            random_state=random_state,
+        )
+
+    # --------------------------------------------------
+    # Árboles / ensembles
+    # --------------------------------------------------
     if mt == "random_forest":
         from sklearn.ensemble import RandomForestRegressor
 
@@ -179,10 +181,27 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             bootstrap=True,
         )
 
-    if mt == "svr":
-        from sklearn.svm import SVR
+    if mt == "extra_trees":
+        from sklearn.ensemble import ExtraTreesRegressor
 
-        return SVR(cache_size=2000)
+        return ExtraTreesRegressor(
+            random_state=random_state,
+            n_jobs=n_jobs,
+            bootstrap=False,
+        )
+
+    # --------------------------------------------------
+    # Lineales / regularizados
+    # --------------------------------------------------
+    if mt == "linear":
+        from sklearn.linear_model import LinearRegression
+
+        return LinearRegression(n_jobs=n_jobs)
+
+    if mt == "ridge":
+        from sklearn.linear_model import Ridge
+
+        return Ridge(random_state=random_state)
 
     if mt == "lasso":
         from sklearn.linear_model import Lasso
@@ -194,7 +213,37 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
 
         return ElasticNet(random_state=random_state, max_iter=100_000)
 
+    if mt == "huber":
+        from sklearn.linear_model import HuberRegressor
+
+        return HuberRegressor(max_iter=1_000)
+
+    # --------------------------------------------------
+    # Kernel / vecinos
+    # --------------------------------------------------
+    if mt == "svr":
+        from sklearn.svm import SVR
+
+        return SVR(cache_size=2000)
+
+    if mt == "knn":
+        from sklearn.neighbors import KNeighborsRegressor
+
+        return KNeighborsRegressor(n_jobs=n_jobs)
+
+    # --------------------------------------------------
+    # Redes neuronales simples
+    # --------------------------------------------------
+    if mt == "mlp":
+        from sklearn.neural_network import MLPRegressor
+
+        return MLPRegressor(
+            random_state=random_state,
+            max_iter=2_000,
+        )
+
     raise ValueError(f"Unknown regressor: {model_type}")
+
 
 
 def _make_classifier(model_type: str, random_state: int, n_jobs: int):
@@ -564,7 +613,7 @@ def train_qsar_regression(
     # --- regularización / capacidad ---
     early_stopping_rounds: int | None = None,  # solo boosting
     validation_fraction: float = 0.2,          # para early stopping
-    max_features_cap: int | None = None,        # hard cap post-RFE / variance
+    max_features_cap: int | None = None,        # hard cap post-RFE
 
     # --- feature selection ---
     run_rfe: bool = False,
@@ -587,8 +636,7 @@ def train_qsar_regression(
 ):
     """
     Wrapper único para regresión QSAR.
-    Controla leakage, capacidad efectiva y permite inyección de kwargs
-    sin romper la API.
+    RFE externo (estable), pipeline simple y target transform opcional.
     """
 
     import numpy as np
@@ -626,7 +674,6 @@ def train_qsar_regression(
         **estimator_kwargs,
     )
 
-    # early stopping solo donde tiene sentido
     if early_stopping_rounds is not None:
         if model_type not in {"xgboost", "lgbm"}:
             raise ValueError("early_stopping_rounds only supported for xgboost/lgbm")
@@ -636,56 +683,55 @@ def train_qsar_regression(
         )
 
     # ------------------------------------------------------------------
+    # RFE externo (opcional)
+    # ------------------------------------------------------------------
+    selected_features = list(Xc.columns)
+
+    if run_rfe:
+        if rfe_estimator is None:
+            raise ValueError("External RFE requires rfe_estimator")
+
+        if rfe_estimator == "lasso":
+            rfe_base = Lasso(
+                alpha=0.01,
+                random_state=random_state,
+                max_iter=10_000,
+            )
+        elif rfe_estimator == "elasticnet":
+            rfe_base = ElasticNet(
+                alpha=0.01,
+                l1_ratio=0.5,
+                random_state=random_state,
+                max_iter=10_000,
+            )
+        else:
+            raise ValueError("rfe_estimator must be 'lasso' or 'elasticnet'")
+
+        selector = RFE(
+            estimator=rfe_base,
+            step=rfe_step,
+            n_features_to_select=rfe_min_features,
+        )
+
+        selector.fit(Xc, yc)
+
+        support = selector.support_
+        if max_features_cap is not None and support.sum() > max_features_cap:
+            raise RuntimeError(
+                f"RFE selected {support.sum()} features > max_features_cap={max_features_cap}"
+            )
+
+        selected_features = Xc.columns[support].tolist()
+        Xc = Xc[selected_features]
+
+    # ------------------------------------------------------------------
     # pipeline de features
     # ------------------------------------------------------------------
     steps: list[tuple[str, object]] = []
-
-    # varianza mínima
     steps.append(("variance", VarianceThreshold(threshold=0.01)))
 
-    # scaling si aplica
     if _needs_scaling_regression(model_type):
         steps.append(("scaler", _select_scaler(Xc)))
-
-    # RFE (opcional, controlado)
-    if run_rfe:
-        if rfe_estimator is None:
-            # fallback: usar el propio estimador si puede rankear
-            if not (
-                hasattr(base_estimator, "coef_")
-                or hasattr(base_estimator, "feature_importances_")
-            ):
-                raise ValueError(
-                    f"RFE requires rfe_estimator for model_type={model_type}"
-                )
-            rfe_base = base_estimator
-        else:
-            if rfe_estimator == "lasso":
-                rfe_base = Lasso(
-                    alpha=0.01,
-                    random_state=random_state,
-                    max_iter=10_000,
-                )
-            elif rfe_estimator == "elasticnet":
-                rfe_base = ElasticNet(
-                    alpha=0.01,
-                    l1_ratio=0.5,
-                    random_state=random_state,
-                    max_iter=10_000,
-                )
-            else:
-                raise ValueError("rfe_estimator must be 'lasso' or 'elasticnet'")
-
-        steps.append(
-            (
-                "rfe",
-                RFE(
-                    estimator=rfe_base,
-                    step=rfe_step,
-                    n_features_to_select=rfe_min_features,
-                ),
-            )
-        )
 
     steps.append(("estimator", base_estimator))
     pipe = Pipeline(steps)
@@ -755,17 +801,10 @@ def train_qsar_regression(
     # ------------------------------------------------------------------
     model.fit(Xc, yc)
 
-    # hard cap de features (post-hoc, defensivo)
-    if max_features_cap is not None and hasattr(model, "best_estimator_"):
-        est = model.best_estimator_
-        if hasattr(est, "named_steps") and "rfe" in est.named_steps:
-            support = est.named_steps["rfe"].support_
-            if support.sum() > max_features_cap:
-                raise RuntimeError(
-                    f"RFE selected {support.sum()} features > max_features_cap={max_features_cap}"
-                )
-
-    return model
+    return {
+        "model": model,
+        "selected_features": selected_features,
+    }
 
 
 
@@ -1755,13 +1794,13 @@ def train_qsar_classification(
 
     # --- Optional RFE outside pipeline ---
     if run_rfe:
-        print("⚙️ Running RFE feature selection before pipeline training...")
+        print("⚙Running RFE feature selection before pipeline training...")
         selector = RFE(estimator=estimator, step=0.1)
         selector.fit(Xc, y_fit)
         Xc = pd.DataFrame(selector.transform(Xc),
                           columns=np.array(X.columns)[selector.support_],
                           index=X.index)
-        print(f"✅ RFE selected {Xc.shape[1]} features.")
+        print(f"RFE selected {Xc.shape[1]} features.")
 
     # --- Build pipeline ---
     steps = [("variance", VarianceThreshold(0.01))]

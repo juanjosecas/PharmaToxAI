@@ -750,6 +750,79 @@ def calculate_classification_metrics(
     return metrics
 
 
+def _encode_classification_labels(
+    model: Any,
+    y_test: pd.Series,
+) -> Tuple[np.ndarray, Any | None]:
+    from sklearn.preprocessing import LabelEncoder
+
+    label_encoder = (
+        getattr(model, "label_encoder", None)
+        if hasattr(model, "label_encoder")
+        else None
+    )
+
+    if label_encoder is not None:
+        y_true = label_encoder.transform(y_test)
+        return y_true, label_encoder
+
+    if y_test.dtype.kind in {"O", "U"} or str(y_test.dtype).startswith("category"):
+        tmp_encoder = LabelEncoder()
+        y_true = tmp_encoder.fit_transform(y_test)
+        return y_true, tmp_encoder
+
+    return np.asarray(y_test), None
+
+
+def _coerce_predictions(
+    y_pred: np.ndarray,
+    label_encoder: Any | None,
+) -> np.ndarray:
+    if isinstance(y_pred, pd.Series):
+        y_pred = y_pred.values
+
+    if y_pred.dtype.kind in {"O", "U"} and label_encoder is not None:
+        try:
+            y_pred = label_encoder.transform(y_pred)
+        except ValueError:
+            pass
+
+    return y_pred
+
+
+def _extract_predicted_probabilities(
+    model: Any,
+    X_test: pd.DataFrame,
+) -> np.ndarray | None:
+    if not hasattr(model, "predict_proba"):
+        return None
+
+    try:
+        y_proba_full = model.predict_proba(X_test)
+        if y_proba_full.shape[1] == 2:
+            return y_proba_full[:, 1]
+        return y_proba_full
+    except Exception:
+        return None
+
+
+def _classification_summary_frames(
+    cm: np.ndarray,
+    labels: list,
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    cm_df = pd.DataFrame(cm, index=labels, columns=labels)
+
+    class_acc_df = pd.DataFrame(index=labels, columns=["Accuracy", "TP", "Total"])
+    for i, label in enumerate(labels):
+        class_acc_df.loc[label, "TP"] = cm[i, i]
+        class_acc_df.loc[label, "Total"] = cm[i, :].sum()
+        class_acc_df.loc[label, "Accuracy"] = (
+            cm[i, i] / cm[i, :].sum() if cm[i, :].sum() > 0 else 0
+        )
+
+    return cm_df, class_acc_df
+
+
 
 def evaluate_classification_model(
     model: any,  # sklearn model or pipeline
@@ -773,54 +846,12 @@ def evaluate_classification_model(
         dict with evaluation metrics
     """
 
-    from sklearn.metrics import (
-        accuracy_score,
-        balanced_accuracy_score,
-        precision_score,
-        recall_score,
-        f1_score,
-        roc_auc_score,
-        confusion_matrix,
-    )
-    from sklearn.preprocessing import LabelEncoder
+    y_true, label_encoder = _encode_classification_labels(model, y_test)
 
-    # Detect label encoder if present
-    le = getattr(model, "label_encoder", None) if hasattr(model, "label_encoder") else None
-
-    # Encode test labels if encoder exists or labels are strings
-    if le is not None:
-        y_true = le.transform(y_test)
-    elif y_test.dtype.kind in {"O", "U"} or str(y_test.dtype).startswith("category"):
-        # Auto-encode labels if strings
-        tmp_le = LabelEncoder()
-        y_true = tmp_le.fit_transform(y_test)
-        le = tmp_le
-    else:
-        y_true = np.asarray(y_test)
-
-    # Predictions
     y_pred = model.predict(X_test)
-    if isinstance(y_pred, pd.Series):
-        y_pred = y_pred.values
+    y_pred = _coerce_predictions(y_pred, label_encoder)
 
-    # Ensure predictions are numeric if label encoder available
-    if y_pred.dtype.kind in {"O", "U"} and le is not None:
-        try:
-            y_pred = le.transform(y_pred)
-        except ValueError:
-            pass
-
-    # Predicted probabilities (for ROC-AUC)
-    y_proba = None
-    if hasattr(model, "predict_proba"):
-        try:
-            y_proba_full = model.predict_proba(X_test)
-            if y_proba_full.shape[1] == 2:
-                y_proba = y_proba_full[:, 1]
-            else:
-                y_proba = y_proba_full
-        except Exception:
-            y_proba = None
+    y_proba = _extract_predicted_probabilities(model, X_test)
 
     # Auto-select averaging method
     if average is None:
@@ -851,20 +882,13 @@ def evaluate_classification_model(
         metrics["ROC_AUC"] = np.nan
 
     cm = confusion_matrix(y_true, y_pred)
-    labels = le.classes_ if le is not None else sorted(np.unique(y_test))
+    labels = (
+        label_encoder.classes_
+        if label_encoder is not None
+        else sorted(np.unique(y_test))
+    )
 
-    # create a dataframe of confusion matrix
-    cm_df = pd.DataFrame(cm, index=labels, columns=labels)
-
-    # dataframe for per-class accuracy
-    class_acc_df = pd.DataFrame(index=labels, columns=["Accuracy", "TP", "Total"])
-    for i, label in enumerate(labels):
-        class_acc_df.loc[label, "TP"] = cm[i, i]
-        class_acc_df.loc[label, "Total"] = cm[i, :].sum()
-        class_acc_df.loc[label, "Accuracy"] = (
-            cm[i, i] / cm[i, :].sum() if cm[i, :].sum() > 0 else 0
-        )
-
+    cm_df, class_acc_df = _classification_summary_frames(cm, labels)
 
     # Display results
     print("\n=== QSAR Classification Model Evaluation ===")

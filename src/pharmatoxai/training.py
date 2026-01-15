@@ -600,6 +600,94 @@ def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
     print("You can use mode='minimal' or RandomizedSearchCV for faster tuning.")
 
 
+def _apply_regression_rfe(
+    Xc: pd.DataFrame,
+    yc: pd.Series,
+    *,
+    rfe_estimator: str,
+    rfe_step: float,
+    rfe_min_features: int | None,
+    max_features_cap: int | None,
+    random_state: int,
+) -> tuple[pd.DataFrame, list[str], int, int, int]:
+    """
+    Apply external RFE for regression with explicit feature bounds.
+    """
+    from sklearn.feature_selection import RFE
+    from sklearn.linear_model import Lasso, ElasticNet
+
+    if rfe_estimator == "lasso":
+        rfe_base = Lasso(
+            alpha=0.01,
+            random_state=random_state,
+            max_iter=10_000,
+        )
+    elif rfe_estimator == "elasticnet":
+        rfe_base = ElasticNet(
+            alpha=0.01,
+            l1_ratio=0.5,
+            random_state=random_state,
+            max_iter=10_000,
+        )
+    else:
+        raise ValueError("rfe_estimator must be 'lasso' or 'elasticnet'")
+
+    n_total = Xc.shape[1]
+    min_features = rfe_min_features if rfe_min_features is not None else 10
+    max_features = max_features_cap if max_features_cap is not None else n_total
+
+    if min_features > max_features:
+        raise ValueError("min_features > max_features")
+
+    target_frac = 0.3
+    target_n = int(n_total * target_frac)
+    target_n = max(min_features, min(max_features, target_n))
+
+    selector = RFE(
+        estimator=rfe_base,
+        step=rfe_step,
+        n_features_to_select=target_n,
+    )
+    selector.fit(Xc, yc)
+
+    support = selector.support_
+    n_selected = support.sum()
+
+    if n_selected < min_features or n_selected > max_features:
+        raise RuntimeError(
+            f"RFE selected {n_selected} features "
+            f"(outside [{min_features}, {max_features}])"
+        )
+
+    selected_features = Xc.columns[support].tolist()
+    Xc = Xc[selected_features]
+
+    return Xc, selected_features, min_features, max_features, target_n
+
+
+def _apply_classification_rfe(
+    Xc: pd.DataFrame,
+    y_fit: np.ndarray,
+    *,
+    estimator: Any,
+    rfe_step: float,
+) -> tuple[pd.DataFrame, list[str]]:
+    """
+    Apply external RFE for classification using the provided estimator.
+    """
+    from sklearn.feature_selection import RFE
+
+    selector = RFE(estimator=estimator, step=rfe_step)
+    selector.fit(Xc, y_fit)
+    Xc = pd.DataFrame(
+        selector.transform(Xc),
+        columns=np.array(Xc.columns)[selector.support_],
+        index=Xc.index,
+    )
+
+    return Xc, list(Xc.columns)
+
+
 def train_qsar_regression(
     X: pd.DataFrame,
     y: pd.Series,
@@ -641,16 +729,17 @@ def train_qsar_regression(
 
     from sklearn.pipeline import Pipeline
     from sklearn.compose import TransformedTargetRegressor
-    from sklearn.feature_selection import VarianceThreshold, RFE
+    from sklearn.feature_selection import VarianceThreshold
     from sklearn.model_selection import (
         KFold,
         RepeatedKFold,
         GridSearchCV,
         RandomizedSearchCV,
     )
-    from sklearn.linear_model import Lasso, ElasticNet
 
     start_timer = time.time()
+    original_features = list(X.columns)
+    selected_features = list(X.columns)
 
     # ------------------------------------------------------------------
     # saneo target
@@ -684,74 +773,36 @@ def train_qsar_regression(
     # ------------------------------------------------------------------
     # RFE externo (opcional)
     # ------------------------------------------------------------------
-    selected_features = list(Xc.columns)
-
+    min_features = None
+    max_features = None
+    target_n = None
 
     if run_rfe:
         if rfe_estimator is None:
             raise ValueError("External RFE requires rfe_estimator")
 
-        if rfe_estimator == "lasso":
-            rfe_base = Lasso(
-                alpha=0.01,
-                random_state=random_state,
-                max_iter=10_000,
-            )
-        elif rfe_estimator == "elasticnet":
-            rfe_base = ElasticNet(
-                alpha=0.01,
-                l1_ratio=0.5,
-                random_state=random_state,
-                max_iter=10_000,
-            )
-        else:
-            raise ValueError("rfe_estimator must be 'lasso' or 'elasticnet'")
-
-        n_total = Xc.shape[1]
-
-        # --- control explícito de límites ---
-        min_features = rfe_min_features if rfe_min_features is not None else 10
-        max_features = max_features_cap if max_features_cap is not None else n_total
-
-        if min_features > max_features:
-            raise ValueError("min_features > max_features")
-
-        # proporción objetivo (intermedia)
-        target_frac = 0.3  # ← ajustable
-        target_n = int(n_total * target_frac)
-
-        # clamp duro
-        target_n = max(min_features, min(max_features, target_n))
-
-        selector = RFE(
-            estimator=rfe_base,
-            step=rfe_step,  # proporción de descarte por iteración
-            n_features_to_select=target_n,  # objetivo explícito
+        Xc, selected_features, min_features, max_features, target_n = _apply_regression_rfe(
+            Xc,
+            yc,
+            rfe_estimator=rfe_estimator,
+            rfe_step=rfe_step,
+            rfe_min_features=rfe_min_features,
+            max_features_cap=max_features_cap,
+            random_state=random_state,
         )
-
-        selector.fit(Xc, yc)
-
-        support = selector.support_
-        n_selected = support.sum()
-
-        # sanity checks finales
-        if n_selected < min_features or n_selected > max_features:
-            raise RuntimeError(
-                f"RFE selected {n_selected} features "
-                f"(outside [{min_features}, {max_features}])"
-            )
-
-        selected_features = Xc.columns[support].tolist()
-        Xc = Xc[selected_features]
 
     # ------------------------------------------------------------------
     # pipeline de features
     # ------------------------------------------------------------------
     steps: list[tuple[str, object]] = []
-    steps.append(("variance", VarianceThreshold(threshold=0.01)))
+    variance_threshold = 0.01
+    steps.append(("variance", VarianceThreshold(threshold=variance_threshold)))
 
     if _needs_scaling_regression(model_type):
-        steps.append(("scaler", _select_scaler(Xc)))
+        scaler = _select_scaler(Xc)
+        steps.append(("scaler", scaler))
+    else:
+        scaler = None
 
     steps.append(("estimator", base_estimator))
     pipe = Pipeline(steps)
@@ -815,6 +866,8 @@ def train_qsar_regression(
                 n_jobs=n_jobs,
                 **search_kwargs,
             )
+    else:
+        param_grid = {}
 
     # ------------------------------------------------------------------
     # fit
@@ -822,25 +875,83 @@ def train_qsar_regression(
     model.fit(Xc, yc)
 
     training_time = time.time() - start_timer
+    fitted_model = model.best_estimator_ if hasattr(model, "best_estimator_") else model
+    fitted_pipeline = (
+        fitted_model.regressor_
+        if hasattr(fitted_model, "regressor_")
+        else fitted_model
+    )
 
-    return {
-        "model": model,
-        "model_type": model_type,
-        "base_estimator": base_estimator,
-        "selected_features": selected_features,
-        "X_train": Xc,
-        "y_train": yc,
-        "target_transformer": transformer,
-        "rfe_performed": run_rfe,
-        "rfe_estimator": rfe_estimator,
-        "rfe_n_features": len(selected_features),
-        "training_datetime": datetime.now(),
-        "random_state": random_state,
-        "training_time": training_time,
-        "cv": cv,
-        "cv_repeats": cv_repeats,
-        "scoring": scoring,
+    variance_step = (
+        fitted_pipeline.named_steps.get("variance")
+        if hasattr(fitted_pipeline, "named_steps")
+        else None
+    )
+    if variance_step is not None and hasattr(variance_step, "get_support"):
+        variance_support = variance_step.get_support()
+        selected_features = list(np.array(selected_features)[variance_support])
+
+    y_pred = fitted_model.predict(Xc)
+    performance = {
+        "r2": float(sklearn.metrics.r2_score(yc, y_pred)),
+        "rmse": float(
+            sklearn.metrics.mean_squared_error(yc, y_pred, squared=False)
+        ),
+        "mae": float(sklearn.metrics.mean_absolute_error(yc, y_pred)),
+        "mape": float(sklearn.metrics.mean_absolute_percentage_error(yc, y_pred)),
     }
+
+    artifact = {
+        "model": fitted_model,
+        "model_type": model_type,
+        "hyperparameters": fitted_model.get_params(),
+        "task": "regression",
+        "features": {
+            "original_features": original_features,
+            "selected_features": selected_features,
+            "n_original": len(original_features),
+            "n_selected": len(selected_features),
+            "feature_reduction_method": "rfe" if run_rfe else "variance",
+        },
+        "selected_features": selected_features,
+        "feature_selection": {
+            "used": bool(run_rfe),
+            "method": "RFE" if run_rfe else None,
+            "estimator": rfe_estimator if run_rfe else None,
+            "step": rfe_step if run_rfe else None,
+            "min_features": min_features,
+            "max_features": max_features,
+            "target_n": target_n,
+        },
+        "preprocessing": {
+            "variance_threshold": variance_threshold,
+            "scaler": None if scaler is None else type(scaler).__name__,
+            "target_transform": target_transform,
+        },
+        "training": {
+            "cv_type": type(cv_obj).__name__,
+            "cv_params": cv_obj.get_params(),
+            "scoring": scoring,
+            "random_state": random_state,
+            "n_samples": int(Xc.shape[0]),
+            "n_features_used": int(len(selected_features)),
+            "early_stopping_rounds": early_stopping_rounds,
+            "validation_fraction": validation_fraction,
+            "training_time": training_time,
+            "training_datetime": datetime.now(),
+        },
+        "tuning": {
+            "used": bool(tune and grid and search != "none"),
+            "search_type": None if not (tune and grid and search != "none") else search,
+            "n_iter": n_iter if search == "random" else None,
+            "param_grid": param_grid,
+            "best_score": getattr(model, "best_score_", None),
+            "best_params": getattr(model, "best_params_", None),
+        },
+        "performance": performance,
+    }
+
+    return artifact
 
 
 
@@ -1799,13 +1910,15 @@ def train_qsar_classification(
     import numpy as np
     import pandas as pd
     from sklearn.pipeline import Pipeline
-    from sklearn.feature_selection import VarianceThreshold, RFE
+    from sklearn.feature_selection import VarianceThreshold
     from sklearn.model_selection import StratifiedKFold, GridSearchCV, cross_validate, train_test_split
     from sklearn.preprocessing import LabelEncoder
     from imblearn.over_sampling import SMOTE
     from imblearn.pipeline import Pipeline as ImbPipeline
 
     start_time = time.time()
+    original_features = list(X.columns)
+    selected_features = list(X.columns)
 
     # --- Clean target ---
     y = pd.Series(y)
@@ -1831,17 +1944,22 @@ def train_qsar_classification(
     # --- Optional RFE outside pipeline ---
     if run_rfe:
         print("⚙Running RFE feature selection before pipeline training...")
-        selector = RFE(estimator=estimator, step=0.1)
-        selector.fit(Xc, y_fit)
-        Xc = pd.DataFrame(selector.transform(Xc),
-                          columns=np.array(X.columns)[selector.support_],
-                          index=X.index)
+        Xc, selected_features = _apply_classification_rfe(
+            Xc,
+            y_fit,
+            estimator=estimator,
+            rfe_step=0.1,
+        )
         print(f"RFE selected {Xc.shape[1]} features.")
 
     # --- Build pipeline ---
-    steps = [("variance", VarianceThreshold(0.01))]
+    variance_threshold = 0.01
+    steps = [("variance", VarianceThreshold(variance_threshold))]
     if _needs_scaling_classification(model_type):
-        steps.append(("scaler", _select_scaler(Xc)))
+        scaler = _select_scaler(Xc)
+        steps.append(("scaler", scaler))
+    else:
+        scaler = None
     steps.append(("classifier", estimator))
 
     if use_smote:
@@ -1908,6 +2026,55 @@ def train_qsar_classification(
     })
 
     training_time = time.time() - start_time
+    fitted_model = pipe.best_estimator_ if hasattr(pipe, "best_estimator_") else pipe
+    fitted_pipeline = fitted_model
+
+    variance_step = (
+        fitted_pipeline.named_steps.get("variance")
+        if hasattr(fitted_pipeline, "named_steps")
+        else None
+    )
+    if variance_step is not None and hasattr(variance_step, "get_support"):
+        variance_support = variance_step.get_support()
+        selected_features = list(np.array(selected_features)[variance_support])
+
+    y_pred = fitted_model.predict(Xc)
+    performance = {
+        "accuracy": float(sklearn.metrics.accuracy_score(y_fit, y_pred)),
+        "balanced_accuracy": float(
+            sklearn.metrics.balanced_accuracy_score(y_fit, y_pred)
+        ),
+        "precision_weighted": float(
+            sklearn.metrics.precision_score(
+                y_fit, y_pred, average="weighted", zero_division=0
+            )
+        ),
+        "recall_weighted": float(
+            sklearn.metrics.recall_score(
+                y_fit, y_pred, average="weighted", zero_division=0
+            )
+        ),
+        "f1_weighted": float(
+            sklearn.metrics.f1_score(
+                y_fit, y_pred, average="weighted", zero_division=0
+            )
+        ),
+    }
+
+    if hasattr(fitted_model, "predict_proba"):
+        y_proba = fitted_model.predict_proba(Xc)
+        if n_classes == 2:
+            performance["roc_auc"] = float(
+                sklearn.metrics.roc_auc_score(y_fit, y_proba[:, 1])
+            )
+        else:
+            performance["roc_auc"] = float(
+                sklearn.metrics.roc_auc_score(
+                    y_fit, y_proba, multi_class="ovr", average="weighted"
+                )
+            )
+    else:
+        performance["roc_auc"] = None
     print(f"\n=== Training Summary ({model_type.upper()}) ===")
     print(f"CV folds: {cv} | Time: {training_time:.2f}s")
     print(f"Features used: {Xc.shape[1]}")
@@ -1915,11 +2082,59 @@ def train_qsar_classification(
     print(f"Weighted F1: {summary.loc[summary['Metric']=='f1_weighted','Test_Mean'].values[0]:.4f}")
     print(f"ROC-AUC: {summary.loc[summary['Metric']=='roc_auc','Test_Mean'].values[0]:.4f}")
 
-    return {
-        "model": pipe,
+    artifact = {
+        "model": fitted_model,
+        "model_type": model_type,
+        "hyperparameters": fitted_model.get_params(),
+        "task": "classification",
+        "features": {
+            "original_features": original_features,
+            "selected_features": selected_features,
+            "n_original": len(original_features),
+            "n_selected": len(selected_features),
+            "feature_reduction_method": "rfe" if run_rfe else "variance",
+        },
+        "selected_features": selected_features,
+        "feature_selection": {
+            "used": bool(run_rfe),
+            "method": "RFE" if run_rfe else None,
+            "estimator": None,
+            "step": 0.1 if run_rfe else None,
+            "min_features": None,
+            "max_features": None,
+            "target_n": None,
+        },
+        "preprocessing": {
+            "variance_threshold": variance_threshold,
+            "scaler": None if scaler is None else type(scaler).__name__,
+            "target_transform": None,
+            "use_smote": bool(use_smote),
+        },
+        "training": {
+            "cv_type": type(cv_obj).__name__,
+            "cv_params": cv_obj.get_params(),
+            "scoring": scoring,
+            "random_state": random_state,
+            "n_samples": int(Xc.shape[0]),
+            "n_features_used": int(len(selected_features)),
+            "early_stopping_rounds": early_stopping_rounds,
+            "training_time": training_time,
+            "training_datetime": datetime.now(),
+            "balance_classes": bool(balance_classes),
+            "class_weight": class_weight,
+        },
+        "tuning": {
+            "used": bool(tune and grid),
+            "search_type": "grid" if (tune and grid) else None,
+            "n_iter": None,
+            "param_grid": param_grid if tune and grid else {},
+            "best_score": getattr(pipe, "best_score_", None),
+            "best_params": getattr(pipe, "best_params_", None),
+        },
+        "performance": performance,
         "label_encoder": le,
         "cv_summary": summary,
         "cv_details": cv_results,
-        "selected_features": list(Xc.columns),
     }
 
+    return artifact

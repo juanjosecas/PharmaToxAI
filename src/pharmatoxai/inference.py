@@ -11,7 +11,6 @@ import joblib
 from typing import Dict, Any, Optional, Union, List, Tuple
 import numpy as np
 import pandas as pd
-from sklearn.preprocessing import LabelEncoder
 
 
 def predict(

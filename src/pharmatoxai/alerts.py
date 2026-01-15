@@ -74,9 +74,7 @@ def lipinski_violations(mol) -> int:
         v = lipinski_violations(mol)
     """
 
-    import numpy as np
-    import rdkit.Chem as Chem
-    from rdkit.Chem import Descriptors, Lipinski, Crippen, MolSurf
+    from rdkit.Chem import Crippen, Descriptors, Lipinski, MolSurf
 
 
     v = 0
@@ -129,10 +127,11 @@ def charge_alerts(mol) -> Dict[str, int]:
     Example:
         alerts = charge_alerts(mol)
     """
+    total_charge = total_formal_charge(mol)
     return {
-        "FormalChargeTotal": total_formal_charge(mol),
+        "FormalChargeTotal": total_charge,
         "HasQuaternaryAmmonium": int(has_quaternary_ammonium(mol)),
-        "HasMultipleCharges": int(abs(total_formal_charge(mol)) > 1),
+        "HasMultipleCharges": int(abs(total_charge) > 1),
     }
 
 

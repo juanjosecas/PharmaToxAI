@@ -2,6 +2,33 @@
 
 Minimal working examples demonstrating the QSAR/QSPR modeling pipeline.
 
+## CLI Utilities (sin notebooks)
+
+### Curación de SMILES
+```bash
+python cli_curate.py --input data/raw.csv --output data/curated.csv --smiles-col SMILES
+```
+
+### Featurización (fingerprints/descriptores)
+```bash
+python cli_featurize.py --input data/curated.csv --output data/features.csv --smiles-col SMILES_clean --feature-type morgan
+```
+
+### EDA rápido
+```bash
+python cli_eda.py --input data/curated.csv --smiles-col SMILES_clean --target-col Activity --output-dir reports/eda
+```
+
+### Entrenamiento (regresión/clasificación)
+```bash
+python cli_train.py --input data/features.csv --target-col Activity --task regression --model-type random_forest --output-dir models/qsr_run
+```
+
+### Inferencia
+```bash
+python cli_inference.py --model-path models/qsr_run/trained_model --input data/new_features.csv --output predictions.csv
+```
+
 ## Regression Example
 
 ```bash

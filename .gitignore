@@ -2,6 +2,7 @@
 __pycache__/            # bytecode cache
 *.py[codz]              # compiled python
 *$py.class              # Jython artifacts
+*.pyc                  # compiled python
 
 # === Build/packaging outputs (generated) ===
 build/                  # build artifacts

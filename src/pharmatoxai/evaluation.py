@@ -1651,50 +1651,48 @@ def explain_with_shap(
     n_samples_waterfall: int = 3,
 ):
     """
-    Generate SHAP explanations for regression or classification models (supports sklearn & imblearn Pipelines).
+    Generate SHAP explanations for regression or classification models (supports sklearn, pipelines and wrapped regressors).
+    Automatically unwraps TransformedTargetRegressor, GridSearchCV, etc.
 
     Args:
-        model: Trained sklearn or imblearn Pipeline, or standalone estimator
-        X_train: Training features (background data)
-        X_test: Test features to explain
-        y_test: True values (optional)
-        feature_names: Optional list of feature names
-        sample_size: Background sample size for SHAP
-        max_display: Max number of features to display
-        plot_types: List of plot types ['summary', 'bar', 'waterfall']
-        n_samples_waterfall: Number of samples for waterfall plots
-
-    Returns:
-        dict with SHAP results: explainer, shap_values, feature_importance, etc.
+        model: trained sklearn or imblearn model/pipeline
+        X_train: training features
+        X_test: test features
+        y_test: optional true values
+        feature_names: list of feature names
+        sample_size: number of background samples for SHAP
+        max_display: number of top features to display
+        plot_types: ["summary", "bar", "waterfall"]
+        n_samples_waterfall: number of samples to visualize individually
     """
     import shap
     import numpy as np
     import pandas as pd
     import matplotlib.pyplot as plt
     from sklearn.pipeline import Pipeline
+    from sklearn.compose import TransformedTargetRegressor
 
-    print(f"🔍 Generating SHAP explanations for: {type(model).__name__}")
+    print(f"\n🧠 Generating SHAP explanations for: {type(model).__name__}")
 
-    # ===============================================
-    # STEP 1. Extract actual model from pipeline
-    # ===============================================
+    # ==========================================================
+    # STEP 1. Extract underlying model
+    # ==========================================================
     actual_model = model
     is_pipeline = False
 
+    # --- Pipeline handling ---
     if isinstance(model, Pipeline):
         is_pipeline = True
         steps = [name for name, _ in model.steps]
-        print(f"🧩 Detected sklearn Pipeline: {steps}")
+        print(f"🔎 Detected sklearn Pipeline: {steps}")
 
-        # Filter preprocessing steps (ignore oversamplers like SMOTE/ADASYN)
         preproc_steps = []
         for name, step in model.steps[:-1]:
             if hasattr(step, "transform"):
                 preproc_steps.append((name, step))
             else:
-                print(f"⚠️ Skipping non-transformer step: {name} ({type(step).__name__})")
+                print(f" Skipping non-transformer step: {name} ({type(step).__name__})")
 
-        # Apply preprocessing if available
         if preproc_steps:
             preprocessor = Pipeline(preproc_steps)
             X_train_t = preprocessor.fit_transform(X_train)
@@ -1703,35 +1701,43 @@ def explain_with_shap(
             preprocessor = None
             X_train_t, X_test_t = X_train, X_test
 
-        # Extract final model
-        final_model = model.steps[-1][1]
-        print(f"   ➤ Final estimator: {type(final_model).__name__}")
-        actual_model = final_model
+        actual_model = model.steps[-1][1]
+        print(f"   Final estimator: {type(actual_model).__name__}")
+
     else:
         X_train_t, X_test_t = X_train, X_test
 
-    # Handle GridSearchCV or nested estimator
+    # --- GridSearchCV / RandomizedSearchCV ---
     if hasattr(actual_model, "best_estimator_"):
-        print("   🔧 Extracting best_estimator_ from GridSearchCV...")
+        print(" Extracting best_estimator_ from GridSearchCV...")
         actual_model = actual_model.best_estimator_
 
-    # ===============================================
-    # STEP 2. Handle feature names
-    # ===============================================
+    # --- TransformedTargetRegressor handling ---
+    if isinstance(actual_model, TransformedTargetRegressor):
+        print(
+            f" Detected TransformedTargetRegressor — using its internal regressor_: {type(actual_model.regressor_).__name__}"
+        )
+        actual_model = actual_model.regressor_
+
+    # ==========================================================
+    # STEP 2. Feature names
+    # ==========================================================
     if feature_names is None:
         if isinstance(X_train, pd.DataFrame):
             feature_names = X_train.columns.tolist()
         else:
             feature_names = [f"Feature_{i}" for i in range(X_train_t.shape[1])]
 
-    # ===============================================
-    # STEP 3. Choose SHAP explainer
-    # ===============================================
-    print(f"\n🧠 Building SHAP explainer for: {type(actual_model).__name__}")
+    # ==========================================================
+    # STEP 3. SHAP explainer
+    # ==========================================================
+    print(f"\n🔬 Building SHAP explainer for: {type(actual_model).__name__}")
 
-    # Sample background data
+    # Background sample
     if isinstance(X_train_t, pd.DataFrame):
-        background_data = X_train_t.sample(min(sample_size, len(X_train_t)), random_state=42)
+        background_data = X_train_t.sample(
+            min(sample_size, len(X_train_t)), random_state=42
+        )
     else:
         background_data = X_train_t[:sample_size]
 
@@ -1746,61 +1752,62 @@ def explain_with_shap(
         explainer = shap.KernelExplainer(predict_fn, background_sample)
         shap_values = explainer.shap_values(X_test_t[:sample_size])
 
-    # Handle SHAP output (list for multiclass)
+    # --- Normalize SHAP output shape ---
     if isinstance(shap_values, list):
         shap_values = shap_values[0]
 
-    print(f"\n✅ SHAP computation done. Shape: {np.array(shap_values).shape}\n")
+    print(f"\n✅ SHAP computation complete. Shape: {np.array(shap_values).shape}")
 
-    # ===============================================
-    # STEP 4. Plots
-    # ===============================================
+    # ==========================================================
+    # STEP 4. Visualization
+    # ==========================================================
     if "summary" in plot_types:
-        print("📊 Generating SHAP Summary Plot (Beeswarm)...")
+        print("📊 Generating SHAP Summary (Beeswarm)...")
         shap.summary_plot(
             shap_values,
             X_test_t,
             feature_names=feature_names,
             max_display=max_display,
-            show=True
+            show=True,
         )
 
     if "bar" in plot_types:
-        print("📊 Generating SHAP Bar Plot (Mean |SHAP|)...")
+        print("📈 Generating SHAP Bar Plot (Mean |SHAP|)...")
         shap.summary_plot(
             shap_values,
             X_test_t,
             feature_names=feature_names,
             plot_type="bar",
             max_display=max_display,
-            show=True
+            show=True,
         )
 
     if "waterfall" in plot_types:
         n_show = min(n_samples_waterfall, len(X_test_t))
-        print(f"📊 Generating SHAP Waterfall Plots for {n_show} samples...")
+        print(f"🌊 Generating SHAP Waterfall plots for {n_show} samples...")
         for i in range(n_show):
             shap.plots.waterfall(
                 shap.Explanation(
                     values=shap_values[i],
                     base_values=explainer.expected_value,
                     data=X_test_t[i],
-                    feature_names=feature_names
+                    feature_names=feature_names,
                 ),
                 max_display=max_display,
-                show=True
+                show=True,
             )
 
-    # ===============================================
+    # ==========================================================
     # STEP 5. Feature importance summary
-    # ===============================================
+    # ==========================================================
     mean_abs = np.abs(shap_values).mean(axis=0)
-    feature_importance = pd.DataFrame({
-        "Feature": feature_names,
-        "MeanAbsSHAP": mean_abs
-    }).sort_values("MeanAbsSHAP", ascending=False).head(max_display)
+    feature_importance = (
+        pd.DataFrame({"Feature": feature_names, "MeanAbsSHAP": mean_abs})
+        .sort_values("MeanAbsSHAP", ascending=False)
+        .head(max_display)
+    )
 
-    print("\n=== Top Features by Mean |SHAP| ===")
+    print("\n=== 🔝 Top Features by Mean |SHAP| ===")
     print(feature_importance.to_string(index=False))
 
     return {
@@ -1834,16 +1841,16 @@ def explain_class_shap(
     import matplotlib.pyplot as plt
     from sklearn.pipeline import Pipeline
 
-    print(f"🔍 Generating SHAP explanations for classification model: {type(model).__name__}")
+    print(f" Generating SHAP explanations for classification model: {type(model).__name__}")
 
     # =========================================
     # STEP 1. Extract preprocessing and classifier
     # =========================================
     if not hasattr(model, "steps"):
-        raise ValueError("❌ The provided model is not a sklearn/imb pipeline.")
+        raise ValueError(" The provided model is not a sklearn/imb pipeline.")
 
     steps = [name for name, _ in model.steps]
-    print(f"🧩 Pipeline steps detected: {steps}")
+    print(f" Pipeline steps detected: {steps}")
 
     preproc_steps = []
     for name, step in model.steps[:-1]:
@@ -1851,7 +1858,7 @@ def explain_class_shap(
         if hasattr(step, "transform"):
             preproc_steps.append((name, step))
         else:
-            print(f"⚠️ Skipping non-transformer step: {name} ({type(step).__name__})")
+            print(f" Skipping non-transformer step: {name} ({type(step).__name__})")
 
     # Build preprocessing pipeline
     if preproc_steps:
@@ -1866,7 +1873,7 @@ def explain_class_shap(
     if hasattr(classifier, "best_estimator_"):
         classifier = classifier.best_estimator_
 
-    print(f"🎯 Final classifier: {type(classifier).__name__}")
+    print(f" Final classifier: {type(classifier).__name__}")
 
     # =========================================
     # STEP 2. Sanitize data and feature names
@@ -1876,7 +1883,7 @@ def explain_class_shap(
     X_test_t = np.array(X_test_t)
 
     if X_train_t.ndim != 2 or X_test_t.ndim != 2:
-        raise ValueError("❌ X_train or X_test is not a proper 2D array.")
+        raise ValueError(" X_train or X_test is not a proper 2D array.")
 
     if X_train_t.dtype == "object":
         X_train_t = np.vstack(X_train_t)
@@ -1891,22 +1898,22 @@ def explain_class_shap(
     )
 
     if len(feature_names) != X_train_t.shape[1]:
-        print(f"⚠️ Feature count mismatch. Regenerating generic feature names.")
+        print(f" Feature count mismatch. Regenerating generic feature names.")
         feature_names = [f"Feature_{i}" for i in range(X_train_t.shape[1])]
 
-    print(f"✅ Data shape after transformation: {X_test_t.shape}")
+    print(f" Data shape after transformation: {X_test_t.shape}")
     print(f"   Features: {len(feature_names)}\n")
 
     # =========================================
     # STEP 3. Create SHAP explainer
     # =========================================
     try:
-        print("🌳 Using TreeExplainer...")
+        print(" Using TreeExplainer...")
         explainer = shap.TreeExplainer(classifier)
         shap_values = explainer.shap_values(X_test_t)
     except Exception as e:
-        print(f"⚠️ TreeExplainer failed: {e}")
-        print("🔄 Falling back to KernelExplainer...")
+        print(f" TreeExplainer failed: {e}")
+        print(" Falling back to KernelExplainer...")
         background = shap.sample(X_train_t, min(sample_size, len(X_train_t)))
         predict_fn = lambda x: classifier.predict_proba(x)
         explainer = shap.KernelExplainer(predict_fn, background)
@@ -1922,23 +1929,23 @@ def explain_class_shap(
             shap_values = np.mean(np.abs(np.array(shap_values)), axis=0)
 
     shap_values = np.array(shap_values)
-    print(f"✅ SHAP computed successfully! Shape: {shap_values.shape}\n")
+    print(f" SHAP computed successfully! Shape: {shap_values.shape}\n")
 
     # =========================================
     # STEP 5. Plots
     # =========================================
     if "summary" in plot_types:
-        print("📊 Generating Summary Plot (Beeswarm)...")
+        print(" Generating Summary Plot (Beeswarm)...")
         shap.summary_plot(shap_values, X_test_t, feature_names=feature_names,
                           max_display=max_display, show=True)
 
     if "bar" in plot_types:
-        print("📊 Generating Bar Plot (Mean |SHAP|)...")
+        print(" Generating Bar Plot (Mean |SHAP|)...")
         shap.summary_plot(shap_values, X_test_t, feature_names=feature_names,
                           plot_type="bar", max_display=max_display, show=True)
 
     if "waterfall" in plot_types:
-        print(f"📊 Generating Waterfall Plots for {n_samples_waterfall} samples...")
+        print(f" Generating Waterfall Plots for {n_samples_waterfall} samples...")
         n_show = min(n_samples_waterfall, len(X_test_t))
         for i in range(n_show):
             shap.plots.waterfall(

@@ -404,6 +404,76 @@ def collapse_descriptor_families(
         },
     )
 
+def remove_multicollinearity_pca(
+    X: pd.DataFrame, var_retained: float = 0.95
+) -> pd.DataFrame:
+    """
+    Reduce redundancy via PCA retaining a defined variance fraction.
+
+    Args:
+        X: input descriptor matrix
+        var_retained: fraction of total variance to preserve (0–1)
+
+    Returns:
+        Transformed DataFrame with reduced dimensions.
+    """
+    from sklearn.decomposition import PCA
+
+    Xc = enforce_numeric(X)
+    Xc = replace_inf_with_nan(Xc).fillna(Xc.median())
+
+    pca = PCA(n_components=var_retained, svd_solver="full")
+    X_reduced = pca.fit_transform(Xc)
+
+    cols = [f"PC{i + 1}" for i in range(X_reduced.shape[1])]
+    return pd.DataFrame(X_reduced, index=X.index, columns=cols)
+
+def remove_constant_ratio_features(
+    X: pd.DataFrame, max_ratio: float = 0.95
+) -> pd.DataFrame:
+    """
+    Drop features dominated by a single constant value.
+
+    Args:
+        X: input DataFrame
+        max_ratio: maximum allowed ratio for most frequent value
+
+    Returns:
+        Cleaned DataFrame
+    """
+    cols_keep = []
+    for c in X.columns:
+        top_ratio = X[c].value_counts(normalize=True, dropna=False).iloc[0]
+        if top_ratio <= max_ratio:
+            cols_keep.append(c)
+    return X[cols_keep]
+
+
+def remove_high_leverage_outliers(
+    X: pd.DataFrame, leverage_thresh: float = 3.0
+) -> pd.DataFrame:
+    """
+    Remove high-leverage points based on the Hat matrix (influence measure).
+
+    Args:
+        X: numeric descriptor DataFrame
+        leverage_thresh: cutoff for influence (typical 3*(p+1)/n)
+
+    Returns:
+        DataFrame with outlier rows removed
+    """
+    import numpy as np
+
+    Xc = enforce_numeric(X).fillna(X.median())
+    X_design = np.column_stack([np.ones(Xc.shape[0]), Xc.values])
+    H = X_design @ np.linalg.pinv(X_design.T @ X_design) @ X_design.T
+    leverage = np.diag(H)
+
+    mask = leverage < leverage_thresh * np.mean(leverage)
+    return Xc.loc[mask]
+
+
+
 def feature_to_sample_ratio(n_features: int, n_samples: int) -> float:
     return n_features / n_samples
 
@@ -446,26 +516,7 @@ def clean_descriptors(
 class DataCleaner:
     """
     Modular cleaning for QSAR train/test datasets.
-    Handles a combined df_features with 'source' column (train/test).
-
-    Key properties:
-        - Numeric-only
-        - Drops high-NaN columns BEFORE imputation
-        - Median imputation uses TRAIN only
-        - Feature selection steps (variance/correlation) fit on TRAIN only
-        - Test is always aligned to final TRAIN feature set
-
-    Example:
-        cleaner = DataCleaner(smiles_col="SMILES", target_col="Activity")
-        df_features = cleaner.load_features(train_df, test_df)
-        df_clean, results = cleaner.run_pipeline(
-            df_features,
-            max_nan_frac=0.2,
-            impute=True,
-            variance=True,
-            correlation=True,
-            outliers=False,
-        )
+    Extended with PCA, constant-ratio filtering and high-leverage removal.
     """
 
     def __init__(
@@ -476,34 +527,16 @@ class DataCleaner:
     ):
         self.smiles_col = smiles_col
         self.target_col = target_col
-
-        # Always ignore these if present
         default_ignore = [smiles_col, target_col, "Scaffold", "source"]
-
-        # Merge + unique
         self.ignore_cols = list(set(default_ignore + (ignore_cols or [])))
-
-        # Stores metadata about what happened
         self.results: Dict = {}
 
-    def load_features(self, train_df: pd.DataFrame, test_df: pd.DataFrame) -> pd.DataFrame:
-        """
-        Load train+test into a single numeric feature DataFrame with a 'source' column.
-
-        Policy:
-            - Use numeric columns from TRAIN
-            - Keep only features present in TEST
-            - Drop ignore_cols
-        """
-        # Numeric columns in train
+    def load_features(
+        self, train_df: pd.DataFrame, test_df: pd.DataFrame
+    ) -> pd.DataFrame:
         num_cols_train = train_df.select_dtypes(include=[np.number]).columns.tolist()
-
-        # Common columns with test
         common = [c for c in num_cols_train if c in test_df.columns]
-
-        # Exclude ignore
         feature_cols = [c for c in common if c not in self.ignore_cols]
-
         self.results["feature_cols_initial"] = feature_cols
         self.results["ignore_cols"] = self.ignore_cols
 
@@ -514,104 +547,104 @@ class DataCleaner:
             ],
             ignore_index=True,
         )
-
         return df_features
 
     def run_pipeline(
         self,
         df_features: pd.DataFrame,
-        # NEW: max NaN tolerated before imputation
         max_nan_frac: float = 0.2,
-        # steps
         impute: bool = True,
         variance: bool = True,
         correlation: bool = True,
         outliers: bool = False,
-        # thresholds
         var_thresh: float = 0.01,
         corr_thresh: float = 0.95,
-        # outliers config (kept simple)
         outlier_contamination: float = 0.05,
         outlier_random_state: int = 42,
+        # --- New flags ---
+        pca_reduce: bool = False,
+        remove_constant: bool = True,
+        remove_leverage: bool = True,
+        pca_var_retained: float = 0.95,
+        const_ratio_thresh: float = 0.95,
+        leverage_thresh: float = 3.0,
     ) -> Tuple[pd.DataFrame, Dict]:
         """
-        Complete but modular feature-cleaning pipeline.
-
-        Applied in a stable order:
-            numeric → drop high-NaN cols → impute (train median) → variance → correlation → optional outliers
-
-        Args:
-            df_features: combined dataframe with 'source' column
-            max_nan_frac: if a column has NaN fraction > this, drop it (before imputation)
-            impute: median imputation (train-only)
-            variance: variance filtering (fit on train)
-            correlation: correlation filtering (fit on train)
-            outliers: remove outliers from train only (IsolationForest)
-            var_thresh: variance threshold
-            corr_thresh: correlation threshold
-            outlier_contamination: IsolationForest contamination
-            outlier_random_state: seed
-
-        Returns:
-            (df_clean_with_source, results_dict)
+        Extended feature-cleaning pipeline:
+        numeric → NaN/inf → impute → low variance → correlation → constant ratio → high leverage → PCA(optional)
         """
+
         if "source" not in df_features.columns:
             raise ValueError("Column 'source' is required ('train' / 'test').")
 
         df = df_features.copy()
-
-        # ------------------
-        # Split
-        # ------------------
         train = df[df["source"] == "train"].drop(columns="source")
         test = df[df["source"] == "test"].drop(columns="source")
 
-        # ------------------
-        # Numeric enforcement + inf handling + NaN column drop
-        # ------------------
+        # --- Numeric enforcement + inf/NaN handling ---
         train = enforce_numeric(train)
         test = enforce_numeric(test)
-
         train = remove_nan_inf(train, max_nan_frac=max_nan_frac)
-
-        # Align test strictly to remaining train columns (and same order)
         test = test.reindex(columns=train.columns)
 
         self.results["after_naninf_features"] = train.columns.tolist()
         self.results["max_nan_frac"] = max_nan_frac
 
-        # ------------------
-        # Impute (train median only)
-        # ------------------
+        # --- Median imputation ---
         if impute:
             train, test = impute_median_train(train, test)
             self.results["imputation"] = "median_train"
         else:
             self.results["imputation"] = "none"
 
-        # ------------------
-        # Variance filter (fit on train)
-        # ------------------
+        # --- Variance filtering ---
         if variance:
-            cols_keep = remove_low_variance(train, threshold=var_thresh).columns.tolist()
-            train = train[cols_keep]
-            test = test[cols_keep]
+            cols_keep = remove_low_variance(
+                train, threshold=var_thresh
+            ).columns.tolist()
+            train, test = train[cols_keep], test[cols_keep]
             self.results["variance_kept"] = cols_keep
             self.results["var_thresh"] = var_thresh
 
-        # ------------------
-        # Correlation filter (fit on train)
-        # ------------------
+        # --- Correlation filtering ---
         if correlation:
             cols_keep = remove_correlated(train, threshold=corr_thresh).columns.tolist()
-            train = train[cols_keep]
-            test = test[cols_keep]
+            train, test = train[cols_keep], test[cols_keep]
             self.results["corr_kept"] = cols_keep
             self.results["corr_thresh"] = corr_thresh
 
-        # ------------------
-        # Optional outlier removal (train only)
-        # ------------------
+        # --- Constant-ratio features ---
+        if remove_constant:
+            before = train.shape[1]
+            train = remove_constant_ratio_features(train, max_ratio=const_ratio_thresh)
+            test = test.reindex(columns=train.columns)
+            removed = before - train.shape[1]
+            self.results["constant_ratio_removed"] = removed
+            self.results["constant_ratio_thresh"] = const_ratio_thresh
+
+        # --- High-leverage outlier removal ---
+        if remove_leverage:
+            before_n = train.shape[0]
+            train = remove_high_leverage_outliers(
+                train, leverage_thresh=leverage_thresh
+            )
+            removed_n = before_n - train.shape[0]
+            self.results["leverage_removed"] = removed_n
+            self.results["leverage_thresh"] = leverage_thresh
+
+        # --- Optional PCA compression ---
+        if pca_reduce:
+            train_pca = remove_multicollinearity_pca(
+                train, var_retained=pca_var_retained
+            )
+            test_pca = remove_multicollinearity_pca(test, var_retained=pca_var_retained)
+            self.results["pca_enabled"] = True
+            self.results["pca_var_retained"] = pca_var_retained
+            train, test = train_pca, test_pca
+        else:
+            self.results["pca_enabled"] = False
+
+        # --- Optional outlier removal ---
         if outliers:
             from sklearn.ensemble import IsolationForest
 
@@ -620,9 +653,8 @@ class DataCleaner:
                 random_state=outlier_random_state,
                 n_jobs=-1,
             )
-            mask = iso.fit_predict(train) == 1  # 1=inlier, -1=outlier
+            mask = iso.fit_predict(train) == 1
             train = train.loc[mask].copy()
-
             self.results["outliers"] = {
                 "enabled": True,
                 "contamination": outlier_contamination,
@@ -632,14 +664,9 @@ class DataCleaner:
         else:
             self.results["outliers"] = {"enabled": False}
 
-        # ------------------
-        # Rebuild combined df
-        # ------------------
+        # --- Recombine and return ---
         df_clean = pd.concat(
-            [
-                train.assign(source="train"),
-                test.assign(source="test"),
-            ],
+            [train.assign(source="train"), test.assign(source="test")],
             ignore_index=True,
         )
 

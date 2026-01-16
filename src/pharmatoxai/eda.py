@@ -1050,35 +1050,32 @@ def structural_outlier_df(
 # Target Transformation Analysis
 # ============================================================
 
-
 def analyze_target_transformations(
     y: pd.Series,
     transformations: Optional[List[str]] = None,
+    auto: bool = False,
+    verbose: bool = True,
 ) -> Dict[str, Any]:
     """
-    Analyze different transformations for a continuous target variable.
+    Analyze and select the best target transformation for continuous targets.
 
-    Tests multiple sklearn transformers and evaluates which one best normalizes
-    the distribution (closest to normal distribution based on Shapiro-Wilk test
-    and Anderson-Darling test).
+    Tests several transformations and evaluates which one yields the most
+    normal-like distribution (based on Shapiro-Wilk, Anderson-Darling,
+    skewness, and kurtosis).
 
     Args:
-        y: Target variable (pandas Series) - must be continuous
-        transformations: List of transformation names to test.
-                        Default: ['none', 'log1p', 'sqrt', 'boxcox', 'yeojohnson',
-                                 'quantile_normal', 'quantile_uniform']
+        y: Target variable (pandas Series)
+        transformations: Optional list of transformations to test.
+        auto: If True, returns only the best fitted transformer.
+        verbose: Print summary information if True.
 
     Returns:
-        Dictionary with:
+        Dict with:
             - 'recommendation': Best transformation name
-            - 'scores': DataFrame with normality scores for each transformation
-            - 'transformers': Dict mapping transformation names to fitted sklearn objects
-            - 'transformed_data': Dict mapping transformation names to transformed arrays
-
-    Example:
-        >>> result = analyze_target_transformations(df['Activity'])
-        >>> print(f"Best transformation: {result['recommendation']}")
-        >>> print(result['scores'])
+            - 'scores': DataFrame with normality metrics
+            - 'transformers': Fitted sklearn transformers
+            - 'transformed_data': Dict with transformed arrays
+        If auto=True, returns only the best fitted transformer.
     """
     from sklearn.preprocessing import (
         PowerTransformer,
@@ -1086,6 +1083,8 @@ def analyze_target_transformations(
         FunctionTransformer,
     )
     from scipy import stats
+    import numpy as np
+    import pandas as pd
     import warnings
 
     if transformations is None:
@@ -1099,128 +1098,130 @@ def analyze_target_transformations(
             "quantile_uniform",
         ]
 
-    # Clean data
-    y_clean = y.dropna()
+    y_clean = pd.to_numeric(y, errors="coerce").dropna()
+    y_clean = y_clean.replace([np.inf, -np.inf], np.nan).dropna()
+
     if len(y_clean) == 0:
-        raise ValueError("Target variable is empty after removing NaN values")
+        raise ValueError("Target variable is empty or invalid after cleaning.")
 
     y_array = y_clean.values.reshape(-1, 1)
-
-    results = {}
-    transformers = {}
-    transformed_data = {}
+    results, transformers, transformed_data = {}, {}, {}
 
     for trans_name in transformations:
         try:
             if trans_name == "none":
                 transformer = FunctionTransformer(func=None)
-                y_transformed = y_array.copy()
-                transformer.fit(y_array)
+                y_trans = y_array.copy()
 
             elif trans_name == "log1p":
-                if (y_array < 0).any():
-                    continue
-                transformer = FunctionTransformer(
-                    func=np.log1p, inverse_func=np.expm1, validate=True
-                )
-                y_transformed = transformer.fit_transform(y_array)
+                if (y_array < -1).any():
+                    y_shifted = y_array - y_array.min() + 1e-6
+                    if verbose:
+                        print(f"[WARN] log1p: shifting target domain to positive.")
+                else:
+                    y_shifted = y_array
+                transformer = FunctionTransformer(np.log1p, np.expm1)
+                y_trans = transformer.fit_transform(y_shifted)
 
             elif trans_name == "sqrt":
                 if (y_array < 0).any():
-                    continue
-                transformer = FunctionTransformer(
-                    func=np.sqrt, inverse_func=lambda x: x**2, validate=True
-                )
-                y_transformed = transformer.fit_transform(y_array)
+                    y_shifted = y_array - y_array.min() + 1e-6
+                    if verbose:
+                        print(f"[WARN] sqrt: shifting target domain to positive.")
+                else:
+                    y_shifted = y_array
+                transformer = FunctionTransformer(np.sqrt, lambda x: x**2)
+                y_trans = transformer.fit_transform(y_shifted)
 
             elif trans_name == "boxcox":
                 if (y_array <= 0).any():
-                    continue
+                    y_shifted = y_array - y_array.min() + 1e-6
+                    if verbose:
+                        print(f"[WARN] boxcox: shifting to positive domain.")
+                else:
+                    y_shifted = y_array
                 transformer = PowerTransformer(method="box-cox", standardize=True)
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
-                    y_transformed = transformer.fit_transform(y_array)
+                    y_trans = transformer.fit_transform(y_shifted)
 
             elif trans_name == "yeojohnson":
                 transformer = PowerTransformer(method="yeo-johnson", standardize=True)
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
-                    y_transformed = transformer.fit_transform(y_array)
+                    y_trans = transformer.fit_transform(y_array)
 
-            elif trans_name == "quantile_normal":
-                n_quantiles = min(len(y_clean), 1000)
+            elif trans_name in ("quantile_normal", "quantile_uniform"):
+                output_dist = "normal" if "normal" in trans_name else "uniform"
                 transformer = QuantileTransformer(
-                    output_distribution="normal",
-                    n_quantiles=n_quantiles,
+                    output_distribution=output_dist,
+                    n_quantiles=min(len(y_clean), 1000),
                     random_state=42,
                 )
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
-                    y_transformed = transformer.fit_transform(y_array)
-
-            elif trans_name == "quantile_uniform":
-                n_quantiles = min(len(y_clean), 1000)
-                transformer = QuantileTransformer(
-                    output_distribution="uniform",
-                    n_quantiles=n_quantiles,
-                    random_state=42,
-                )
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    y_transformed = transformer.fit_transform(y_array)
+                    y_trans = transformer.fit_transform(y_array)
 
             else:
                 continue
 
-            # Calculate normality statistics
-            y_flat = y_transformed.flatten()
+            y_flat = y_trans.flatten()
 
-            # Shapiro-Wilk test (p-value: higher = more normal)
+            # Failsafe: detect invalids
+            if np.isnan(y_flat).any() or np.isinf(y_flat).any():
+                if verbose:
+                    print(
+                        f"[WARN] Transformation '{trans_name}' produced NaN/inf — skipped."
+                    )
+                continue
+
+            # --- Normality metrics ---
+            shapiro_p = np.nan
             if len(y_flat) < 5000:
                 _, shapiro_p = stats.shapiro(y_flat)
-            else:
-                shapiro_p = np.nan
 
-            # Anderson-Darling test (statistic: lower = more normal)
-            anderson_result = stats.anderson(y_flat, dist="norm")
-            anderson_stat = anderson_result.statistic
-
-            # Skewness and kurtosis (closer to 0 and 3 respectively = more normal)
+            anderson_stat = stats.anderson(y_flat, dist="norm").statistic
             skewness = stats.skew(y_flat)
-            kurt = stats.kurtosis(y_flat)
+            kurtosis = stats.kurtosis(y_flat)
 
-            # Composite normality score (lower is better)
-            # Normalize components to similar scales
-            score = abs(skewness) + abs(kurt) / 3.0 + anderson_stat / 10.0
+            score = abs(skewness) + abs(kurtosis) / 3.0 + anderson_stat / 10.0
             if not np.isnan(shapiro_p):
-                score = score - shapiro_p  # Higher p-value is better
+                score -= shapiro_p
 
             results[trans_name] = {
                 "shapiro_p": shapiro_p,
                 "anderson_stat": anderson_stat,
                 "skewness": skewness,
-                "kurtosis": kurt,
+                "kurtosis": kurtosis,
                 "normality_score": score,
             }
-
             transformers[trans_name] = transformer
             transformed_data[trans_name] = y_flat
 
         except Exception as e:
+            if verbose:
+                print(f"[WARN] Transformation '{trans_name}' failed: {e}")
             continue
 
     if not results:
-        raise ValueError("No valid transformations could be applied to the data")
+        raise RuntimeError("No valid transformations applied successfully.")
 
-    # Create results DataFrame
-    scores_df = pd.DataFrame(results).T
-    scores_df = scores_df.sort_values("normality_score")
+    scores_df = pd.DataFrame(results).T.sort_values("normality_score")
+    best_method = scores_df.index[0]
+    best_transformer = transformers[best_method]
 
-    # Best transformation
-    recommendation = scores_df.index[0]
+    if verbose:
+        print("\n=== Target Transformation Analysis ===")
+        print(scores_df.round(4))
+        print(
+            f"\nBest transformation: '{best_method}' (score={scores_df.iloc[0]['normality_score']:.3f})"
+        )
+
+    if auto:
+        return best_transformer
 
     return {
-        "recommendation": recommendation,
+        "recommendation": best_method,
         "scores": scores_df,
         "transformers": transformers,
         "transformed_data": transformed_data,

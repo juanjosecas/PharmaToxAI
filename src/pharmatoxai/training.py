@@ -679,14 +679,9 @@ def _apply_classification_rfe(
 
     selector = RFE(estimator=estimator, step=rfe_step)
     selector.fit(Xc, y_fit)
-    Xc = pd.DataFrame(
-        selector.transform(Xc),
-        columns=np.array(Xc.columns)[selector.support_],
-        index=Xc.index,
-    )
+    Xc = pd.DataFrame(selector.transform(Xc), columns=np.array(Xc.columns)[selector.support_], index=Xc.index)
 
     return Xc, list(Xc.columns)
-
 
 def train_qsar_regression(
     X: pd.DataFrame,
@@ -708,7 +703,9 @@ def train_qsar_regression(
     rfe_step: float = 0.1,
     rfe_min_features: int | None = None,
     # --- target ---
-    target_transform: str | None = None,
+    target_transform: str
+    | object
+    | None = None,  # string, sklearn transformer, or "auto"
     # --- tuning ---
     tune: bool = True,
     search: str = "random",  # grid | random | none
@@ -720,13 +717,20 @@ def train_qsar_regression(
 ):
     """
     Wrapper único para regresión QSAR.
-    RFE externo (estable), pipeline simple y target transform opcional.
+    RFE externo (estable), pipeline simple y target transform opcional o automático.
+
+    - target_transform puede ser:
+        * None → sin transformación
+        * str  → 'yeojohnson', 'log1p', etc.
+        * sklearn Transformer (fitted o no)
+        * "auto" → ejecuta analyze_target_transformations() para detectar la mejor
     """
 
     import numpy as np
     import pandas as pd
     import time
-
+    import sklearn
+    from datetime import datetime
     from sklearn.pipeline import Pipeline
     from sklearn.compose import TransformedTargetRegressor
     from sklearn.feature_selection import VarianceThreshold
@@ -736,6 +740,7 @@ def train_qsar_regression(
         GridSearchCV,
         RandomizedSearchCV,
     )
+    from sklearn.base import BaseEstimator
 
     start_timer = time.time()
     original_features = list(X.columns)
@@ -781,14 +786,16 @@ def train_qsar_regression(
         if rfe_estimator is None:
             raise ValueError("External RFE requires rfe_estimator")
 
-        Xc, selected_features, min_features, max_features, target_n = _apply_regression_rfe(
-            Xc,
-            yc,
-            rfe_estimator=rfe_estimator,
-            rfe_step=rfe_step,
-            rfe_min_features=rfe_min_features,
-            max_features_cap=max_features_cap,
-            random_state=random_state,
+        Xc, selected_features, min_features, max_features, target_n = (
+            _apply_regression_rfe(
+                Xc,
+                yc,
+                rfe_estimator=rfe_estimator,
+                rfe_step=rfe_step,
+                rfe_min_features=rfe_min_features,
+                max_features_cap=max_features_cap,
+                random_state=random_state,
+            )
         )
 
     # ------------------------------------------------------------------
@@ -808,17 +815,50 @@ def train_qsar_regression(
     pipe = Pipeline(steps)
 
     # ------------------------------------------------------------------
-    # target transform
+    # target transform (extended: string | transformer | auto)
     # ------------------------------------------------------------------
-    transformer = _make_target_transformer(target_transform, yc)
-    model = (
-        TransformedTargetRegressor(
+    transformer = None
+    transformer_source = None
+
+    if target_transform is None:
+        transformer = None
+        transformer_source = "none"
+
+    elif isinstance(target_transform, str):
+        if target_transform.lower() == "auto":
+            from pharmatoxai.analysis import (
+                analyze_target_transformations,
+            )  # ajusta path si es distinto
+
+            print("[INFO] Auto-detecting best target transformation...")
+            best_transformer = analyze_target_transformations(
+                yc, auto=True, verbose=False
+            )
+            transformer = best_transformer
+            transformer_source = "auto"
+        else:
+            transformer = _make_target_transformer(target_transform, yc)
+            transformer_source = target_transform
+
+    elif isinstance(target_transform, BaseEstimator) or (
+        hasattr(target_transform, "fit") and hasattr(target_transform, "transform")
+    ):
+        transformer = target_transform
+        transformer_source = type(target_transform).__name__
+
+    else:
+        raise ValueError(
+            f"Unsupported target_transform type: {type(target_transform)}. "
+            "Expected str, sklearn-like transformer, or 'auto'."
+        )
+
+    if transformer is not None:
+        model = TransformedTargetRegressor(
             regressor=pipe,
             transformer=transformer,
         )
-        if transformer is not None
-        else pipe
-    )
+    else:
+        model = pipe
 
     # ------------------------------------------------------------------
     # CV object
@@ -843,7 +883,7 @@ def train_qsar_regression(
     search_kwargs = search_kwargs or {}
 
     if tune and grid and search != "none":
-        pref = "regressor__" if transformer else ""
+        pref = "regressor__" if transformer is not None else ""
         param_grid = {f"{pref}estimator__{k}": v for k, v in grid.items()}
 
         if search == "random":
@@ -877,9 +917,7 @@ def train_qsar_regression(
     training_time = time.time() - start_timer
     fitted_model = model.best_estimator_ if hasattr(model, "best_estimator_") else model
     fitted_pipeline = (
-        fitted_model.regressor_
-        if hasattr(fitted_model, "regressor_")
-        else fitted_model
+        fitted_model.regressor_ if hasattr(fitted_model, "regressor_") else fitted_model
     )
 
     variance_step = (
@@ -891,16 +929,38 @@ def train_qsar_regression(
         variance_support = variance_step.get_support()
         selected_features = list(np.array(selected_features)[variance_support])
 
+    # ------------------------------------------------------------------
+    # Extract CV info safely
+    # ------------------------------------------------------------------
+    if isinstance(cv_obj, (KFold, RepeatedKFold)):
+        cv_info = {
+            "n_splits": getattr(cv_obj, "n_splits", None),
+            "n_repeats": getattr(cv_obj, "n_repeats", None)
+            if hasattr(cv_obj, "n_repeats")
+            else None,
+            "shuffle": getattr(cv_obj, "shuffle", None),
+            "random_state": getattr(cv_obj, "random_state", None),
+        }
+    else:
+        try:
+            cv_info = cv_obj.get_params()
+        except Exception:
+            cv_info = str(cv_obj)
+
+    # ------------------------------------------------------------------
+    # performance metrics
+    # ------------------------------------------------------------------
     y_pred = fitted_model.predict(Xc)
     performance = {
         "r2": float(sklearn.metrics.r2_score(yc, y_pred)),
-        "rmse": float(
-            sklearn.metrics.mean_squared_error(yc, y_pred, squared=False)
-        ),
+        "rmse": float(sklearn.metrics.mean_squared_error(yc, y_pred)),
         "mae": float(sklearn.metrics.mean_absolute_error(yc, y_pred)),
         "mape": float(sklearn.metrics.mean_absolute_percentage_error(yc, y_pred)),
     }
 
+    # ------------------------------------------------------------------
+    # artifact
+    # ------------------------------------------------------------------
     artifact = {
         "model": fitted_model,
         "model_type": model_type,
@@ -926,11 +986,14 @@ def train_qsar_regression(
         "preprocessing": {
             "variance_threshold": variance_threshold,
             "scaler": None if scaler is None else type(scaler).__name__,
-            "target_transform": target_transform,
+            "target_transform": transformer_source,
+            "target_transform_type": (
+                type(transformer).__name__ if transformer is not None else None
+            ),
         },
         "training": {
             "cv_type": type(cv_obj).__name__,
-            "cv_params": cv_obj.get_params(),
+            "cv_params": cv_info,
             "scoring": scoring,
             "random_state": random_state,
             "n_samples": int(Xc.shape[0]),
@@ -952,7 +1015,6 @@ def train_qsar_regression(
     }
 
     return artifact
-
 
 
 def should_run_rfe(

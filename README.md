@@ -339,26 +339,35 @@ print(f"Contains benzene: {alerts['Benzene']}")
 6. **Evaluate structural alerts** to identify potentially reactive or problematic compounds
 7. **Document your workflow** for reproducibility and transparency
 
-## Documentation and Guides
+## Documentation
 
-### QSAR Workflow Guide
+### Complete API Documentation
 
-📘 **[WORKFLOW_QSAR_GENERAL.md](WORKFLOW_QSAR_GENERAL.md)** - Complete QSAR workflow guide (in Spanish) covering:
-- Step-by-step workflow from data loading to model deployment
-- PharmaToxAI functions for each workflow phase
-- Metrics interpretation and results analysis
-- Common problems and solutions (overfitting, underfitting, data leakage)
-- Best practices and validation checklist
-- Result reporting guidelines
+📚 **[API Reference](docs/API_REFERENCE.md)** - Complete module index with quick start guide
+
+📖 **[Documentation Index](docs/README.md)** - Navigate to specific module documentation
+
+**Module Documentation:**
+- **[data_io](docs/data_io.md)** - Load and save datasets
+- **[curation](docs/curation.md)** - SMILES standardization
+- **[featurization](docs/featurization.md)** - Molecular descriptors and fingerprints
+- **[alerts](docs/alerts.md)** - Chemical alerts and structural flags
+- **[feature_cleaning](docs/feature_cleaning.md)** - Descriptor preprocessing
+- **[discretization](docs/discretization.md)** - Continuous to categorical conversion
+- **[splitting](docs/splitting.md)** - Train/test splitting strategies
+- **[training](docs/training.md)** - Model training and hyperparameter tuning
+- **[evaluation](docs/evaluation.md)** - Metrics and applicability domain
+- **[eda](docs/eda.md)** - Exploratory data analysis
+- **[inference](docs/inference.md)** - Making predictions with trained models
+- **[model_persistence](docs/model_persistence.md)** - Saving and loading models
+- **[workflows](docs/workflows.md)** - End-to-end integrated workflows
 
 ### OECD QSAR Reporting
 
-📄 **[OECD_QSAR_REPORTS.md](OECD_QSAR_REPORTS.md)** - Comprehensive guide (in Spanish) covering:
+📄 **[docs/OECD_QSAR_REPORTS.md](docs/OECD_QSAR_REPORTS.md)** - Guidelines for regulatory compliance:
 - OECD QSAR validation principles
 - QMRF template structure and requirements
 - Step-by-step mapping of PharmaToxAI outputs to QMRF sections
-- Complete report template ready to use
-- Code examples for each section
 
 ## Citation
 

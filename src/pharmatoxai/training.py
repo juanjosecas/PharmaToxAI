@@ -1153,11 +1153,14 @@ def cross_validate_model(
 
     start_time = time.time()
 
+    print("\nStarting cross-validation...")
+
     # if the cv is an integer, create a KFold with shuffling if specified
     from sklearn.model_selection import KFold, cross_validate
 
     if isinstance(cv, int):
         cv = KFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42)
+        print(f"Using KFold with {cv.n_splits} splits (shuffle={kfold_shuffle})")
 
     cv_results = cross_validate(
         model,
@@ -1177,6 +1180,9 @@ def cross_validate_model(
 
     time_elapsed = time.time() - start_time
     print(f"\nCross-validation {cv} completed in {time_elapsed:.2f} seconds.\n")
+    # aprox time per fold
+    n_folds = cv.get_n_splits() if hasattr(cv, "get_n_splits") else cv
+    print(f"Approx. time per fold: {time_elapsed / n_folds:.2f} seconds.")
 
     for metric in metrics:
         # 2. Logic to handle sign inversion for negative metrics

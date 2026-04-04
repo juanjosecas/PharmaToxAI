@@ -194,21 +194,16 @@ def load_data(
 
     if suffix in [".csv", ".tsv"]:
         df = load_csv_tsv(path, sep=sep, encoding=encoding, **kwargs)
-        return df
-    if suffix == ".parquet":
+    elif suffix == ".parquet":
         df = _load_parquet(path, **kwargs)
-        return df
-    if suffix in [".xlsx", ".xls"]:
+    elif suffix in [".xlsx", ".xls"]:
         df = _load_excel(path, **kwargs)
-        return df
-    if suffix == ".pkl":
+    elif suffix == ".pkl":
         df = _load_pickle(path, **kwargs)
-        return df
-    if suffix in [".h5", ".hdf5"]:
+    elif suffix in [".h5", ".hdf5"]:
         df = _load_hdf(path, **kwargs)
-        return df
-
-    raise ValueError(f"Unsupported file format: {suffix}")
+    else:
+        raise ValueError(f"Unsupported file format: {suffix}")
 
     if validate:
         validate_dataframe(df)

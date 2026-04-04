@@ -371,7 +371,7 @@ def scaffold_overlap(train_df: pd.DataFrame, test_df: pd.DataFrame, mol_col: str
             try:
                 s = MurckoScaffold.MurckoScaffoldSmiles(mol=mol)
                 if s: s_set.add(s)
-            except:
+            except Exception:
                 continue
         return s_set
 

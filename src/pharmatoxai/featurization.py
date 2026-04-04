@@ -495,6 +495,17 @@ def calculate_padel_dataframe(
 def generate_morgan_fingerprints(
     smiles: str, radius: int = 2, n_bits: int = 2048
 ) -> Optional[np.ndarray]:
+    """
+    Compute a binary Morgan fingerprint vector for a single SMILES string.
+
+    Args:
+        smiles: SMILES string of the molecule.
+        radius: Circular radius for the Morgan algorithm (default 2).
+        n_bits: Length of the bit vector (default 2048).
+
+    Returns:
+        Integer array of length n_bits, or None if the SMILES is invalid.
+    """
     from rdkit.Chem import AllChem
 
     mol = _smiles_to_mol(smiles)
@@ -509,6 +520,15 @@ def generate_morgan_fingerprints(
 
 
 def generate_maccs_fingerprints(smiles: str) -> Optional[np.ndarray]:
+    """
+    Compute a binary MACCS keys fingerprint vector for a single SMILES string.
+
+    Args:
+        smiles: SMILES string of the molecule.
+
+    Returns:
+        Integer array of length 167 (one bit per MACCS key), or None if the SMILES is invalid.
+    """
     from rdkit.Chem import AllChem
 
     mol = _smiles_to_mol(smiles)
@@ -527,27 +547,30 @@ def generate_fingerprints_dataframe(
     smiles_col: str = "SMILES",
     radius: int = 2,
     n_bits: int = 2048,
-    type: str = "morgan",
+    fp_type: str = "morgan",
 ) -> pd.DataFrame:
     """
     Generate binary molecular fingerprints for all valid SMILES
     in a dataframe.
 
-    Supported types:
-        - "morgan" : circular Morgan fingerprints
-        - "maccs"  : MACCS keys
+    Args:
+        df: DataFrame containing the SMILES column.
+        smiles_col: Name of the column with SMILES strings.
+        radius: Morgan radius (used only when fp_type is "morgan").
+        n_bits: Fingerprint bit length (used only when fp_type is "morgan").
+        fp_type: Fingerprint type to generate, either "morgan" or "maccs".
 
-    Invalid SMILES are removed.
+    Invalid SMILES are silently removed from the output.
 
     Returns:
-        DataFrame with original columns plus fingerprint bits.
+        DataFrame with original columns plus fingerprint bit columns.
     """
     fps, idxs = [], []
 
     for i, smi in enumerate(df[smiles_col]):
         fp = (
             generate_morgan_fingerprints(smi, radius, n_bits)
-            if type == "morgan"
+            if fp_type == "morgan"
             else generate_maccs_fingerprints(smi)
         )
         if fp is not None:
@@ -556,7 +579,7 @@ def generate_fingerprints_dataframe(
 
     cols = (
         [f"MorganFP_{i}" for i in range(n_bits)]
-        if type == "morgan"
+        if fp_type == "morgan"
         else [f"MACCS_{i}" for i in range(167)]
     )
 

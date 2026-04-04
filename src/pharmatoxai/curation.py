@@ -49,6 +49,20 @@ class PharmaToxCurator:
                     self._tauto.SetMaxTautomers(100)
 
     def curate(self, smiles: str) -> Optional[str]:
+        """
+        Standardize a single SMILES string using the configured curation pipeline.
+
+        Applies metal disconnection, fragment selection, bond normalization,
+        optional neutralization, optional tautomer canonicalization, hydrogen
+        removal, and stereo assignment in sequence.
+
+        Args:
+            smiles: Input SMILES string to curate.
+
+        Returns:
+            Canonical SMILES string after curation, or None if the input is
+            invalid or curation fails at any step.
+        """
         if not isinstance(smiles, str) or not smiles:
             return None
         try:

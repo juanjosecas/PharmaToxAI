@@ -1356,3 +1356,168 @@ def recommend_and_transform_target(
         )
 
     return transformer, y_transformed, analysis_results
+
+
+# ============================================================
+# PCA diagnostics
+# ============================================================
+
+
+def plot_pca_variance_explained(
+    explained_variance: np.ndarray,
+    figsize: tuple = (8, 5),
+    cumulative_threshold: float = 0.9,
+) -> None:
+    """
+    Plot individual and cumulative PCA variance explained (scree plot).
+
+    Marks the cumulative variance threshold with a horizontal reference line.
+
+    Parameters:
+        explained_variance: Array of explained variance ratios from run_pca().
+        figsize: Figure size as (width, height).
+        cumulative_threshold: Fraction of variance to mark with a reference line.
+
+    Returns:
+        None (displays the plot).
+
+    Example:
+        pca_df, ev, _ = run_pca(X, n_components=20)
+        plot_pca_variance_explained(ev)
+    """
+    n = len(explained_variance)
+    cumulative = np.cumsum(explained_variance)
+    indices = np.arange(1, n + 1)
+
+    fig, ax1 = plt.subplots(figsize=figsize)
+    ax1.bar(indices, explained_variance * 100, color="steelblue", alpha=0.7, label="Individual")
+    ax1.set_xlabel("Principal Component")
+    ax1.set_ylabel("Explained Variance (%)", color="steelblue")
+    ax1.tick_params(axis="y", labelcolor="steelblue")
+
+    ax2 = ax1.twinx()
+    ax2.plot(indices, cumulative * 100, color="darkorange", marker="o", markersize=4, label="Cumulative")
+    ax2.axhline(
+        cumulative_threshold * 100, color="red", linestyle="--", linewidth=1.5,
+        label=f"{cumulative_threshold * 100:.0f}% threshold",
+    )
+    ax2.set_ylabel("Cumulative Variance (%)", color="darkorange")
+    ax2.tick_params(axis="y", labelcolor="darkorange")
+    ax2.set_ylim(0, 105)
+
+    lines1, labels1 = ax1.get_legend_handles_labels()
+    lines2, labels2 = ax2.get_legend_handles_labels()
+    ax2.legend(lines1 + lines2, labels1 + labels2, loc="center right")
+
+    plt.title("PCA Variance Explained")
+    plt.tight_layout()
+    plt.show()
+
+
+# ============================================================
+# Chemical space visualization
+# ============================================================
+
+
+def plot_chemical_space_2d(
+    emb_df: pd.DataFrame,
+    color: Optional[pd.Series] = None,
+    label: str = "Target",
+    title: str = "Chemical Space",
+    figsize: tuple = (8, 7),
+) -> None:
+    """
+    Scatter plot of a 2D chemical space embedding (e.g., UMAP or t-SNE).
+
+    Parameters:
+        emb_df: DataFrame with at least two columns representing the 2D embedding
+                (e.g., output of chemical_space_embedding() or run_umap()).
+        color: Optional Series of values mapped to point color (e.g., activity values).
+        label: Color bar label when color is provided.
+        title: Plot title.
+        figsize: Figure size as (width, height).
+
+    Returns:
+        None (displays the plot).
+
+    Example:
+        emb = chemical_space_embedding(fp_df, method="umap")
+        plot_chemical_space_2d(emb, color=df["Activity"], label="pIC50")
+    """
+    cols = list(emb_df.columns[:2])
+
+    fig, ax = plt.subplots(figsize=figsize)
+
+    if color is not None:
+        sc = ax.scatter(
+            emb_df[cols[0]], emb_df[cols[1]],
+            c=color.values, cmap="viridis", s=20, alpha=0.7, edgecolor="none",
+        )
+        plt.colorbar(sc, ax=ax, label=label)
+    else:
+        ax.scatter(emb_df[cols[0]], emb_df[cols[1]], s=20, alpha=0.7, edgecolor="none")
+
+    ax.set_xlabel(cols[0])
+    ax.set_ylabel(cols[1])
+    ax.set_title(title)
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+
+# ============================================================
+# Molecular property profiling
+# ============================================================
+
+
+def lipinski_profile(
+    df: pd.DataFrame,
+    smiles_col: str = "SMILES",
+) -> pd.DataFrame:
+    """
+    Compute Lipinski Rule of Five properties for each molecule in a DataFrame.
+
+    For each valid SMILES, calculates molecular weight, LogP, H-bond donors,
+    H-bond acceptors, and the total number of Lipinski violations.
+    Invalid SMILES receive NaN for all columns.
+
+    Parameters:
+        df: DataFrame containing a SMILES column.
+        smiles_col: Name of the column with SMILES strings.
+
+    Returns:
+        DataFrame indexed like the input with columns:
+        MolWt, LogP, NumHDonors, NumHAcceptors, LipinskiViolations.
+
+    Example:
+        lp = lipinski_profile(df, smiles_col="SMILES_clean")
+        lp.describe()
+    """
+    from rdkit import Chem
+    from rdkit.Chem import Descriptors, Lipinski, Crippen
+
+    rows = []
+    for smi in df[smiles_col]:
+        mol = Chem.MolFromSmiles(smi) if isinstance(smi, str) else None
+        if mol is None:
+            rows.append({
+                "MolWt": np.nan,
+                "LogP": np.nan,
+                "NumHDonors": np.nan,
+                "NumHAcceptors": np.nan,
+                "LipinskiViolations": np.nan,
+            })
+            continue
+        mw = Descriptors.MolWt(mol)
+        logp = Crippen.MolLogP(mol)
+        hbd = Lipinski.NumHDonors(mol)
+        hba = Lipinski.NumHAcceptors(mol)
+        violations = int(mw > 500) + int(logp > 5) + int(hbd > 5) + int(hba > 10)
+        rows.append({
+            "MolWt": mw,
+            "LogP": logp,
+            "NumHDonors": hbd,
+            "NumHAcceptors": hba,
+            "LipinskiViolations": violations,
+        })
+    return pd.DataFrame(rows, index=df.index)

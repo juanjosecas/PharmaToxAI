@@ -3,7 +3,7 @@ Chemical alerts and simple rule-based flags.
 No modeling. No scoring. No magic.
 """
 
-from typing import Dict
+from typing import Dict, Any
 import numpy as np
 
 
@@ -604,7 +604,7 @@ def ghose_violations(mol: "Chem.Mol") -> int:
     return violations
 
 
-def drug_likeness_summary(mol: "Chem.Mol") -> Dict[str, object]:
+def drug_likeness_summary(mol: "Chem.Mol") -> Dict[str, Any]:
     """
     Compute a unified drug-likeness summary combining multiple rule sets.
 

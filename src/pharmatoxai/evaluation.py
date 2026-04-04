@@ -2230,7 +2230,7 @@ def plot_ad_distances(
     import matplotlib.pyplot as plt
 
     metrics_info = [
-        ("T2", max(thresholds.get("T2_emp", np.nan), thresholds.get("T2_theory", np.nan)), "Hotelling T²"),
+        ("T2", np.nanmax([thresholds.get("T2_emp", np.nan), thresholds.get("T2_theory", np.nan)]), "Hotelling T²"),
         ("MD2", thresholds.get("MD2", np.nan), "Robust Mahalanobis D²"),
         ("kNN", thresholds.get("KNN", np.nan), "Mean kNN Distance"),
     ]

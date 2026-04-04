@@ -90,7 +90,7 @@ def main() -> None:
             smiles_col=smiles_col,
             radius=args.radius,
             n_bits=args.n_bits,
-            type=args.feature_type,
+            fp_type=args.feature_type,
         )
     else:
         feature_df = calculate_descriptors_dataframe(

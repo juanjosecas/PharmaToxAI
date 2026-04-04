@@ -550,7 +550,7 @@ def calculate_alerts(smiles: str) -> Dict[str, int] | None:
 # ============================================================
 
 
-def egan_violations(mol) -> int:
+def egan_violations(mol: "Chem.Mol") -> int:
     """
     Check Egan filter violations for oral bioavailability.
 
@@ -570,7 +570,7 @@ def egan_violations(mol) -> int:
     return int(tpsa > 131.6 or logp > 5.88)
 
 
-def ghose_violations(mol) -> int:
+def ghose_violations(mol: "Chem.Mol") -> int:
     """
     Count Ghose filter violations for drug-likeness.
 
@@ -604,7 +604,7 @@ def ghose_violations(mol) -> int:
     return violations
 
 
-def drug_likeness_summary(mol) -> Dict[str, object]:
+def drug_likeness_summary(mol: "Chem.Mol") -> Dict[str, object]:
     """
     Compute a unified drug-likeness summary combining multiple rule sets.
 
@@ -632,7 +632,8 @@ def drug_likeness_summary(mol) -> Dict[str, object]:
     ghose_v = ghose_violations(mol)
 
     secondary_passes = int(veber_v == 0) + int(egan_v == 0) + int(ghose_v == 0)
-    overall_pass = (lipinski_v is not np.nan and lipinski_v <= 1) and secondary_passes >= 2
+    lipinski_ok = not np.isnan(lipinski_v) and lipinski_v <= 1
+    overall_pass = lipinski_ok and secondary_passes >= 2
 
     return {
         "LipinskiViolations": lipinski_v,
@@ -644,9 +645,9 @@ def drug_likeness_summary(mol) -> Dict[str, object]:
 
 
 def calculate_alerts_dataframe(
-    df,
+    df: "pd.DataFrame",
     smiles_col: str = "SMILES",
-):
+) -> "pd.DataFrame":
     """
     Apply structural alert functions to each molecule in a DataFrame.
 

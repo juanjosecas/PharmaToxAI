@@ -599,3 +599,73 @@ def calculate_jaccard_distance(fp1: np.ndarray, fp2: np.ndarray) -> float:
     inter = np.sum(np.logical_and(fp1, fp2))
     union = np.sum(np.logical_or(fp1, fp2))
     return 1.0 if union == 0 else 1.0 - (inter / union)
+
+
+# ==========================================================
+# Fingerprint utility helpers
+# ==========================================================
+
+
+def fingerprint_bit_density(fp_df: pd.DataFrame) -> pd.Series:
+    """
+    Compute the fraction of non-zero (active) bits for each fingerprint row.
+
+    High bit density may indicate overly broad fingerprints; low density
+    may indicate sparse or very specific structures.
+
+    Parameters:
+        fp_df: DataFrame of binary fingerprint columns, as produced by
+               generate_fingerprints_dataframe().
+
+    Returns:
+        Series of bit density values in [0.0, 1.0], indexed like the input.
+
+    Example:
+        fp_df = generate_fingerprints_dataframe(df, smiles_col="SMILES_clean")
+        fp_cols = [c for c in fp_df.columns if c.startswith("MorganFP_")]
+        density = fingerprint_bit_density(fp_df[fp_cols])
+    """
+    return fp_df.mean(axis=1)
+
+
+def tanimoto_similarity_matrix(
+    smiles_list: List[str],
+    radius: int = 2,
+    n_bits: int = 2048,
+) -> pd.DataFrame:
+    """
+    Compute a pairwise Tanimoto similarity matrix for a list of SMILES strings.
+
+    Uses Morgan fingerprints for similarity calculation.
+    Invalid SMILES receive NaN in all corresponding rows and columns.
+
+    Parameters:
+        smiles_list: List of SMILES strings.
+        radius: Morgan fingerprint radius (default 2).
+        n_bits: Fingerprint bit length (default 2048).
+
+    Returns:
+        Square DataFrame of pairwise Tanimoto similarities.
+        Rows and columns are indexed by the input SMILES strings.
+
+    Example:
+        sim_matrix = tanimoto_similarity_matrix(["CCO", "c1ccccc1", "CC(=O)O"])
+    """
+    from rdkit.Chem import AllChem, DataStructs
+
+    n = len(smiles_list)
+    matrix = np.full((n, n), np.nan)
+
+    mols = [_smiles_to_mol(smi) for smi in smiles_list]
+    indexed_fps = []
+    for i, mol in enumerate(mols):
+        if mol is not None:
+            fp = AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=n_bits)
+            indexed_fps.append((i, fp))
+
+    for pos_i, (i, fp_i) in enumerate(indexed_fps):
+        sims = DataStructs.BulkTanimotoSimilarity(fp_i, [fp for _, fp in indexed_fps])
+        for pos_j, (j, _) in enumerate(indexed_fps):
+            matrix[i, j] = sims[pos_j]
+
+    return pd.DataFrame(matrix, index=smiles_list, columns=smiles_list)

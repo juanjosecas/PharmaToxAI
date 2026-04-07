@@ -1,0 +1,623 @@
+"""
+Database download module.
+
+Functions to retrieve compound datasets and bioactivity data from
+publicly available chemical databases via their REST APIs or direct downloads.
+
+Supported sources:
+- PubChem  (PUG-REST API:  https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest)
+- TDC      (Therapeutics Data Commons: https://tdcommons.ai)
+- ZINC     (ZINC20 REST API: https://zinc.docking.org)
+- EPA DSSTox (Figshare: https://epa.figshare.com)
+
+All functions return pandas DataFrames and raise ValueError on failure.
+Network requests use only Python standard-library modules (urllib, json).
+"""
+
+import json
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from io import StringIO
+from typing import Optional
+
+import pandas as pd
+
+
+# ─── PubChem ─────────────────────────────────────────────────────────────────
+
+_PUBCHEM_BASE_URL = "https://pubchem.ncbi.nlm.nih.gov/rest/pug"
+
+PUBCHEM_DEFAULT_PROPERTIES = [
+    "MolecularFormula",
+    "MolecularWeight",
+    "CanonicalSMILES",
+    "IsomericSMILES",
+    "IUPACName",
+    "XLogP",
+    "TPSA",
+    "HBondDonorCount",
+    "HBondAcceptorCount",
+    "RotatableBondCount",
+    "HeavyAtomCount",
+]
+
+
+def fetch_pubchem_compound_properties(
+    identifiers: list,
+    namespace: str = "name",
+    properties: Optional[list] = None,
+    request_delay: float = 0.2,
+) -> pd.DataFrame:
+    """
+    Fetch compound properties from the PubChem PUG-REST API.
+
+    Queries PubChem for each identifier in turn and collects the returned
+    compound property records into a single DataFrame.  Failed individual
+    lookups are silently skipped so that one bad entry does not abort the
+    whole batch.
+
+    Args:
+        identifiers: List of compound identifiers (names, SMILES, CIDs, …).
+        namespace: PubChem identifier type.
+                   Accepted values: 'name', 'smiles', 'cid', 'inchikey', 'inchi'.
+        properties: PubChem property names to retrieve.
+                    Uses PUBCHEM_DEFAULT_PROPERTIES when None.
+        request_delay: Seconds to wait between successive requests
+                       to respect PubChem rate limits (default 0.2 s).
+
+    Returns:
+        DataFrame where each row is one PubChem compound record.
+        A '_query' column records the original identifier used.
+        Returns an empty DataFrame when no records are found.
+
+    Raises:
+        ValueError: If identifiers is empty or namespace is not supported.
+    """
+    if not identifiers:
+        raise ValueError("identifiers must not be empty")
+
+    valid_namespaces = {"name", "smiles", "cid", "inchikey", "inchi"}
+    if namespace not in valid_namespaces:
+        raise ValueError(
+            f"namespace must be one of {sorted(valid_namespaces)}, got '{namespace}'"
+        )
+
+    if properties is None:
+        properties = PUBCHEM_DEFAULT_PROPERTIES
+
+    props_str = ",".join(properties)
+    records = []
+
+    for identifier in identifiers:
+        encoded = urllib.parse.quote(str(identifier), safe="")
+        url = (
+            f"{_PUBCHEM_BASE_URL}/compound/{namespace}/{encoded}"
+            f"/property/{props_str}/JSON"
+        )
+
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                data = json.loads(response.read().decode())
+            compounds = data.get("PropertyTable", {}).get("Properties", [])
+            for compound in compounds:
+                compound["_query"] = identifier
+                records.append(compound)
+        except (urllib.error.HTTPError, urllib.error.URLError):
+            # Individual lookup failures are skipped so that one bad
+            # identifier does not abort the whole batch.
+            pass
+        except Exception:
+            # Unexpected errors (JSON parse, encoding, …) are also skipped
+            # for the same reason: best-effort batch semantics.
+            pass
+
+        time.sleep(request_delay)
+
+    if not records:
+        return pd.DataFrame(columns=["_query"] + list(properties))
+
+    return pd.DataFrame(records)
+
+
+def fetch_pubchem_bioassay(
+    assay_id: int,
+    activity_outcome: Optional[str] = None,
+) -> pd.DataFrame:
+    """
+    Download bioactivity data for a PubChem BioAssay (AID).
+
+    Retrieves all activity records for the given assay from the PubChem
+    PUG-REST activities endpoint and returns them as a DataFrame.
+
+    Args:
+        assay_id: PubChem Assay ID (positive integer).
+        activity_outcome: Optional filter applied after download.
+                          Accepted values: 'Active', 'Inactive', 'Inconclusive'.
+                          Returns all outcomes when None.
+
+    Returns:
+        DataFrame with one row per tested substance.
+        Columns depend on the assay but typically include 'SID', 'CID',
+        'Bioactivity Outcome', and assay-specific readout columns.
+        Returns an empty DataFrame when the assay has no activity records.
+
+    Raises:
+        ValueError: If assay_id is not a positive integer, the assay is not
+                    found, or the HTTP request fails.
+    """
+    if not isinstance(assay_id, int) or assay_id <= 0:
+        raise ValueError("assay_id must be a positive integer")
+
+    url = f"{_PUBCHEM_BASE_URL}/assay/aid/{assay_id}/activities/JSON"
+
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            data = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        raise ValueError(
+            f"PubChem request failed for AID {assay_id}: HTTP {exc.code}"
+        ) from exc
+    except Exception as exc:
+        raise ValueError(
+            f"Failed to retrieve PubChem assay {assay_id}: {exc}"
+        ) from exc
+
+    activity_table = data.get("ActivityTable", {})
+    columns = activity_table.get("Columns", {}).get("Column", [])
+    rows = activity_table.get("Row", [])
+
+    if not columns or not rows:
+        return pd.DataFrame()
+
+    records = [dict(zip(columns, row.get("Cell", []))) for row in rows]
+    df = pd.DataFrame(records)
+
+    if activity_outcome is not None:
+        outcome_col = "Bioactivity Outcome"
+        if outcome_col in df.columns:
+            df = df[df[outcome_col] == activity_outcome].reset_index(drop=True)
+
+    return df
+
+
+def search_pubchem_by_name(
+    name: str,
+    max_records: int = 10,
+    properties: Optional[list] = None,
+) -> pd.DataFrame:
+    """
+    Search PubChem for compounds by name and return their properties.
+
+    Resolves the name to a list of PubChem CIDs and then fetches the
+    requested compound properties for each CID.
+
+    Args:
+        name: Compound name to search (e.g. 'aspirin', 'caffeine').
+        max_records: Maximum number of matching compounds to return.
+        properties: PubChem property names to retrieve.
+                    Uses PUBCHEM_DEFAULT_PROPERTIES when None.
+
+    Returns:
+        DataFrame with one row per matching compound.
+
+    Raises:
+        ValueError: If name is empty, the search request fails, or
+                    no compounds are found for the given name.
+    """
+    if not name:
+        raise ValueError("name must not be empty")
+
+    encoded_name = urllib.parse.quote(name, safe="")
+    url = (
+        f"{_PUBCHEM_BASE_URL}/compound/name/{encoded_name}"
+        f"/cids/JSON?MaxRecords={max_records}"
+    )
+
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            data = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        raise ValueError(
+            f"PubChem name search failed for '{name}': HTTP {exc.code}"
+        ) from exc
+    except Exception as exc:
+        raise ValueError(
+            f"PubChem name search failed for '{name}': {exc}"
+        ) from exc
+
+    cids = data.get("IdentifierList", {}).get("CID", [])[:max_records]
+
+    if not cids:
+        raise ValueError(f"No compounds found for name '{name}'")
+
+    return fetch_pubchem_compound_properties(
+        [str(cid) for cid in cids],
+        namespace="cid",
+        properties=properties,
+    )
+
+
+# ─── TDC (Therapeutics Data Commons) ─────────────────────────────────────────
+
+TDC_DATASET_CATALOG = {
+    "caco2_wang": {
+        "category": "ADME",
+        "description": "Caco-2 cell effective permeability (Wang et al.)",
+    },
+    "pampa_ncats": {
+        "category": "ADME",
+        "description": "PAMPA passive membrane permeability (NCATS)",
+    },
+    "hia_hou": {
+        "category": "ADME",
+        "description": "Human intestinal absorption (Hou et al.)",
+    },
+    "pgp_broccatelli": {
+        "category": "ADME",
+        "description": "P-glycoprotein inhibition (Broccatelli et al.)",
+    },
+    "bioavailability_ma": {
+        "category": "ADME",
+        "description": "Oral bioavailability (Ma et al.)",
+    },
+    "lipophilicity_astrazeneca": {
+        "category": "ADME",
+        "description": "Lipophilicity – AstraZeneca",
+    },
+    "aqueous_solubility_aqsoldb": {
+        "category": "ADME",
+        "description": "Aqueous solubility – AqSolDB",
+    },
+    "bbb_martins": {
+        "category": "ADME",
+        "description": "Blood-brain barrier permeability (Martins et al.)",
+    },
+    "ppbr_az": {
+        "category": "ADME",
+        "description": "Plasma protein binding rate – AstraZeneca",
+    },
+    "vdss_lombardo": {
+        "category": "ADME",
+        "description": "Volume of distribution at steady state (Lombardo et al.)",
+    },
+    "cyp2c19_veith": {
+        "category": "ADME",
+        "description": "CYP2C19 inhibition (Veith et al.)",
+    },
+    "cyp2d6_veith": {
+        "category": "ADME",
+        "description": "CYP2D6 inhibition (Veith et al.)",
+    },
+    "cyp3a4_veith": {
+        "category": "ADME",
+        "description": "CYP3A4 inhibition (Veith et al.)",
+    },
+    "cyp1a2_veith": {
+        "category": "ADME",
+        "description": "CYP1A2 inhibition (Veith et al.)",
+    },
+    "cyp2c9_veith": {
+        "category": "ADME",
+        "description": "CYP2C9 inhibition (Veith et al.)",
+    },
+    "half_life_obach": {
+        "category": "ADME",
+        "description": "Drug half-life in humans (Obach et al.)",
+    },
+    "clearance_hepatocyte_az": {
+        "category": "ADME",
+        "description": "Hepatocyte intrinsic clearance – AstraZeneca",
+    },
+    "clearance_microsome_az": {
+        "category": "ADME",
+        "description": "Microsomal intrinsic clearance – AstraZeneca",
+    },
+    "ld50_zhu": {
+        "category": "Toxicity",
+        "description": "Acute toxicity LD50 (Zhu et al.)",
+    },
+    "herg": {
+        "category": "Toxicity",
+        "description": "hERG potassium-channel blockade",
+    },
+    "ames": {
+        "category": "Toxicity",
+        "description": "AMES mutagenicity",
+    },
+    "dili": {
+        "category": "Toxicity",
+        "description": "Drug-induced liver injury",
+    },
+    "skin_reaction": {
+        "category": "Toxicity",
+        "description": "Clinical skin reaction",
+    },
+    "carcinogens_lagunin": {
+        "category": "Toxicity",
+        "description": "Carcinogenicity (Lagunin et al.)",
+    },
+    "tox21": {
+        "category": "Toxicity",
+        "description": "Tox21 multi-task toxicity challenge data",
+    },
+    "clintox": {
+        "category": "Toxicity",
+        "description": "ClinTox clinical-trial toxicity",
+    },
+}
+
+
+def list_tdc_datasets() -> list:
+    """
+    List all TDC datasets available through fetch_tdc_dataset.
+
+    Returns:
+        List of dicts, each with keys 'name', 'category', and 'description'.
+    """
+    return [
+        {"name": name, "category": meta["category"], "description": meta["description"]}
+        for name, meta in TDC_DATASET_CATALOG.items()
+    ]
+
+
+def fetch_tdc_dataset(
+    dataset_name: str,
+    split: Optional[str] = None,
+) -> pd.DataFrame:
+    """
+    Download a dataset from the Therapeutics Data Commons (TDC).
+
+    Requires the PyTDC package.  Install it with:
+        pip install PyTDC
+
+    Use list_tdc_datasets() to see all recognized dataset names.
+
+    Args:
+        dataset_name: TDC dataset identifier (case-insensitive).
+                      Examples: 'caco2_wang', 'ames', 'herg', 'ld50_zhu'.
+        split: Optional data partition to return ('train', 'valid', 'test').
+               Returns the full dataset when None.
+
+    Returns:
+        DataFrame with at least a 'Drug' column (SMILES strings) and a 'Y'
+        column (numeric or binary endpoint values).  Additional metadata
+        columns depend on the specific dataset.
+
+    Raises:
+        ImportError: If the PyTDC package is not installed.
+        ValueError: If dataset_name is not in the catalog, the split label is
+                    not found, or loading fails for any other reason.
+    """
+    try:
+        from tdc.single_pred import ADME, Tox  # noqa: F401
+    except ImportError as exc:
+        raise ImportError(
+            "The PyTDC package is required to download TDC datasets. "
+            "Install it with:  pip install PyTDC"
+        ) from exc
+
+    dataset_name_lower = dataset_name.lower()
+
+    if dataset_name_lower not in TDC_DATASET_CATALOG:
+        available = sorted(TDC_DATASET_CATALOG.keys())
+        raise ValueError(
+            f"Dataset '{dataset_name}' is not in the catalog. "
+            f"Call list_tdc_datasets() to see available names. "
+            f"Available: {available}"
+        )
+
+    category = TDC_DATASET_CATALOG[dataset_name_lower]["category"]
+
+    try:
+        if category == "ADME":
+            from tdc.single_pred import ADME as _ADME
+            loader = _ADME(name=dataset_name_lower)
+        elif category == "Toxicity":
+            from tdc.single_pred import Tox as _Tox
+            loader = _Tox(name=dataset_name_lower)
+        else:
+            raise ValueError(f"Unsupported TDC task category: {category}")
+
+        if split is not None:
+            splits = loader.get_split()
+            if split not in splits:
+                raise ValueError(
+                    f"Split '{split}' not found. "
+                    f"Available splits: {sorted(splits.keys())}"
+                )
+            return splits[split].reset_index(drop=True)
+
+        return loader.get_data().reset_index(drop=True)
+
+    except (ValueError, ImportError):
+        raise
+    except Exception as exc:
+        raise ValueError(
+            f"Failed to load TDC dataset '{dataset_name}': {exc}"
+        ) from exc
+
+
+# ─── ZINC ─────────────────────────────────────────────────────────────────────
+
+_ZINC_BASE_URL = "https://zinc.docking.org"
+
+ZINC_SUBSETS = {
+    "druglike": "Drug-like compounds (Lipinski-compliant)",
+    "approved": "FDA-approved drugs",
+    "in-vivo-only": "Compounds with in-vivo data only",
+    "biogenic": "Biogenic compounds (metabolites, natural products)",
+    "for-sale": "Commercially available compounds",
+    "clean-drug-like": "Clean drug-like subset (no reactive groups)",
+    "world": "Entire ZINC database",
+}
+
+
+def list_zinc_subsets() -> list:
+    """
+    List the ZINC database subsets supported by fetch_zinc_compounds.
+
+    Returns:
+        List of dicts with keys 'name' and 'description' for each subset.
+    """
+    return [
+        {"name": name, "description": desc}
+        for name, desc in ZINC_SUBSETS.items()
+    ]
+
+
+def fetch_zinc_compounds(
+    subset: str = "druglike",
+    max_records: int = 1000,
+    properties: Optional[list] = None,
+) -> pd.DataFrame:
+    """
+    Download compounds from the ZINC20 database.
+
+    Retrieves up to max_records compounds from the specified ZINC subset
+    using the ZINC20 CSV download endpoint.
+
+    Args:
+        subset: ZINC subset name.  Use list_zinc_subsets() to see options.
+                Default is 'druglike'.
+        max_records: Maximum number of compounds to retrieve.
+        properties: ZINC field names to include in the result.
+                    Defaults to ['smiles', 'zinc_id', 'mwt', 'logp', 'formula']
+                    when None.
+
+    Returns:
+        DataFrame with one row per compound.  Always includes at least the
+        SMILES column when it is available in the selected subset.
+
+    Raises:
+        ValueError: If subset is not recognised or the download fails.
+    """
+    if subset not in ZINC_SUBSETS:
+        raise ValueError(
+            f"Subset '{subset}' is not recognised. "
+            f"Call list_zinc_subsets() to see available subsets."
+        )
+
+    if properties is None:
+        properties = ["smiles", "zinc_id", "mwt", "logp", "formula"]
+
+    fields_str = "+".join(properties)
+    url = (
+        f"{_ZINC_BASE_URL}/substances/subsets/{subset}.csv"
+        f"?count={max_records}&fields={fields_str}"
+    )
+
+    try:
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "PharmaToxAI/0.1"}
+        )
+        with urllib.request.urlopen(req, timeout=60) as response:
+            content = response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        raise ValueError(
+            f"ZINC request failed for subset '{subset}': HTTP {exc.code}"
+        ) from exc
+    except Exception as exc:
+        raise ValueError(
+            f"Failed to download ZINC subset '{subset}': {exc}"
+        ) from exc
+
+    try:
+        df = pd.read_csv(StringIO(content))
+    except Exception as exc:
+        raise ValueError(f"Failed to parse ZINC response: {exc}") from exc
+
+    return df.head(max_records).reset_index(drop=True)
+
+
+def fetch_zinc_compound_by_id(zinc_id: str) -> dict:
+    """
+    Fetch a single compound from ZINC20 by its ZINC ID.
+
+    Args:
+        zinc_id: ZINC compound identifier (e.g. 'ZINC000000000001').
+                 Must start with 'ZINC' (case-insensitive).
+
+    Returns:
+        Dictionary with compound data as returned by the ZINC JSON endpoint.
+        Typical keys include 'smiles', 'zinc_id', 'mwt', 'logp', and 'formula'.
+
+    Raises:
+        ValueError: If zinc_id does not start with 'ZINC', the compound is not
+                    found, or the HTTP request fails.
+    """
+    if not zinc_id.upper().startswith("ZINC"):
+        raise ValueError(
+            "zinc_id must start with 'ZINC' (e.g. 'ZINC000000000001')"
+        )
+
+    url = f"{_ZINC_BASE_URL}/substances/{zinc_id.upper()}.json"
+
+    try:
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "PharmaToxAI/0.1"}
+        )
+        with urllib.request.urlopen(req, timeout=30) as response:
+            return json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        raise ValueError(
+            f"ZINC request failed for ID '{zinc_id}': HTTP {exc.code}"
+        ) from exc
+    except Exception as exc:
+        raise ValueError(
+            f"Failed to retrieve ZINC compound '{zinc_id}': {exc}"
+        ) from exc
+
+
+# ─── EPA DSSTox ───────────────────────────────────────────────────────────────
+
+_EPA_DSSTOX_FIGSHARE_URL = "https://figshare.com/ndownloader/files/10970930"
+
+
+def fetch_epa_dsstox(output_path: Optional[str] = None) -> pd.DataFrame:
+    """
+    Download the EPA DSSTox chemistry dashboard dataset from Figshare.
+
+    The dataset maps DSSTox substance identifiers (DTXSID) to CAS Registry
+    Numbers, chemical names, InChIKeys, and SMILES strings.
+
+    Source:
+        https://epa.figshare.com/articles/dataset/
+        Chemistry_Dashboard_Data_DSSTox_Identifiers_Mapped_to_CAS_Numbers_and_Names/5588566
+
+    Args:
+        output_path: Optional file path to save the downloaded data as CSV.
+                     When None the data is returned in memory only.
+
+    Returns:
+        DataFrame with EPA DSSTox chemical identity columns.
+
+    Raises:
+        ValueError: If the download or CSV parsing fails, or if saving to
+                    output_path fails.
+    """
+    try:
+        req = urllib.request.Request(
+            _EPA_DSSTOX_FIGSHARE_URL,
+            headers={"User-Agent": "PharmaToxAI/0.1"},
+        )
+        with urllib.request.urlopen(req, timeout=120) as response:
+            content = response.read().decode("utf-8", errors="replace")
+    except Exception as exc:
+        raise ValueError(f"Failed to download EPA DSSTox dataset: {exc}") from exc
+
+    try:
+        df = pd.read_csv(StringIO(content))
+    except Exception as exc:
+        raise ValueError(f"Failed to parse EPA DSSTox data: {exc}") from exc
+
+    if output_path is not None:
+        try:
+            df.to_csv(output_path, index=False)
+        except Exception as exc:
+            raise ValueError(
+                f"Failed to save EPA DSSTox data to '{output_path}': {exc}"
+            ) from exc
+
+    return df

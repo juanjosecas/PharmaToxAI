@@ -3,10 +3,10 @@ Feature generation utilities using RDKit, Mordred and PaDEL
 (descriptors + fingerprints).
 """
 
-from typing import Optional, List, TYPE_CHECKING
+import logging
 import numpy as np
 import pandas as pd
-import logging
+from typing import Optional, List, TYPE_CHECKING
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -88,6 +88,7 @@ def calculate_custom_descriptors(mol) -> dict:
     - formal charge aggregation
     - presence of quaternary ammonium groups
     - simple Lipinski/Veber-derived rules
+    - derived structural ratios and densities
 
     Returns:
         Dictionary {descriptor_name: value}
@@ -99,8 +100,19 @@ def calculate_custom_descriptors(mol) -> dict:
         raise ValueError("mol is None")
 
     n_atoms = mol.GetNumAtoms()
+    n_heavy = Lipinski.HeavyAtomCount(mol)
+    n_carbons = sum(a.GetAtomicNum() == 6 for a in mol.GetAtoms())
+    n_hetero = Lipinski.NumHeteroatoms(mol)
     n_aromatic = sum(a.GetIsAromatic() for a in mol.GetAtoms())
     total_charge = sum(a.GetFormalCharge() for a in mol.GetAtoms())
+    n_positive_atoms = sum(a.GetFormalCharge() > 0 for a in mol.GetAtoms())
+    n_negative_atoms = sum(a.GetFormalCharge() < 0 for a in mol.GetAtoms())
+    positive_charge = sum(
+        a.GetFormalCharge() for a in mol.GetAtoms() if a.GetFormalCharge() > 0
+    )
+    negative_charge = -sum(
+        a.GetFormalCharge() for a in mol.GetAtoms() if a.GetFormalCharge() < 0
+    )
 
     has_nr4 = any(
         a.GetAtomicNum() == 7 and a.GetFormalCharge() == 1 and a.GetDegree() == 4
@@ -111,13 +123,66 @@ def calculate_custom_descriptors(mol) -> dict:
     hba = Lipinski.NumHAcceptors(mol)
     tpsa = rdMolDescriptors.CalcTPSA(mol)
     rot = Lipinski.NumRotatableBonds(mol)
+    ring_count = Lipinski.RingCount(mol)
+    aromatic_rings = Lipinski.NumAromaticRings(mol)
+    aliphatic_rings = Lipinski.NumAliphaticRings(mol)
+    saturated_rings = Lipinski.NumSaturatedRings(mol)
+    logP_per_heavy = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / n_heavy if n_heavy else np.nan
+    logP_per_atom = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / n_atoms if n_atoms else np.nan
+    logS_per_heavy = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / n_heavy if n_heavy else np.nan
+    logS_per_atom = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / n_atoms if n_atoms else np.nan
+
+    logP_mw = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / rdMolDescriptors.CalcExactMolWt(mol) if rdMolDescriptors.CalcExactMolWt(mol) else np.nan
+    logS_mw = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / rdMolDescriptors.CalcExactMolWt(mol) if rdMolDescriptors.CalcExactMolWt(mol) else np.nan
+
+    logP_tpsa = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / tpsa if tpsa else np.nan
+    logS_tpsa = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / tpsa if tpsa else np.nan
+
+    logP_HBD = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / hbd if hbd else np.nan
+    logS_HBD = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / hbd if hbd else np.nan
+
+    def _safe_div(num, den):
+        return num / den if den else np.nan
 
     return {
-        "AromaticAtomFraction": n_aromatic / n_atoms if n_atoms else np.nan,
+        "AromaticAtomFraction": _safe_div(n_aromatic, n_atoms),
+        "HeavyAtomFraction": _safe_div(n_heavy, n_atoms),
+        "NumCarbonAtoms": n_carbons,
+        "NumAromaticAtoms": n_aromatic,
+        "CarbonAtomFraction": _safe_div(n_carbons, n_atoms),
+        "HeteroatomFraction": _safe_div(n_hetero, n_atoms),
+        "HeteroToCarbonRatio": _safe_div(n_hetero, n_carbons),
         "FormalChargeTotal": total_charge,
+        "FormalChargeAbs": positive_charge + negative_charge,
+        "NumPositiveAtoms": n_positive_atoms,
+        "NumNegativeAtoms": n_negative_atoms,
+        "NumChargedAtoms": n_positive_atoms + n_negative_atoms,
+        "FormalChargeDensity": _safe_div(total_charge, n_heavy),
+        "FormalChargeAbsDensity": _safe_div(positive_charge + negative_charge, n_heavy),
+        "PositiveChargeTotal": positive_charge,
+        "NegativeChargeTotal": negative_charge,
         "HasQuaternaryAmmonium": int(has_nr4),
-        "HBA_HBD_Ratio": hba / hbd if hbd else np.nan,
+        "HBA_HBD_Ratio": _safe_div(hba, hbd),
+        "HBA_HeteroFraction": _safe_div(hba, n_hetero),
+        "HBD_HeteroFraction": _safe_div(hbd, n_hetero),
+        "RotatableBondFraction": _safe_div(rot, n_heavy),
+        "TPSA_per_HeavyAtom": _safe_div(tpsa, n_heavy),
+        "RingDensity": _safe_div(ring_count, n_heavy),
+        "AromaticRingFraction": _safe_div(aromatic_rings, ring_count),
+        "AliphaticRingFraction": _safe_div(aliphatic_rings, ring_count),
+        "SaturatedRingFraction": _safe_div(saturated_rings, ring_count),
         "VeberViolation": int(rot > 10 or tpsa > 140),
+        "logP_per_HeavyAtom": logP_per_heavy,
+        "logP_per_Atom": logP_per_atom,
+        "logS_per_HeavyAtom": logS_per_heavy,
+        "logS_per_Atom": logS_per_atom,
+        "logP_MolecularWeight": logP_mw,
+        "logS_MolecularWeight": logS_mw,
+        "logP_TPSA": logP_tpsa,
+        "logS_TPSA": logS_tpsa,
+        "logP_HydrogenDonors": logP_HBD,
+        "logS_HydrogenDonors": logS_HBD,
+
     }
 
 
@@ -313,9 +378,9 @@ def calculate_mordred_dataframe(
         include_3d: bool = False,
         nproc: int = -1,
 ) -> pd.DataFrame:
-    from mordred import Calculator, descriptors
-    from rdkit import Chem
     import time
+    from rdkit import Chem
+    from mordred import Calculator, descriptors
 
     start_time = time.time()
 

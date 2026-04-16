@@ -314,6 +314,41 @@ def calculate_descriptors_dataframe(
     logger.info(f"RDKit descriptors calculated for {len(result)} molecules")
     return result
 
+def calculate_custom_descriptors_dataframe(
+    df: pd.DataFrame,
+    smiles_col: str = "SMILES",
+) -> pd.DataFrame:
+    """
+    Calculate only the custom 2D descriptors for all valid SMILES in a dataframe.
+
+    This is a lightweight option if you only want the additional custom descriptors
+    without the standard RDKit set.
+
+    Invalid SMILES are dropped. Row order is preserved for valid entries.
+
+    Returns:
+        DataFrame containing original columns plus custom descriptor features
+        for valid molecules only.
+    """
+
+    rows, idxs = [], []
+
+    for i, smi in enumerate(df[smiles_col]):
+        try:
+            mol = _smiles_to_mol(smi)
+            desc = calculate_custom_descriptors(mol) if mol is not None else None
+        except Exception:
+            desc = None
+
+        if desc is not None:
+            rows.append(desc)
+            idxs.append(i)
+
+    desc_df = pd.DataFrame(rows, index=idxs)
+    result = _merge_features(df.iloc[idxs].copy(), desc_df)
+
+    logger.info(f"Custom descriptors calculated for {len(result)} molecules")
+    return result
 
 # ==========================================================
 # Mordred

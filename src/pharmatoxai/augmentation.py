@@ -1,10 +1,17 @@
 """
 Data augmentation utilities for exploratory QSAR/QSPR experiments.
+
+Notes:
+    - The module reuses existing PharmaToxAI loaders, featurizers, splitters,
+      trainers, evaluators, and SHAP utilities.
+    - `smogn` is treated as an optional dependency. If it is not installed,
+      the module uses a deterministic sklearn-based fallback for regression
+      augmentation.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Iterable
 import numpy as np
 import pandas as pd
 from sklearn.mixture import GaussianMixture
@@ -23,6 +30,15 @@ from pharmatoxai.training import train_qsar_classification, train_qsar_regressio
 
 
 def _to_dataframe(X: Any) -> pd.DataFrame:
+    """
+    Convert feature-like input into a pandas DataFrame copy.
+
+    Parameters:
+        X: Feature input as DataFrame, Series, or array-like object.
+
+    Returns:
+        DataFrame with copied or converted feature values.
+    """
     if isinstance(X, pd.DataFrame):
         return X.copy()
 
@@ -33,6 +49,16 @@ def _to_dataframe(X: Any) -> pd.DataFrame:
 
 
 def _to_series(y: Any, name: str = "target") -> pd.Series:
+    """
+    Convert target-like input into a pandas Series copy.
+
+    Parameters:
+        y: Target input as Series or array-like object.
+        name: Name assigned when creating a new Series.
+
+    Returns:
+        Series copy from input data, or None when y is None.
+    """
     if y is None:
         return None
     if isinstance(y, pd.Series):
@@ -41,6 +67,15 @@ def _to_series(y: Any, name: str = "target") -> pd.Series:
 
 
 def _find_smiles_column(df: pd.DataFrame) -> str | None:
+    """
+    Return the first column whose name contains 'smiles' (case-insensitive).
+
+    Parameters:
+        df: DataFrame to inspect for a SMILES-like column name.
+
+    Returns:
+        Column name if found, otherwise None.
+    """
     smiles_columns = [col for col in df.columns if "smiles" in col.lower()]
     if not smiles_columns:
         return None
@@ -48,6 +83,15 @@ def _find_smiles_column(df: pd.DataFrame) -> str | None:
 
 
 def _detect_input_type(X: Any) -> str:
+    """
+    Detect whether input resembles SMILES data or numeric descriptors.
+
+    Parameters:
+        X: Input data to classify as SMILES-like or descriptor-like.
+
+    Returns:
+        "smiles" when input appears to contain SMILES, otherwise "descriptors".
+    """
     if isinstance(X, pd.DataFrame):
         if _find_smiles_column(X) is not None:
             return "smiles"
@@ -65,6 +109,16 @@ def _detect_input_type(X: Any) -> str:
 
 
 def _infer_task_type(y: pd.Series, default_task: str = "regression") -> str:
+    """
+    Infer task type from target values, defaulting to regression.
+
+    Parameters:
+        y: Target series used for task inference.
+        default_task: Fallback task when y is None.
+
+    Returns:
+        "classification" or "regression" based on target characteristics.
+    """
     if y is None:
         return default_task
     if not pd.api.types.is_numeric_dtype(y):
@@ -75,6 +129,16 @@ def _infer_task_type(y: pd.Series, default_task: str = "regression") -> str:
 
 
 def _extract_feature_matrix(df: pd.DataFrame, target_col: str) -> tuple[pd.DataFrame, pd.Series]:
+    """
+    Extract numeric descriptor features and target vector from a DataFrame.
+
+    Parameters:
+        df: DataFrame containing descriptors and target column.
+        target_col: Name of the target column.
+
+    Returns:
+        Tuple with numeric feature DataFrame and target Series.
+    """
     if target_col not in df.columns:
         raise ValueError(f"target_col '{target_col}' not found in dataset columns.")
 
@@ -88,7 +152,7 @@ def _extract_feature_matrix(df: pd.DataFrame, target_col: str) -> tuple[pd.DataF
     return X, y
 
 
-def augment_smiles_randomization(smiles_list, n_aug: int = 10) -> list[str]:
+def augment_smiles_randomization(smiles_list: Iterable[str], n_aug: int = 10) -> list[str]:
     """
     Expand a SMILES list by randomizing each molecular string with RDKit.
 
@@ -119,8 +183,8 @@ def augment_smiles_randomization(smiles_list, n_aug: int = 10) -> list[str]:
 
 
 def augment_descriptors_noise(
-    X,
-    y=None,
+    X: Any,
+    y: Any = None,
     sigma: float = 0.01,
     random_state: int = 42,
 ) -> tuple[pd.DataFrame, pd.Series | None]:
@@ -159,8 +223,8 @@ def augment_descriptors_noise(
 
 
 def augment_regression_smogn(
-    X,
-    y,
+    X: Any,
+    y: Any,
     enabled: bool = True,
     random_state: int = 42,
     quantile_low: float = 0.10,
@@ -259,8 +323,8 @@ def augment_regression_smogn(
 
 
 def augment_gmm_sampling(
-    X,
-    y,
+    X: Any,
+    y: Any,
     n_samples: int,
     n_components: int = 5,
     random_state: int = 42,
@@ -307,14 +371,17 @@ def augment_gmm_sampling(
     return X_augmented, y_augmented
 
 
-def apply_augmentation(X, y, config: dict) -> tuple[Any, Any]:
+def apply_augmentation(X: Any, y: Any, config: dict[str, Any]) -> tuple[Any, Any]:
     """
     Apply a selected augmentation method to SMILES or descriptor data.
 
     Parameters:
         X: Input data, either SMILES-like input or descriptor matrix.
         y: Target vector associated with X.
-        config: Augmentation configuration with `method` and `params`.
+        config: Augmentation configuration dictionary:
+            - method: "smiles" | "noise" | "smogn" | "gmm" | None
+            - params: dict with method-specific arguments
+            - enabled: optional boolean flag to disable augmentation
 
     Returns:
         Tuple `(X_aug, y_aug)` after augmentation, or original data when disabled.
@@ -384,14 +451,24 @@ def apply_augmentation(X, y, config: dict) -> tuple[Any, Any]:
     return X_aug, y_aug
 
 
-def run_augmentation_experiment(dataset, model, config: dict) -> dict:
+def run_augmentation_experiment(dataset: Any, model: Any, config: dict[str, Any]) -> dict[str, Any]:
     """
     Run a baseline vs augmented experiment with existing PharmaToxAI APIs.
 
     Parameters:
         dataset: Input dataset as file path or DataFrame.
-        model: Model specification as model type string or dict with model options.
-        config: Experiment configuration including target/split/augmentation options.
+        model: Model specification as:
+            - string model type, or
+            - dict with keys: model_type, train_params, task
+        config: Experiment configuration dictionary with optional keys:
+            - target_col: target column name
+            - smiles_col: SMILES column name
+            - task: "regression" | "classification"
+            - split: dict with test_size, random_state, n_bins, scaffold_col
+            - method: "smiles" | "noise" | "smogn" | "gmm" | None
+            - params: dict with augmentation parameters
+            - enabled: boolean to enable/disable augmentation
+            - compare_shap: boolean to compute SHAP for both models
 
     Returns:
         Dictionary with baseline and augmented metrics, models, and optional SHAP outputs.
@@ -453,11 +530,10 @@ def run_augmentation_experiment(dataset, model, config: dict) -> dict:
     print(f"[experiment] task={task} | model={model_type}")
     print(f"[experiment] train size={len(train_idx)} | test size={len(test_idx)}")
 
-    augmentation_method = (config.get("method"), config.get("params"), config.get("enabled"))
     augmentation_config = {
-        "method": augmentation_method[0],
-        "params": augmentation_method[1] or {},
-        "enabled": True if augmentation_method[2] is None else bool(augmentation_method[2]),
+        "method": config.get("method"),
+        "params": config.get("params") or {},
+        "enabled": True if config.get("enabled") is None else bool(config.get("enabled")),
     }
 
     if augmentation_config["method"] == "smiles":
@@ -572,4 +648,3 @@ def run_augmentation_experiment(dataset, model, config: dict) -> dict:
         },
         "shap": shap_results,
     }
-

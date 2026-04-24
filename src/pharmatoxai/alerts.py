@@ -3,7 +3,7 @@ Chemical alerts and simple rule-based flags.
 No modeling. No scoring. No magic.
 """
 
-from typing import Dict
+from typing import Dict, Any
 import numpy as np
 
 
@@ -543,6 +543,169 @@ def calculate_alerts(smiles: str) -> Dict[str, int] | None:
     alerts.update(structural_core_alerts(mol))
 
     return alerts
+
+
+# ============================================================
+# Additional drug-likeness filters
+# ============================================================
+
+
+def egan_violations(mol: "Chem.Mol") -> int:
+    """
+    Check Egan filter violations for oral bioavailability.
+
+    Rules (Egan et al., J. Med. Chem. 2000):
+        - TPSA <= 131.6 Å²
+        - LogP (Wildman-Crippen) <= 5.88
+
+    Returns 1 if any rule is violated, else 0.
+
+    Example:
+        v = egan_violations(mol)
+    """
+    from rdkit.Chem import MolSurf, Crippen
+
+    tpsa = MolSurf.TPSA(mol)
+    logp = Crippen.MolLogP(mol)
+    return int(tpsa > 131.6 or logp > 5.88)
+
+
+def ghose_violations(mol: "Chem.Mol") -> int:
+    """
+    Count Ghose filter violations for drug-likeness.
+
+    Rules (Ghose et al., J. Comb. Chem. 1999):
+        - LogP in [-0.4, 5.6]
+        - Molecular weight in [160, 480]
+        - Molar refractivity in [40, 130]
+        - Number of heavy atoms in [20, 70]
+
+    Returns the number of rules violated (0-4).
+
+    Example:
+        v = ghose_violations(mol)
+    """
+    from rdkit.Chem import Descriptors, Lipinski, Crippen
+
+    logp = Crippen.MolLogP(mol)
+    mw = Descriptors.MolWt(mol)
+    mr = Crippen.MolMR(mol)
+    n_atoms = Lipinski.HeavyAtomCount(mol)
+
+    violations = 0
+    if not (-0.4 <= logp <= 5.6):
+        violations += 1
+    if not (160 <= mw <= 480):
+        violations += 1
+    if not (40 <= mr <= 130):
+        violations += 1
+    if not (20 <= n_atoms <= 70):
+        violations += 1
+    return violations
+
+
+def drug_likeness_summary(mol: "Chem.Mol") -> Dict[str, Any]:
+    """
+    Compute a unified drug-likeness summary combining multiple rule sets.
+
+    Evaluates Lipinski, Veber, Egan, and Ghose rules for a single molecule.
+    A molecule passes the overall check if it has at most one Lipinski violation
+    and satisfies at least two of the three remaining filters (Veber, Egan, Ghose).
+
+    Parameters:
+        mol: RDKit Mol object.
+
+    Returns:
+        Dictionary with keys LipinskiViolations, VeberViolation, EganViolation,
+        GhoseViolations, and overall_pass (bool).
+
+    Example:
+        from rdkit import Chem
+        mol = Chem.MolFromSmiles("CC(=O)Oc1ccccc1C(=O)O")
+        summary = drug_likeness_summary(mol)
+        if summary["overall_pass"]:
+            print("Drug-like molecule")
+    """
+    lipinski_v = lipinski_violations(mol)
+    veber_v = veber_violation(mol)
+    egan_v = egan_violations(mol)
+    ghose_v = ghose_violations(mol)
+
+    secondary_passes = int(veber_v == 0) + int(egan_v == 0) + int(ghose_v == 0)
+    lipinski_ok = not np.isnan(lipinski_v) and lipinski_v <= 1
+    overall_pass = lipinski_ok and secondary_passes >= 2
+
+    return {
+        "LipinskiViolations": lipinski_v,
+        "VeberViolation": veber_v,
+        "EganViolation": egan_v,
+        "GhoseViolations": ghose_v,
+        "overall_pass": bool(overall_pass),
+    }
+
+
+def calculate_alerts_dataframe(
+    df: "pd.DataFrame",
+    smiles_col: str = "SMILES",
+) -> "pd.DataFrame":
+    """
+    Apply structural alert functions to each molecule in a DataFrame.
+
+    For each valid SMILES, computes Lipinski violations, Veber violation,
+    charge alerts, size alerts, and the total count of triggered SMARTS alerts.
+    Invalid SMILES receive NaN for all alert columns.
+
+    Parameters:
+        df: DataFrame containing a SMILES column.
+        smiles_col: Name of the column with SMILES strings.
+
+    Returns:
+        DataFrame indexed like the input with columns:
+        LipinskiViolations, VeberViolation, FormalChargeTotal,
+        HasQuaternaryAmmonium, HasMultipleCharges, TooHeavy_MW600,
+        TooManyHeavyAtoms_60, NumSmartsAlerts.
+
+    Example:
+        df_alerts = calculate_alerts_dataframe(df, smiles_col="SMILES_clean")
+        df_alerts["LipinskiViolations"].value_counts()
+    """
+    import pandas as pd
+    from rdkit import Chem
+
+    nan_row = {
+        "LipinskiViolations": np.nan,
+        "VeberViolation": np.nan,
+        "FormalChargeTotal": np.nan,
+        "HasQuaternaryAmmonium": np.nan,
+        "HasMultipleCharges": np.nan,
+        "TooHeavy_MW600": np.nan,
+        "TooManyHeavyAtoms_60": np.nan,
+        "NumSmartsAlerts": np.nan,
+    }
+
+    rows = []
+    for smi in df[smiles_col]:
+        mol = Chem.MolFromSmiles(smi) if isinstance(smi, str) else None
+        if mol is None:
+            rows.append(nan_row.copy())
+            continue
+
+        charge = charge_alerts(mol)
+        size = size_alerts(mol)
+        n_smarts = len(smarts_alerts(mol))
+
+        rows.append({
+            "LipinskiViolations": lipinski_violations(mol),
+            "VeberViolation": veber_violation(mol),
+            "FormalChargeTotal": charge["FormalChargeTotal"],
+            "HasQuaternaryAmmonium": charge["HasQuaternaryAmmonium"],
+            "HasMultipleCharges": charge["HasMultipleCharges"],
+            "TooHeavy_MW600": size["TooHeavy_MW600"],
+            "TooManyHeavyAtoms_60": size["TooManyHeavyAtoms_60"],
+            "NumSmartsAlerts": n_smarts,
+        })
+
+    return pd.DataFrame(rows, index=df.index)
 
 # def smarts_df(df, smiles_col: str) -> Dict[int, dict]:
 #     """

@@ -1979,3 +1979,411 @@ def explain_class_shap(
         "X_test_transformed": X_test_t,
         "is_pipeline": True,
     }
+
+
+# ============================================================
+# Plot utilities — regression
+# ============================================================
+
+
+def plot_predictions_vs_actual(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    title: str = "Predicted vs Actual",
+    figsize: tuple = (7, 7),
+) -> None:
+    """
+    Plot predicted values against actual values for regression evaluation.
+
+    Draws a diagonal identity line and annotates the R² score.
+
+    Parameters:
+        y_true: Array of true target values.
+        y_pred: Array of predicted values.
+        title: Plot title.
+        figsize: Figure size as (width, height).
+
+    Returns:
+        None (displays the plot).
+
+    Example:
+        plot_predictions_vs_actual(y_test, model.predict(X_test))
+    """
+    import matplotlib.pyplot as plt
+
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    r2 = r2_score(y_true, y_pred)
+
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.scatter(y_true, y_pred, alpha=0.5, s=30, color="steelblue", edgecolor="none")
+
+    min_val = min(y_true.min(), y_pred.min())
+    max_val = max(y_true.max(), y_pred.max())
+    ax.plot([min_val, max_val], [min_val, max_val], "r--", linewidth=1.5, label="Identity line")
+
+    ax.set_xlabel("Actual")
+    ax.set_ylabel("Predicted")
+    ax.set_title(f"{title}\nR² = {r2:.3f}")
+    ax.legend()
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_residuals(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    title: str = "Residuals vs Predicted",
+    figsize: tuple = (8, 5),
+) -> None:
+    """
+    Plot residuals (actual minus predicted) against predicted values.
+
+    Useful for diagnosing systematic bias and heteroscedasticity in regression models.
+
+    Parameters:
+        y_true: Array of true target values.
+        y_pred: Array of predicted values.
+        title: Plot title.
+        figsize: Figure size as (width, height).
+
+    Returns:
+        None (displays the plot).
+
+    Example:
+        plot_residuals(y_test, model.predict(X_test))
+    """
+    import matplotlib.pyplot as plt
+
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    residuals = y_true - y_pred
+
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.scatter(y_pred, residuals, alpha=0.5, s=30, color="steelblue", edgecolor="none")
+    ax.axhline(0, color="red", linestyle="--", linewidth=1.5)
+    ax.set_xlabel("Predicted")
+    ax.set_ylabel("Residual (Actual - Predicted)")
+    ax.set_title(title)
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+
+# ============================================================
+# Plot utilities — classification
+# ============================================================
+
+
+def plot_roc_curve(
+    y_true: np.ndarray,
+    y_proba: np.ndarray,
+    title: str = "ROC Curve",
+    figsize: tuple = (7, 6),
+) -> None:
+    """
+    Plot the ROC curve for binary classification.
+
+    Annotates the plot with AUC score and includes a random classifier baseline.
+
+    Parameters:
+        y_true: True binary labels.
+        y_proba: Predicted probabilities for the positive class.
+        title: Plot title.
+        figsize: Figure size as (width, height).
+
+    Returns:
+        None (displays the plot).
+
+    Example:
+        plot_roc_curve(y_test, model.predict_proba(X_test)[:, 1])
+    """
+    import matplotlib.pyplot as plt
+
+    fpr, tpr, _ = roc_curve(y_true, y_proba)
+    auc = roc_auc_score(y_true, y_proba)
+
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.plot(fpr, tpr, color="steelblue", linewidth=2, label=f"AUC = {auc:.3f}")
+    ax.plot([0, 1], [0, 1], "r--", linewidth=1.5, label="Random classifier")
+    ax.set_xlabel("False Positive Rate")
+    ax.set_ylabel("True Positive Rate")
+    ax.set_title(title)
+    ax.legend(loc="lower right")
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_precision_recall_curve(
+    y_true: np.ndarray,
+    y_proba: np.ndarray,
+    title: str = "Precision-Recall Curve",
+    figsize: tuple = (7, 6),
+) -> None:
+    """
+    Plot the precision-recall curve for binary classification.
+
+    Annotates the plot with the PR-AUC (Average Precision) score.
+
+    Parameters:
+        y_true: True binary labels.
+        y_proba: Predicted probabilities for the positive class.
+        title: Plot title.
+        figsize: Figure size as (width, height).
+
+    Returns:
+        None (displays the plot).
+
+    Example:
+        plot_precision_recall_curve(y_test, model.predict_proba(X_test)[:, 1])
+    """
+    import matplotlib.pyplot as plt
+
+    precision, recall, _ = precision_recall_curve(y_true, y_proba)
+    pr_auc = average_precision_score(y_true, y_proba)
+
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.plot(recall, precision, color="steelblue", linewidth=2, label=f"PR-AUC = {pr_auc:.3f}")
+    ax.set_xlabel("Recall")
+    ax.set_ylabel("Precision")
+    ax.set_title(title)
+    ax.legend(loc="upper right")
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_confusion_matrix_heatmap(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    labels: Optional[list] = None,
+    title: str = "Confusion Matrix",
+    figsize: tuple = (7, 6),
+) -> None:
+    """
+    Plot a confusion matrix as a color-coded heatmap with count annotations.
+
+    Parameters:
+        y_true: True class labels.
+        y_pred: Predicted class labels.
+        labels: List of class names for axis tick labels.
+                If None, labels are generated as Class_0, Class_1, etc.
+        title: Plot title.
+        figsize: Figure size as (width, height).
+
+    Returns:
+        None (displays the plot).
+
+    Example:
+        plot_confusion_matrix_heatmap(y_test, model.predict(X_test), labels=["Neg", "Pos"])
+    """
+    import matplotlib.pyplot as plt
+    import seaborn as sns
+
+    cm = confusion_matrix(y_true, y_pred)
+
+    if labels is None:
+        labels = [f"Class_{i}" for i in range(cm.shape[0])]
+
+    cm_df = pd.DataFrame(cm, index=labels, columns=labels)
+
+    fig, ax = plt.subplots(figsize=figsize)
+    sns.heatmap(cm_df, annot=True, fmt="d", cmap="Blues", linewidths=0.5, ax=ax)
+    ax.set_xlabel("Predicted")
+    ax.set_ylabel("Actual")
+    ax.set_title(title)
+    plt.tight_layout()
+    plt.show()
+
+
+# ============================================================
+# Plot utilities — Applicability Domain
+# ============================================================
+
+
+def plot_ad_distances(
+    ad_flags: pd.DataFrame,
+    thresholds: Dict[str, float],
+    figsize: tuple = (14, 4),
+) -> None:
+    """
+    Plot the distribution of AD distance metrics (T2, Mahalanobis D2, kNN).
+
+    Each metric is shown as a histogram with a vertical line at its calibrated threshold.
+    Use together with applicability_domain() output.
+
+    Parameters:
+        ad_flags: DataFrame returned by applicability_domain() or applicability_domain_flags(),
+                  containing columns T2, MD2, and kNN.
+        thresholds: Dict of calibrated thresholds returned by calibrate_ad_thresholds().
+        figsize: Figure size as (width, height).
+
+    Returns:
+        None (displays the plot).
+
+    Example:
+        ad_flags, thresholds, _ = applicability_domain(X_train, X_test)
+        plot_ad_distances(ad_flags, thresholds)
+    """
+    import matplotlib.pyplot as plt
+
+    metrics_info = [
+        ("T2", np.nanmax([thresholds.get("T2_emp", np.nan), thresholds.get("T2_theory", np.nan)]), "Hotelling T²"),
+        ("MD2", thresholds.get("MD2", np.nan), "Robust Mahalanobis D²"),
+        ("kNN", thresholds.get("KNN", np.nan), "Mean kNN Distance"),
+    ]
+
+    fig, axes = plt.subplots(1, 3, figsize=figsize)
+
+    for ax, (col, threshold, label) in zip(axes, metrics_info):
+        if col not in ad_flags.columns:
+            ax.set_visible(False)
+            continue
+        values = ad_flags[col].dropna()
+        ax.hist(values, bins=30, color="steelblue", alpha=0.7, edgecolor="none")
+        if not np.isnan(threshold):
+            ax.axvline(
+                threshold, color="red", linestyle="--", linewidth=2,
+                label=f"Threshold = {threshold:.2f}",
+            )
+            ax.legend(fontsize=9)
+        ax.set_xlabel(label)
+        ax.set_ylabel("Count")
+        ax.set_title(label)
+        ax.grid(alpha=0.3)
+
+    plt.tight_layout()
+    plt.show()
+
+
+def williams_plot(
+    X_train: pd.DataFrame,
+    y_train: np.ndarray,
+    X_test: pd.DataFrame,
+    y_test: np.ndarray,
+    y_pred_train: np.ndarray,
+    y_pred_test: np.ndarray,
+    pca_variance: float = 0.95,
+    figsize: tuple = (9, 7),
+) -> Dict[str, Any]:
+    """
+    Generate a Williams plot for QSAR Applicability Domain evaluation.
+
+    Plots leverage (h) on the x-axis versus standardized residuals on the y-axis.
+    Compounds with h > h* or |residual| > 2.5 are outside the applicability domain.
+    Falls back to PCA-projected space when the feature matrix is ill-conditioned.
+
+    Parameters:
+        X_train: Training feature matrix.
+        y_train: Training target values.
+        X_test: Test feature matrix.
+        y_test: True test target values.
+        y_pred_train: Model predictions on the training set.
+        y_pred_test: Model predictions on the test set.
+        pca_variance: Fraction of variance to retain in the PCA fallback (default 0.95).
+        figsize: Figure size as (width, height).
+
+    Returns:
+        Dictionary with keys:
+            - h_train: Leverage values for training molecules.
+            - h_test: Leverage values for test molecules.
+            - std_res_test: Standardized residuals for the test set.
+            - h_star: Critical leverage threshold (3 * (p + 1) / n).
+            - res_limit: Standardized residual threshold (fixed at 2.5).
+            - in_ad: Boolean array, True if test compound is inside the AD.
+
+    Example:
+        result = williams_plot(X_train, y_train, X_test, y_test, y_pred_train, y_pred_test)
+        print(f"Molecules inside AD: {result['in_ad'].sum()}")
+    """
+    import matplotlib.pyplot as plt
+    from sklearn.decomposition import PCA
+    from sklearn.preprocessing import StandardScaler
+    from numpy.linalg import LinAlgError
+
+    y_train_arr = np.asarray(y_train).ravel()
+    y_test_arr = np.asarray(y_test).ravel()
+    y_pred_train_arr = np.asarray(y_pred_train).ravel()
+    y_pred_test_arr = np.asarray(y_pred_test).ravel()
+
+    # Sanitize features: fill inf and NaN, drop near-constant columns
+    X_tr = X_train.copy().replace([np.inf, -np.inf], np.nan)
+    X_te = X_test.copy().replace([np.inf, -np.inf], np.nan)
+
+    median = X_tr.median()
+    X_tr = X_tr.fillna(median)
+    X_te = X_te.fillna(median)
+
+    keep = X_tr.var() > 1e-8
+    X_tr = X_tr.loc[:, keep]
+    X_te = X_te.loc[:, keep]
+
+    scaler = StandardScaler()
+    Xtr_scaled = scaler.fit_transform(X_tr)
+    Xte_scaled = scaler.transform(X_te)
+
+    # Attempt leverage in original (scaled) space; fall back to PCA if ill-conditioned
+    use_pca = False
+    try:
+        n_train, n_features = Xtr_scaled.shape
+        XTX_inv = np.linalg.pinv(Xtr_scaled.T @ Xtr_scaled, rcond=1e-10)
+        h_train = np.sum(Xtr_scaled @ XTX_inv * Xtr_scaled, axis=1)
+        h_test = np.sum(Xte_scaled @ XTX_inv * Xte_scaled, axis=1)
+    except (LinAlgError, ValueError, FloatingPointError):
+        use_pca = True
+
+    if use_pca:
+        pca = PCA(n_components=pca_variance, svd_solver="full")
+        Xtr_pca = pca.fit_transform(Xtr_scaled)
+        Xte_pca = pca.transform(Xte_scaled)
+        n_train, n_features = Xtr_pca.shape
+        XTX_inv = np.linalg.pinv(Xtr_pca.T @ Xtr_pca, rcond=1e-10)
+        h_train = np.sum(Xtr_pca @ XTX_inv * Xtr_pca, axis=1)
+        h_test = np.sum(Xte_pca @ XTX_inv * Xte_pca, axis=1)
+
+    rmse_train = np.sqrt(np.mean((y_train_arr - y_pred_train_arr) ** 2))
+    if rmse_train == 0:
+        rmse_train = 1.0
+    std_res_test = (y_test_arr - y_pred_test_arr) / rmse_train
+
+    h_star = 3 * (n_features + 1) / n_train
+    res_limit = 2.5
+    in_ad = (h_test <= h_star) & (np.abs(std_res_test) <= res_limit)
+
+    title_suffix = " (PCA space)" if use_pca else " (original space)"
+
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.scatter(
+        h_train, np.zeros_like(h_train),
+        c="lightgray", s=30, alpha=0.6, label="Training set", zorder=1,
+    )
+    ax.scatter(
+        h_test, std_res_test,
+        c="steelblue", s=60, edgecolor="black", linewidth=0.5,
+        label="Test set", zorder=2,
+    )
+    ax.axvline(h_star, color="red", ls="--", lw=2, label=f"h* = {h_star:.3f}")
+    ax.axhline(res_limit, color="red", ls="--", lw=2)
+    ax.axhline(-res_limit, color="red", ls="--", lw=2)
+    ax.fill_betweenx(
+        [-res_limit, res_limit], 0, h_star,
+        color="green", alpha=0.08, label="AD region",
+    )
+    ax.set_xlabel("Leverage $h_{ii}$")
+    ax.set_ylabel("Standardized Residuals")
+    ax.set_title(f"Williams Plot – QSAR AD{title_suffix}")
+    ax.legend()
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+    return {
+        "h_train": h_train,
+        "h_test": h_test,
+        "std_res_test": std_res_test,
+        "h_star": h_star,
+        "res_limit": res_limit,
+        "in_ad": in_ad,
+    }

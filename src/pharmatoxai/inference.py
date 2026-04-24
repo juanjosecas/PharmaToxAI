@@ -8,9 +8,9 @@ on new molecular data. Supports both regression and classification models.
 import os
 import json
 import joblib
-from typing import Dict, Any, Optional, Union, List, Tuple
 import numpy as np
 import pandas as pd
+from typing import Dict, Any, Optional, Union, List, Tuple
 
 
 def predict(
@@ -457,13 +457,13 @@ def _calculate_metrics(
     """
     from sklearn.metrics import (
         r2_score,
-        mean_squared_error,
-        mean_absolute_error,
+        f1_score,
+        recall_score,
+        roc_auc_score,
         accuracy_score,
         precision_score,
-        recall_score,
-        f1_score,
-        roc_auc_score,
+        mean_squared_error,
+        mean_absolute_error,
     )
     
     metrics = {}
@@ -1088,7 +1088,7 @@ def evaluate_ensemble(
         
         # Calculate ensemble metrics
         from sklearn.metrics import (
-            accuracy_score, precision_score, recall_score, f1_score
+            accuracy_score, precision_score, recall_score, f1_score,
         )
         
         n_classes = len(np.unique(y_test))
@@ -1117,7 +1117,7 @@ def evaluate_ensemble(
             }
         else:
             from sklearn.metrics import (
-                accuracy_score, precision_score, recall_score, f1_score
+                accuracy_score, precision_score, recall_score, f1_score,
             )
             individual_metrics[name] = {
                 "accuracy": accuracy_score(y_test, preds),
@@ -1276,3 +1276,37 @@ def load_and_predict_ensemble(
                     print(f"  {metric_name}: {value:.4f}")
     
     return result
+
+def search_tanimoto(model, X_new, top_n=5):
+    """
+    Search for the most similar training samples based on Tanimoto similarity.
+    
+    This function calculates the Tanimoto similarity between the input features
+    and the training samples used to train the model. It returns the top N
+    most similar samples along with their similarity scores.
+    
+    Args:
+        model: The trained model object (must have 'X_train' attribute)
+        X_new: Feature vector for which to find similar samples (1D array)
+        top_n: Number of top similar samples to return
+    Returns:
+        List of tuples containing (index, similarity_score) for the top N similar samples
+    """    
+    if not hasattr(model, "X_train"):
+        raise ValueError("Model does not have 'X_train' attribute for similarity search")
+    
+    X_train = model.X_train  # shape: (n_samples, n_features)
+    if X_new.ndim == 1:
+        X_new = X_new.reshape(1, -1)  # shape: (1, n_features)
+
+    # Calculate Tanimoto similarity    # Tanimoto similarity = (A . B) / (|A|^2 + |B|^2 - A . B)
+    dot_product = np.dot(X_train, X_new.T).flatten()  # shape: (n_samples,)
+    norm_train = np.sum(X_train ** 2, axis=1)  # shape: (n_samples,)
+    norm_new = np.sum(X_new ** 2)  # scalar
+    tanimoto_similarity = dot_product / (norm_train + norm_new - dot_product + 1e-10)  # shape: (n_samples,)
+
+    # Get top N similar samples
+    top_indices = np.argsort(tanimoto_similarity)[-top_n:][::-1]  # indices of top N samples
+    top_similarities = tanimoto_similarity[top_indices]  # similarity scores of top N samples
+
+    return list(zip(top_indices, top_similarities))

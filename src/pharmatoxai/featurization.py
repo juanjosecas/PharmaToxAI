@@ -3,10 +3,10 @@ Feature generation utilities using RDKit, Mordred and PaDEL
 (descriptors + fingerprints).
 """
 
-from typing import Optional, List, TYPE_CHECKING
+import logging
 import numpy as np
 import pandas as pd
-import logging
+from typing import Optional, List, TYPE_CHECKING
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -88,6 +88,7 @@ def calculate_custom_descriptors(mol) -> dict:
     - formal charge aggregation
     - presence of quaternary ammonium groups
     - simple Lipinski/Veber-derived rules
+    - derived structural ratios and densities
 
     Returns:
         Dictionary {descriptor_name: value}
@@ -99,8 +100,19 @@ def calculate_custom_descriptors(mol) -> dict:
         raise ValueError("mol is None")
 
     n_atoms = mol.GetNumAtoms()
+    n_heavy = Lipinski.HeavyAtomCount(mol)
+    n_carbons = sum(a.GetAtomicNum() == 6 for a in mol.GetAtoms())
+    n_hetero = Lipinski.NumHeteroatoms(mol)
     n_aromatic = sum(a.GetIsAromatic() for a in mol.GetAtoms())
     total_charge = sum(a.GetFormalCharge() for a in mol.GetAtoms())
+    n_positive_atoms = sum(a.GetFormalCharge() > 0 for a in mol.GetAtoms())
+    n_negative_atoms = sum(a.GetFormalCharge() < 0 for a in mol.GetAtoms())
+    positive_charge = sum(
+        a.GetFormalCharge() for a in mol.GetAtoms() if a.GetFormalCharge() > 0
+    )
+    negative_charge = -sum(
+        a.GetFormalCharge() for a in mol.GetAtoms() if a.GetFormalCharge() < 0
+    )
 
     has_nr4 = any(
         a.GetAtomicNum() == 7 and a.GetFormalCharge() == 1 and a.GetDegree() == 4
@@ -111,13 +123,66 @@ def calculate_custom_descriptors(mol) -> dict:
     hba = Lipinski.NumHAcceptors(mol)
     tpsa = rdMolDescriptors.CalcTPSA(mol)
     rot = Lipinski.NumRotatableBonds(mol)
+    ring_count = Lipinski.RingCount(mol)
+    aromatic_rings = Lipinski.NumAromaticRings(mol)
+    aliphatic_rings = Lipinski.NumAliphaticRings(mol)
+    saturated_rings = Lipinski.NumSaturatedRings(mol)
+    logP_per_heavy = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / n_heavy if n_heavy else np.nan
+    logP_per_atom = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / n_atoms if n_atoms else np.nan
+    logS_per_heavy = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / n_heavy if n_heavy else np.nan
+    logS_per_atom = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / n_atoms if n_atoms else np.nan
+
+    logP_mw = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / rdMolDescriptors.CalcExactMolWt(mol) if rdMolDescriptors.CalcExactMolWt(mol) else np.nan
+    logS_mw = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / rdMolDescriptors.CalcExactMolWt(mol) if rdMolDescriptors.CalcExactMolWt(mol) else np.nan
+
+    logP_tpsa = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / tpsa if tpsa else np.nan
+    logS_tpsa = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / tpsa if tpsa else np.nan
+
+    logP_HBD = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / hbd if hbd else np.nan
+    logS_HBD = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / hbd if hbd else np.nan
+
+    def _safe_div(num, den):
+        return num / den if den else np.nan
 
     return {
-        "AromaticAtomFraction": n_aromatic / n_atoms if n_atoms else np.nan,
+        "AromaticAtomFraction": _safe_div(n_aromatic, n_atoms),
+        "HeavyAtomFraction": _safe_div(n_heavy, n_atoms),
+        "NumCarbonAtoms": n_carbons,
+        "NumAromaticAtoms": n_aromatic,
+        "CarbonAtomFraction": _safe_div(n_carbons, n_atoms),
+        "HeteroatomFraction": _safe_div(n_hetero, n_atoms),
+        "HeteroToCarbonRatio": _safe_div(n_hetero, n_carbons),
         "FormalChargeTotal": total_charge,
+        "FormalChargeAbs": positive_charge + negative_charge,
+        "NumPositiveAtoms": n_positive_atoms,
+        "NumNegativeAtoms": n_negative_atoms,
+        "NumChargedAtoms": n_positive_atoms + n_negative_atoms,
+        "FormalChargeDensity": _safe_div(total_charge, n_heavy),
+        "FormalChargeAbsDensity": _safe_div(positive_charge + negative_charge, n_heavy),
+        "PositiveChargeTotal": positive_charge,
+        "NegativeChargeTotal": negative_charge,
         "HasQuaternaryAmmonium": int(has_nr4),
-        "HBA_HBD_Ratio": hba / hbd if hbd else np.nan,
+        "HBA_HBD_Ratio": _safe_div(hba, hbd),
+        "HBA_HeteroFraction": _safe_div(hba, n_hetero),
+        "HBD_HeteroFraction": _safe_div(hbd, n_hetero),
+        "RotatableBondFraction": _safe_div(rot, n_heavy),
+        "TPSA_per_HeavyAtom": _safe_div(tpsa, n_heavy),
+        "RingDensity": _safe_div(ring_count, n_heavy),
+        "AromaticRingFraction": _safe_div(aromatic_rings, ring_count),
+        "AliphaticRingFraction": _safe_div(aliphatic_rings, ring_count),
+        "SaturatedRingFraction": _safe_div(saturated_rings, ring_count),
         "VeberViolation": int(rot > 10 or tpsa > 140),
+        "logP_per_HeavyAtom": logP_per_heavy,
+        "logP_per_Atom": logP_per_atom,
+        "logS_per_HeavyAtom": logS_per_heavy,
+        "logS_per_Atom": logS_per_atom,
+        "logP_MolecularWeight": logP_mw,
+        "logS_MolecularWeight": logS_mw,
+        "logP_TPSA": logP_tpsa,
+        "logS_TPSA": logS_tpsa,
+        "logP_HydrogenDonors": logP_HBD,
+        "logS_HydrogenDonors": logS_HBD,
+
     }
 
 
@@ -249,6 +314,41 @@ def calculate_descriptors_dataframe(
     logger.info(f"RDKit descriptors calculated for {len(result)} molecules")
     return result
 
+def calculate_custom_descriptors_dataframe(
+    df: pd.DataFrame,
+    smiles_col: str = "SMILES",
+) -> pd.DataFrame:
+    """
+    Calculate only the custom 2D descriptors for all valid SMILES in a dataframe.
+
+    This is a lightweight option if you only want the additional custom descriptors
+    without the standard RDKit set.
+
+    Invalid SMILES are dropped. Row order is preserved for valid entries.
+
+    Returns:
+        DataFrame containing original columns plus custom descriptor features
+        for valid molecules only.
+    """
+
+    rows, idxs = [], []
+
+    for i, smi in enumerate(df[smiles_col]):
+        try:
+            mol = _smiles_to_mol(smi)
+            desc = calculate_custom_descriptors(mol) if mol is not None else None
+        except Exception:
+            desc = None
+
+        if desc is not None:
+            rows.append(desc)
+            idxs.append(i)
+
+    desc_df = pd.DataFrame(rows, index=idxs)
+    result = _merge_features(df.iloc[idxs].copy(), desc_df)
+
+    logger.info(f"Custom descriptors calculated for {len(result)} molecules")
+    return result
 
 # ==========================================================
 # Mordred
@@ -313,9 +413,9 @@ def calculate_mordred_dataframe(
         include_3d: bool = False,
         nproc: int = -1,
 ) -> pd.DataFrame:
-    from mordred import Calculator, descriptors
-    from rdkit import Chem
     import time
+    from rdkit import Chem
+    from mordred import Calculator, descriptors
 
     start_time = time.time()
 
@@ -495,6 +595,17 @@ def calculate_padel_dataframe(
 def generate_morgan_fingerprints(
     smiles: str, radius: int = 2, n_bits: int = 2048
 ) -> Optional[np.ndarray]:
+    """
+    Compute a binary Morgan fingerprint vector for a single SMILES string.
+
+    Args:
+        smiles: SMILES string of the molecule.
+        radius: Circular radius for the Morgan algorithm (default 2).
+        n_bits: Length of the bit vector (default 2048).
+
+    Returns:
+        Integer array of length n_bits, or None if the SMILES is invalid.
+    """
     from rdkit.Chem import AllChem
 
     mol = _smiles_to_mol(smiles)
@@ -509,6 +620,15 @@ def generate_morgan_fingerprints(
 
 
 def generate_maccs_fingerprints(smiles: str) -> Optional[np.ndarray]:
+    """
+    Compute a binary MACCS keys fingerprint vector for a single SMILES string.
+
+    Args:
+        smiles: SMILES string of the molecule.
+
+    Returns:
+        Integer array of length 167 (one bit per MACCS key), or None if the SMILES is invalid.
+    """
     from rdkit.Chem import AllChem
 
     mol = _smiles_to_mol(smiles)
@@ -527,27 +647,30 @@ def generate_fingerprints_dataframe(
     smiles_col: str = "SMILES",
     radius: int = 2,
     n_bits: int = 2048,
-    type: str = "morgan",
+    fp_type: str = "morgan",
 ) -> pd.DataFrame:
     """
     Generate binary molecular fingerprints for all valid SMILES
     in a dataframe.
 
-    Supported types:
-        - "morgan" : circular Morgan fingerprints
-        - "maccs"  : MACCS keys
+    Args:
+        df: DataFrame containing the SMILES column.
+        smiles_col: Name of the column with SMILES strings.
+        radius: Morgan radius (used only when fp_type is "morgan").
+        n_bits: Fingerprint bit length (used only when fp_type is "morgan").
+        fp_type: Fingerprint type to generate, either "morgan" or "maccs".
 
-    Invalid SMILES are removed.
+    Invalid SMILES are silently removed from the output.
 
     Returns:
-        DataFrame with original columns plus fingerprint bits.
+        DataFrame with original columns plus fingerprint bit columns.
     """
     fps, idxs = [], []
 
     for i, smi in enumerate(df[smiles_col]):
         fp = (
             generate_morgan_fingerprints(smi, radius, n_bits)
-            if type == "morgan"
+            if fp_type == "morgan"
             else generate_maccs_fingerprints(smi)
         )
         if fp is not None:
@@ -556,7 +679,7 @@ def generate_fingerprints_dataframe(
 
     cols = (
         [f"MorganFP_{i}" for i in range(n_bits)]
-        if type == "morgan"
+        if fp_type == "morgan"
         else [f"MACCS_{i}" for i in range(167)]
     )
 
@@ -576,3 +699,73 @@ def calculate_jaccard_distance(fp1: np.ndarray, fp2: np.ndarray) -> float:
     inter = np.sum(np.logical_and(fp1, fp2))
     union = np.sum(np.logical_or(fp1, fp2))
     return 1.0 if union == 0 else 1.0 - (inter / union)
+
+
+# ==========================================================
+# Fingerprint utility helpers
+# ==========================================================
+
+
+def fingerprint_bit_density(fp_df: pd.DataFrame) -> pd.Series:
+    """
+    Compute the fraction of non-zero (active) bits for each fingerprint row.
+
+    High bit density may indicate overly broad fingerprints; low density
+    may indicate sparse or very specific structures.
+
+    Parameters:
+        fp_df: DataFrame of binary fingerprint columns, as produced by
+               generate_fingerprints_dataframe().
+
+    Returns:
+        Series of bit density values in [0.0, 1.0], indexed like the input.
+
+    Example:
+        fp_df = generate_fingerprints_dataframe(df, smiles_col="SMILES_clean")
+        fp_cols = [c for c in fp_df.columns if c.startswith("MorganFP_")]
+        density = fingerprint_bit_density(fp_df[fp_cols])
+    """
+    return fp_df.mean(axis=1)
+
+
+def tanimoto_similarity_matrix(
+    smiles_list: List[str],
+    radius: int = 2,
+    n_bits: int = 2048,
+) -> pd.DataFrame:
+    """
+    Compute a pairwise Tanimoto similarity matrix for a list of SMILES strings.
+
+    Uses Morgan fingerprints for similarity calculation.
+    Invalid SMILES receive NaN in all corresponding rows and columns.
+
+    Parameters:
+        smiles_list: List of SMILES strings.
+        radius: Morgan fingerprint radius (default 2).
+        n_bits: Fingerprint bit length (default 2048).
+
+    Returns:
+        Square DataFrame of pairwise Tanimoto similarities.
+        Rows and columns are indexed by the input SMILES strings.
+
+    Example:
+        sim_matrix = tanimoto_similarity_matrix(["CCO", "c1ccccc1", "CC(=O)O"])
+    """
+    from rdkit.Chem import AllChem, DataStructs
+
+    n = len(smiles_list)
+    matrix = np.full((n, n), np.nan)
+
+    mols = [_smiles_to_mol(smi) for smi in smiles_list]
+    indexed_fps = []
+    for i, mol in enumerate(mols):
+        if mol is not None:
+            fp = AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=n_bits)
+            indexed_fps.append((i, fp))
+
+    for pos_i, (i, fp_i) in enumerate(indexed_fps):
+        sims = DataStructs.BulkTanimotoSimilarity(fp_i, [fp for _, fp in indexed_fps])
+        for pos_j, (j, _) in enumerate(indexed_fps):
+            matrix[i, j] = sims[pos_j]
+
+    return pd.DataFrame(matrix, index=smiles_list, columns=smiles_list)

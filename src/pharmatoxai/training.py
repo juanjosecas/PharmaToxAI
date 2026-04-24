@@ -6,7 +6,6 @@ Supports multiple models out-of-the-box with sensible defaults.
 """
 
 from __future__ import annotations
-from tracemalloc import start
 from typing import Any, Dict, List, Optional
 from datetime import datetime
 import os

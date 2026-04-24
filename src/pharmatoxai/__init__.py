@@ -15,6 +15,20 @@ from typing import Dict
 
 
 _EXPORTS: Dict[str, str] = {
+    # ── database_download ────────────────────────────────────────────────────
+    "fetch_pubchem_compound_properties": "pharmatoxai.database_download",
+    "fetch_pubchem_bioassay": "pharmatoxai.database_download",
+    "search_pubchem_by_name": "pharmatoxai.database_download",
+    "list_tdc_datasets": "pharmatoxai.database_download",
+    "fetch_tdc_dataset": "pharmatoxai.database_download",
+    "list_zinc_subsets": "pharmatoxai.database_download",
+    "fetch_zinc_compounds": "pharmatoxai.database_download",
+    "fetch_zinc_compound_by_id": "pharmatoxai.database_download",
+    "fetch_epa_dsstox": "pharmatoxai.database_download",
+    "PUBCHEM_DEFAULT_PROPERTIES": "pharmatoxai.database_download",
+    "TDC_DATASET_CATALOG": "pharmatoxai.database_download",
+    "ZINC_SUBSETS": "pharmatoxai.database_download",
+    # ── data_io ──────────────────────────────────────────────────────────────
     "detect_separator": "pharmatoxai.data_io",
     "load_csv_tsv": "pharmatoxai.data_io",
     "load_data": "pharmatoxai.data_io",

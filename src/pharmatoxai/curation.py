@@ -49,6 +49,20 @@ class PharmaToxCurator:
                     self._tauto.SetMaxTautomers(100)
 
     def curate(self, smiles: str) -> Optional[str]:
+        """
+        Standardize a single SMILES string using the configured curation pipeline.
+
+        Applies metal disconnection, fragment selection, bond normalization,
+        optional neutralization, optional tautomer canonicalization, hydrogen
+        removal, and stereo assignment in sequence.
+
+        Args:
+            smiles: Input SMILES string to curate.
+
+        Returns:
+            Canonical SMILES string after curation, or None if the input is
+            invalid or curation fails at any step.
+        """
         if not isinstance(smiles, str) or not smiles:
             return None
         try:
@@ -368,3 +382,98 @@ def remove_outliers(
 
 # Alias for backward compatibility
 stdsmi = standard_smiles
+
+
+# ============================================================
+# Chemical utility helpers
+# ============================================================
+
+
+def is_valid_smiles(smiles: str) -> bool:
+    """
+    Check whether a SMILES string can be parsed by RDKit.
+
+    Parameters:
+        smiles: SMILES string to validate.
+
+    Returns:
+        True if RDKit can parse the string into a valid molecule, False otherwise.
+
+    Example:
+        is_valid_smiles("CCO")      # True
+        is_valid_smiles("invalid")  # False
+    """
+    if not isinstance(smiles, str) or not smiles:
+        return False
+    mol = Chem.MolFromSmiles(smiles)
+    return mol is not None
+
+
+def smiles_to_inchikey(smiles: str) -> Optional[str]:
+    """
+    Convert a SMILES string to its InChIKey.
+
+    Parameters:
+        smiles: SMILES string of the molecule.
+
+    Returns:
+        InChIKey string, or None if the SMILES is invalid or conversion fails.
+
+    Example:
+        key = smiles_to_inchikey("CCO")
+    """
+    from rdkit.Chem.inchi import MolToInchiKey
+
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        return None
+    try:
+        return MolToInchiKey(mol)
+    except Exception:
+        return None
+
+
+def count_stereocenters(smiles: str) -> Optional[int]:
+    """
+    Count the number of atom stereocenters in a molecule.
+
+    Parameters:
+        smiles: SMILES string of the molecule.
+
+    Returns:
+        Integer number of stereocenters, or None if the SMILES is invalid.
+
+    Example:
+        n = count_stereocenters("C[C@@H](O)CC")  # 1
+    """
+    from rdkit.Chem import rdMolDescriptors
+
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        return None
+    try:
+        return rdMolDescriptors.CalcNumAtomStereoCenters(mol)
+    except Exception:
+        return None
+
+
+def detect_mixture(smiles: str) -> bool:
+    """
+    Detect whether a SMILES string represents a mixture or salt (multiple components).
+
+    A SMILES with a dot ('.') separator contains more than one disconnected fragment.
+
+    Parameters:
+        smiles: SMILES string to inspect.
+
+    Returns:
+        True if more than one component is present, False otherwise.
+        Returns False for invalid or empty input.
+
+    Example:
+        detect_mixture("[Na+].[Cl-]")  # True
+        detect_mixture("CCO")          # False
+    """
+    if not isinstance(smiles, str) or not smiles:
+        return False
+    return "." in smiles

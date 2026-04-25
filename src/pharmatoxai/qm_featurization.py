@@ -8,11 +8,11 @@ mirrors the simple functional style used by ``featurization.py``.
 
 from __future__ import annotations
 
-import json
-import logging
 import os
 import re
+import json
 import shutil
+import logging
 import subprocess
 from pathlib import Path
 from typing import Optional
@@ -97,35 +97,55 @@ def load_manual_smiles(smiles_list: list[str]) -> pd.DataFrame:
 
 def smiles_to_3d_mol(
     smiles: str,
-    random_seed: int = 123,
+    random_seed: int = 42,
     optimize: bool = True,
     max_iters: int = 500,
+    force_field: str = "MMFF94", # Opciones: "UFF", "MMFF94"
+    silence_warnings: bool = True
 ):
     """
-    Convert a SMILES string into an RDKit Mol with explicit H atoms and 3D coordinates.
-
-    Returns None if the SMILES is invalid or embedding fails.
+    Convierte SMILES a 3D con H explícitos. 
+    Soporta UFF y MMFF94 para manejar fallos de tipos de átomo/carga.
     """
-
-    from rdkit import Chem
+    from rdkit import Chem, rdBase
     from rdkit.Chem import AllChem
+
+    if silence_warnings:
+        rdBase.DisableLog('rdApp.warning')
 
     mol = _smiles_to_mol(smiles)
     if mol is None:
         return None
 
+    # 1. Hidrógenos explícitos: Crítico para el Force Field
     mol = Chem.AddHs(mol)
+    
+    # 2. Embedding con ETKDGv3
     params = AllChem.ETKDGv3()
     params.randomSeed = int(random_seed)
+    params.useSmallRingTorsions = True # Mejora para ciclos pequeños comunes en fármacos
 
     if AllChem.EmbedMolecule(mol, params) != 0:
+        logger.debug(f"Embedding falló para: {smiles}")
         return None
 
+    # 3. Optimización de geometría
     if optimize:
         try:
-            AllChem.UFFOptimizeMolecule(mol, maxIters=int(max_iters))
+            if force_field.upper() == "MMFF94":
+                # MMFF94 es más robusto para orgánicos con cargas
+                if AllChem.MMFFHasAllMoleculeParams(mol):
+                    AllChem.MMFFOptimizeMolecule(mol, maxIters=int(max_iters), mmffVariant="MMFF94")
+                else:
+                    logger.debug(f"MMFF94 no tiene parámetros para {smiles}. Reintentando con UFF.")
+                    AllChem.UFFOptimizeMolecule(mol, maxIters=int(max_iters))
+            else:
+                AllChem.UFFOptimizeMolecule(mol, maxIters=int(max_iters))
         except Exception as exc:
-            logger.debug(f"UFF optimization failed for {smiles}: {exc}")
+            logger.debug(f"Optimización {force_field} falló para {smiles}: {exc}")
+
+    if silence_warnings:
+        rdBase.EnableLog('rdApp.warning')
 
     return mol
 
@@ -162,6 +182,28 @@ def read_xyz_symbols(xyz_path: str | Path) -> list[str]:
 
     lines = xyz_path.read_text(encoding="utf-8").splitlines()[2:]
     return [line.split()[0] for line in lines if line.split()]
+
+
+def get_molecule_charge(mol) -> int:
+    """
+    Calculate the total formal charge of an RDKit Mol object.
+    
+    Sums the formal charges of all atoms in the molecule to determine
+    the net molecular charge. Returns 0 for neutral molecules.
+    
+    Parameters
+    ----------
+    mol : rdkit.Chem.Mol
+        RDKit molecule object.
+    
+    Returns
+    -------
+    int
+        Total formal charge of the molecule.
+    """
+    if mol is None:
+        return 0
+    return sum(atom.GetFormalCharge() for atom in mol.GetAtoms())
 
 
 # ==========================================================
@@ -212,8 +254,9 @@ def run_xtb_pipeline(
     smiles: str,
     job_name: str,
     work_root: str | Path = "xtb_runs",
-    charge: int = 0,
-    uhf: int = 0,
+    charge: Optional[int] = None,
+    uhf: Optional[int] = None,
+    force_field: str = "MMFF94",
     solvent: Optional[str] = None,
     gfn_level: int = 2,
     do_opt: bool = False,
@@ -230,6 +273,15 @@ def run_xtb_pipeline(
     ``do_opt=False`` follows the source notebook default because some xTB
     installations are less stable with ``--opt``. Single-point calculations
     still provide global electronic features and optional local properties.
+
+    If ``charge`` is not specified, it will be automatically detected from the
+    molecule's formal charges. Similarly, if ``uhf`` is not specified, it will
+    be set to 0 (default).
+
+    Solvents should be specified with xTB's ALPB keywords, e.g. "water", 
+    "acetonitrile", "methanol", etc. More details on xTB solvents can be 
+    found: https://xtb-docs.readthedocs.io/en/latest/gbsa.html
+
     """
 
     xtb_exe = find_xtb_executable(xtb_cmd)
@@ -244,9 +296,18 @@ def run_xtb_pipeline(
         os.environ["OMP_NUM_THREADS"] = str(n_threads)
         os.environ["MKL_NUM_THREADS"] = str(n_threads)
 
-    mol_3d = smiles_to_3d_mol(smiles)
+    mol_3d = smiles_to_3d_mol(smiles, random_seed=42, optimize=do_opt, force_field=force_field)
     if mol_3d is None:
         raise ValueError("Invalid SMILES or failed 3D embedding")
+
+    # Auto-detect charge if not specified
+    if charge is None:
+        charge = get_molecule_charge(mol_3d)
+        logger.debug(f"Auto-detected molecular charge: {charge}")
+
+    # Set default UHF if not specified
+    if uhf is None:
+        uhf = 0
 
     input_xyz = write_xyz_from_mol(mol_3d, job_dir / "input_rdkit.xyz")
     geometry_for_sp = input_xyz
@@ -806,11 +867,11 @@ def draw_atom_property_map(
     Draw a 2D atom property map in a notebook.
     """
 
-    import matplotlib.pyplot as plt
-    from IPython.display import Image, display
     from rdkit import Chem
+    import matplotlib.pyplot as plt
     from rdkit.Chem import rdDepictor
     from rdkit.Chem.Draw import rdMolDraw2D
+    from IPython.display import Image, display
 
     mol = Chem.MolFromSmiles(smiles)
     mol = Chem.RemoveHs(mol)

@@ -5,18 +5,18 @@ This module provides training functions for both regression and classification t
 Supports multiple models out-of-the-box with sensible defaults.
 """
 
-from __future__ import annotations
-from typing import Any, Dict, List, Optional
-from datetime import datetime
 import os
-import pickle
-import joblib
 import json
 import time
+import pickle
+import joblib
 import zipfile
 import subprocess
 import numpy as np
 import pandas as pd
+from datetime import datetime
+from __future__ import annotations
+from typing import Any, Dict, List, Optional
 
 import sklearn
 from scipy.stats import norm
@@ -608,12 +608,22 @@ def _apply_regression_rfe(
     rfe_min_features: int | None,
     max_features_cap: int | None,
     random_state: int,
+    manage_nan: str = "median",  # "mean", "median", "drop" or None
 ) -> tuple[pd.DataFrame, list[str], int, int, int]:
     """
     Apply external RFE for regression with explicit feature bounds.
     """
     from sklearn.feature_selection import RFE
     from sklearn.linear_model import Lasso, ElasticNet
+
+    if manage_nan == "median":
+        Xc = Xc.fillna(Xc.median())
+    elif manage_nan == "mean":
+        Xc = Xc.fillna(Xc.mean())
+    elif manage_nan == "drop":
+        Xc = Xc.dropna()
+    else: # fallback to dropping NaNs if no imputation method specified
+        Xc = Xc.dropna()
 
     if rfe_estimator == "lasso":
         rfe_base = Lasso(
@@ -701,10 +711,10 @@ def train_qsar_regression(
     rfe_estimator: str | None = None,  # "lasso" | "elasticnet" | None
     rfe_step: float = 0.1,
     rfe_min_features: int | None = None,
+    # manage NaNs in features: VarianceThreshold + model-specific handling (e.g. XGBoost puede manejar NaNs)
+    impute_nan: str = None,  # "mean", "median", or None
     # --- target ---
-    target_transform: str
-    | object
-    | None = None,  # string, sklearn transformer, or "auto"
+    target_transform: str | object | None = None,  # string, sklearn transformer, or "auto"
     # --- tuning ---
     tune: bool = True,
     search: str = "random",  # grid | random | none
@@ -754,6 +764,16 @@ def train_qsar_regression(
 
     if yc.empty:
         raise ValueError("All target values are NaN.")
+    
+    # Imputación de NaNs en features (opcional). Los modelos de boosting pueden manejar NaNs, pero otros no.
+    if impute_nan == "median":
+        Xc = Xc.fillna(Xc.median())
+    elif impute_nan == "mean":
+        Xc = Xc.fillna(Xc.mean())
+    elif impute_nan == "mode":
+        Xc = Xc.fillna(Xc.mode().iloc[0])
+    elif impute_nan is not None:
+        raise ValueError(f"Invalid impute_nan option: {impute_nan}. Use 'mean', 'median', 'mode', or None.")
 
     # ------------------------------------------------------------------
     # estimator base
@@ -1023,6 +1043,8 @@ def should_run_rfe(
     min_mean_abs_corr: float = 0.25,
     max_pca_var_90: int | None = None,
     sample_corr_cap: int = 300,
+    ignore_nan: bool = True,
+    impute_nan: str = "mean",  # "mean", "median", or None
     verbose: bool = True,
 ) -> bool:
     """
@@ -1047,6 +1069,19 @@ def should_run_rfe(
 
     if n == 0 or p == 0:
         raise ValueError("X vacío o sin columnas numéricas")
+    
+    # manejo de NaN: opcionalmente ignorar filas, o imputar con media (para correlación y PCA)
+    if ignore_nan:
+        Xc = Xc.dropna()
+    elif impute_nan:
+        if impute_nan == "mean":
+            Xc = Xc.fillna(Xc.mean())
+        elif impute_nan == "median":
+            Xc = Xc.fillna(Xc.median())
+        else:
+            raise ValueError("impute_nan debe ser 'mean' o 'median'")
+    else:
+        raise ValueError("Debe elegir ignore_nan o impute_nan para manejar NaN en RFE check")
 
     reasons = []
 
@@ -1118,6 +1153,7 @@ def cross_validate_model(
     kfold_shuffle: bool = True,
     return_train_score: bool = True,
     verbose: int = 1,
+    manage_nan: str = "median",  # "mean", "median", "drop" or None
     return_estimator: bool = True,
 ) -> Dict[str, pd.DataFrame]:
     """
@@ -1132,7 +1168,7 @@ def cross_validate_model(
         return_train_score: If True, return training scores
         verbose: Verbosity level
         return_estimator: If True, return fitted estimators
-
+        manage_nan: How to handle NaN values in the feature matrix
     Returns:
         Dict with summary, detailed results, and cv objects
 
@@ -1156,6 +1192,15 @@ def cross_validate_model(
 
     # if the cv is an integer, create a KFold with shuffling if specified
     from sklearn.model_selection import KFold, cross_validate
+
+    if manage_nan == "median":
+        X = X.fillna(X.median())
+    elif manage_nan == "mean":
+        X = X.fillna(X.mean())
+    elif manage_nan == "mode":
+        X = X.fillna(X.mode().iloc[0])
+    elif manage_nan is not None:
+        raise ValueError(f"Invalid manage_nan option: {manage_nan}. Use 'mean', 'median', 'mode', or None.")
 
     if isinstance(cv, int):
         cv = KFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42)

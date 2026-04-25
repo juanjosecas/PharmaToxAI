@@ -1,6 +1,6 @@
-from typing import Tuple
 import numpy as np
 import pandas as pd
+from typing import Tuple
 from sklearn.model_selection import train_test_split
 
 
@@ -92,8 +92,8 @@ def _get_scaffold(smiles: str) -> str | None:
     if smiles is None:
         return None
     try:
-        from rdkit.Chem.Scaffolds import MurckoScaffold
         from rdkit import Chem
+        from rdkit.Chem.Scaffolds import MurckoScaffold
 
         mol = Chem.MolFromSmiles(smiles)
         if mol is None:
@@ -282,8 +282,8 @@ def split_dataset(
             target_type="regression",
         )
     """
-    from typing import Tuple
     import pandas as pd
+    from typing import Tuple
     from sklearn.model_selection import train_test_split
 
     if "scaffold" in method and scaffold_col not in df.columns:
@@ -397,8 +397,8 @@ def tanimoto_distance(train_df, test_df, mol_col="mol", radius=2, n_bits=2048):
     Example:
         distances = tanimoto_distance(train_df, test_df, mol_col="mol")
     """
-    from rdkit.Chem import rdFingerprintGenerator
     from rdkit import DataStructs
+    from rdkit.Chem import rdFingerprintGenerator
     # 1. Instanciar el generador de fingerprints
     # Nota: el parámetro es 'fpSize', no 'nBits' en esta API
     gen = rdFingerprintGenerator.GetMorganGenerator(radius=radius, fpSize=n_bits)
@@ -416,3 +416,34 @@ def tanimoto_distance(train_df, test_df, mol_col="mol", radius=2, n_bits=2048):
         min_distances.append(1 - max(sims))
     
     return np.array(min_distances)
+
+# optimum number of bins for stratification
+# Regla de Freedman-DiaconisPara QSAR, donde la distribución de actividad suele ser no normal 
+# (muchos inactivos, pocos potentes), la regla de Freedman-Diaconis es superior a la raíz cuadrada 
+# porque usa el rango intercuartílico ($IQR$), siendo menos sensible a los outliers.
+
+def optimal_n_bins(y, method="auto", min_samples_per_bin=5, max_bins=10):
+    """
+    Calcula n_bins para estratificación en QSAR.
+    y: array-like con la variable blanco.
+    """
+    from scipy.stats import iqr
+    
+    n_samples = len(y)
+    
+    if isinstance(method, int):
+        return method
+
+    if method == "fd":  # Freedman-Diaconis
+        h = 2 * iqr(y) / (n_samples ** (1/3))
+        # Evitar división por cero si IQR es 0
+        n_bins = int(np.ceil((np.max(y) - np.min(y)) / h)) if h > 0 else 4
+    elif method == "sqrt":
+        n_bins = int(np.sqrt(n_samples))
+    elif method == "auto":
+        n_bins = n_samples // min_samples_per_bin
+    else:
+        return 4
+
+    # Clipping final para asegurar viabilidad en stratified splitting
+    return max(2, min(n_bins, max_bins))

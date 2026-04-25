@@ -2,34 +2,34 @@
 Model evaluation utilities including regression and classification metrics, and Applicability Domain (AD).
 """
 
-from typing import Dict, Tuple, Any, Optional
 import logging
 import numpy as np
 import pandas as pd
 from scipy import stats
 from scipy.stats import chi2
+from typing import Dict, Tuple, Any, Optional
 
 from sklearn.metrics import (
     r2_score,
-    mean_squared_error,
-    mean_absolute_error,
+    f1_score,
+    roc_curve,
+    recall_score,
+    roc_auc_score,
     accuracy_score,
     precision_score,
-    recall_score,
-    f1_score,
-    roc_auc_score,
-    balanced_accuracy_score,
     confusion_matrix,
-    classification_report,
-    roc_curve,
-    precision_recall_curve,
-    average_precision_score,
     matthews_corrcoef,
     cohen_kappa_score,
+    mean_squared_error,
+    mean_absolute_error,
+    classification_report,
+    precision_recall_curve,
+    balanced_accuracy_score,
+    average_precision_score,
 )
-from sklearn.preprocessing import StandardScaler
-from sklearn.neighbors import NearestNeighbors
 from sklearn.covariance import MinCovDet
+from sklearn.neighbors import NearestNeighbors
+from sklearn.preprocessing import StandardScaler
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +142,7 @@ def evaluate_model(
     model: Any,
     X: pd.DataFrame,
     y: pd.Series,
+    manage_nan: str = "median",  # "mean", "median", "mode" or None
 ) -> Dict[str, float]:
     """
     Evaluate a fitted model on a set.
@@ -149,6 +150,16 @@ def evaluate_model(
     Example:
         metrics = evaluate_model(model, X_test, y_test)
     """
+    # Imputación de NaNs en features (opcional). Los modelos de boosting pueden manejar NaNs, pero otros no.
+    if manage_nan == "mean":
+        X = X.fillna(X.mean())
+    elif manage_nan == "median":
+        X = X.fillna(X.median())
+    elif manage_nan == "mode":
+        X = X.fillna(X.mode().iloc[0])
+    elif manage_nan is not None:
+        raise ValueError(f"Invalid manage_nan option: {manage_nan}. Use 'mean', 'median', 'mode', or None.")
+
     if hasattr(model, 'predict'):
         y_pred = model.predict(X)
         return calculate_metrics(y.values, y_pred)
@@ -2179,8 +2190,8 @@ def plot_confusion_matrix_heatmap(
     Example:
         plot_confusion_matrix_heatmap(y_test, model.predict(X_test), labels=["Neg", "Pos"])
     """
-    import matplotlib.pyplot as plt
     import seaborn as sns
+    import matplotlib.pyplot as plt
 
     cm = confusion_matrix(y_true, y_pred)
 
@@ -2299,9 +2310,9 @@ def williams_plot(
         print(f"Molecules inside AD: {result['in_ad'].sum()}")
     """
     import matplotlib.pyplot as plt
+    from numpy.linalg import LinAlgError
     from sklearn.decomposition import PCA
     from sklearn.preprocessing import StandardScaler
-    from numpy.linalg import LinAlgError
 
     y_train_arr = np.asarray(y_train).ravel()
     y_test_arr = np.asarray(y_test).ravel()

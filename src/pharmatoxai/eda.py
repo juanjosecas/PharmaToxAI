@@ -3,18 +3,18 @@ Simple EDA utilities for QSAR/QSPR datasets.
 Inspection, summaries, correlations, projections, plots, scaffolds.
 """
 
-from collections import Counter
-from typing import Dict, List, Optional, Any, Iterable, Tuple
 import numpy as np
 import pandas as pd
+from collections import Counter
+from typing import Dict, List, Optional, Any, Iterable, Tuple
 
-import matplotlib.pyplot as plt
 import seaborn as sns
+import matplotlib.pyplot as plt
 
-from sklearn.preprocessing import StandardScaler
-from sklearn.decomposition import PCA
-from sklearn.cluster import KMeans
 from sklearn.manifold import TSNE
+from sklearn.cluster import KMeans
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
 
 
 # ============================================================
@@ -149,6 +149,28 @@ def target_summary(df: pd.DataFrame, target_col: str) -> Dict[str, Any]:
 # Variable inspection
 # ============================================================
 
+
+def determine_task_type(df, target_col, threshold=10):
+    """
+    Determina si la tarea es regresión o clasificación.
+    """
+    series = df[target_col].dropna()
+    unique_values = series.unique()
+    n_unique = len(unique_values)
+
+    # 1. Si hay pocos valores únicos, es clasificación (o regresión con muy poca resolución)
+    if n_unique <= threshold:
+        return "classification"  # is_regression = False
+
+    # 2. Si es float, verificar si realmente actúa como continuo
+    if series.dtype in (np.float32, np.float64):
+        # Si todos los valores son enteros (ej. 1.0, 2.0), evaluar cardinalidad
+        is_really_int = np.array_equal(unique_values, unique_values.astype(int))
+        if is_really_int and n_unique < threshold * 2:  # Margen para enteros
+            return "classification"
+        return "regression"
+
+    return "classification"
 
 def detect_variable_type(series: pd.Series) -> str:
     """
@@ -734,8 +756,8 @@ def get_scaffold(mol) -> str | None:
 
     """
     try:
-        from rdkit.Chem.Scaffolds import MurckoScaffold
         from rdkit import Chem
+        from rdkit.Chem.Scaffolds import MurckoScaffold
 
         scaffold = MurckoScaffold.GetScaffoldForMol(mol)
         if scaffold.GetNumAtoms() == 0:
@@ -1082,10 +1104,10 @@ def analyze_target_transformations(
         QuantileTransformer,
         FunctionTransformer,
     )
-    from scipy import stats
+    import warnings
     import numpy as np
     import pandas as pd
-    import warnings
+    from scipy import stats
 
     if transformations is None:
         transformations = [

@@ -186,7 +186,7 @@ def calculate_custom_descriptors(mol) -> dict:
     }
 
 
-def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
+def calculate_2d_descriptors(smiles: str, custom_descriptors: bool = False) -> Optional[dict]:
     """
     Calculate a curated subset of common 2D RDKit molecular descriptors
     for a single SMILES string.
@@ -205,11 +205,19 @@ def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
     """
 
     try:
+        from rdkit import Chem
+        from rdkit.Chem.AllChem import ComputeGasteigerCharges
         from rdkit.Chem import Descriptors, Lipinski, Crippen, MolSurf
 
         mol = _smiles_to_mol(smiles)
         if mol is None:
             return None
+        gasteiger_charges = ComputeGasteigerCharges(mol)
+        carges = [float(mol.GetAtomWithIdx(i).GetProp("_GasteigerCharge")) for i in range(mol.GetNumAtoms())]
+        max_charge = max(carges) if carges else 0.0
+        min_charge = min(carges) if carges else 0.0
+        mean_charge = np.mean(carges) if carges else 0.0
+        median_charge = np.median(carges) if carges else 0.0
 
         desc = {
             "MolWt": Descriptors.MolWt(mol),
@@ -228,13 +236,18 @@ def calculate_2d_descriptors(smiles: str) -> Optional[dict]:
             "LabuteASA": MolSurf.LabuteASA(mol),
             "NumHeteroatoms": Lipinski.NumHeteroatoms(mol),
             "FractionCsp3": Lipinski.FractionCSP3(mol),
-            "BertzCT": Descriptors.BertzCT(mol),
             "NumValenceElectrons": Descriptors.NumValenceElectrons(mol),
             "MolMR": Crippen.MolMR(mol),
             "ExactMolWt": Descriptors.ExactMolWt(mol),
-        }
+            "FormalCharge": Chem.GetFormalCharge(mol),
+            "MaxGasteigerCharge": max_charge,
+            "MinGasteigerCharge": min_charge,
+            "MeanGasteigerCharge": mean_charge,
+            "MedianGasteigerCharge": median_charge,
 
-        desc.update(calculate_custom_descriptors(mol))
+        }
+        if custom_descriptors:
+            desc.update(calculate_custom_descriptors(mol))
         return desc
 
     except Exception as exc:
@@ -279,37 +292,47 @@ def calculate_descriptors_dataframe(
     smiles_col: str = "SMILES",
     use_all_rdkit_descriptors: bool = False,
 ) -> pd.DataFrame:
-
     """
-    Calculate RDKit-based 2D molecular descriptors for all valid SMILES
-    in a dataframe.
-
-    Invalid SMILES are dropped. Row order is preserved for valid entries.
-
-    Args:
-        use_all_rdkit_descriptors:
-            If True, compute the full RDKit descriptor set.
-            If False, compute the curated subset plus custom descriptors.
-
-    Returns:
-        DataFrame containing original columns plus descriptor features
-        for valid molecules only.
+    Calculate RDKit-based 2D molecular descriptors. 
+    Limpia automáticamente filas que contengan el nombre de la columna como valor.
     """
- 
+    from rdkit import Chem
     rows, idxs = [], []
 
-    for i, smi in enumerate(df[smiles_col]):
+    # Iterar usando .items() para mantener el índice original de Pandas
+    for idx, smi in df[smiles_col].items():
+        # 1. Asegurar que smi sea un escalar. Si es una Serie por error, tomamos el primer valor.
+        val = smi.iloc[0] if isinstance(smi, pd.Series) else smi
+        
+        # 2. Check de nulidad y contenido literal
+        if pd.isna(val) or str(val).strip() == "" or str(val) == str(smiles_col):
+            continue
+
+        smi_str = str(val).strip()
+
+        # 3. Validación RDKit
+        mol = Chem.MolFromSmiles(smi_str)
+        if mol is None:
+            continue
+
+        # Cálculo de descriptores
         desc = (
             calculate_all_rdkit_2d_descriptors(smi)
             if use_all_rdkit_descriptors
             else calculate_2d_descriptors(smi)
         )
+        
         if desc is not None:
             rows.append(desc)
-            idxs.append(i)
+            idxs.append(idx)
+
+    if not rows:
+        logger.warning("No se pudieron calcular descriptores para ninguna molécula.")
+        return pd.DataFrame()
 
     desc_df = pd.DataFrame(rows, index=idxs)
-    result = _merge_features(df.iloc[idxs].copy(), desc_df)
+    # Usamos loc para garantizar que el merge sea sobre las filas que sobrevivieron
+    result = _merge_features(df.loc[idxs].copy(), desc_df)
 
     logger.info(f"RDKit descriptors calculated for {len(result)} molecules")
     return result
@@ -769,3 +792,81 @@ def tanimoto_similarity_matrix(
             matrix[i, j] = sims[pos_j]
 
     return pd.DataFrame(matrix, index=smiles_list, columns=smiles_list)
+
+
+def tanimoto_stats(df_matrix):
+    """
+    Calcula estadísticas descriptivas de una matriz de Tanimoto NxN.
+    Ignora la diagonal principal y el duplicado simétrico.
+    """
+    # Convertir a numpy para mayor velocidad
+    matrix = df_matrix.values
+    
+    # Extraer índices del triángulo superior (k=1 excluye la diagonal)
+    tri_idx = np.triu_indices_from(matrix, k=1)
+    
+    # Vector de similitudes únicas
+    tanimoto_values = matrix[tri_idx]
+    
+    stats = {
+        "mean": np.mean(tanimoto_values),
+        "median": np.median(tanimoto_values),
+        "std": np.std(tanimoto_values),
+        "min": np.min(tanimoto_values),
+        "max": np.max(tanimoto_values),
+        "n_pairs": len(tanimoto_values)
+    }
+    
+    return stats
+
+def plot_tanimoto_distribution(tanimoto_matrix, mfp_radius, mfp_bits, eda_path=None, prefix_file=None):
+    import seaborn as sns
+    # Extracción de datos (triángulo superior, sin diagonal)
+    import matplotlib.pyplot as plt
+    
+    vals = tanimoto_matrix.values
+    similarities = vals[np.triu_indices_from(vals, k=1)]
+    mean_similarity = np.mean(similarities)
+    median_similarity = np.median(similarities)
+
+    # Interpretación de diversidad
+    if mean_similarity < 0.2:
+        desc = "structurally diverse"
+    elif mean_similarity < 0.5:
+        desc = "moderate structural diversity"
+    else:
+        desc = "structurally similar"
+    
+    print(f"Average pairwise Tanimoto similarity: {mean_similarity:.4f}")
+    print(f"Median pairwise Tanimoto similarity: {median_similarity:.4f}")
+    print(f"The dataset is {desc}.")
+
+    # Visualización
+    plt.figure(figsize=(7, 5))
+    sns.histplot(
+        similarities,
+        bins=50,
+        kde=True,
+        color="#2c7fb8",
+        edgecolor="white",
+        linewidth=0.5,
+        alpha=0.8,
+    )
+    
+    # Líneas de referencia
+    plt.axvline(mean_similarity, color="red", linestyle="--", 
+                label=f"Median: {median_similarity:.4f}")
+    plt.axvline(0.2, color="green", linestyle=":", 
+                label="Diversity Threshold (0.2)")
+
+    plt.title(f"Pairwise Tanimoto (r={mfp_radius}, bits={mfp_bits})", 
+              fontsize=14, fontweight="bold")
+    plt.xlabel("Tanimoto Similarity", fontsize=12)
+    plt.ylabel("Frequency", fontsize=12)
+    plt.legend()
+    plt.grid(True, alpha=0.15, linestyle="--")
+    
+    plt.tight_layout()
+    if eda_path and prefix_file:
+        plt.savefig(f"{eda_path}/{prefix_file}_tanimoto_hist.png", dpi=150)
+    plt.show()

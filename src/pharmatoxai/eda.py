@@ -303,7 +303,7 @@ def plot_correlation_matrix(corr: pd.DataFrame, figsize=(8, 7), *kwargs) -> None
 
 def run_pca(
     X: pd.DataFrame,
-    n_components: int = 3,
+    n_components: int = 4,
     scaler: str | None = "standar",
     correct_nan: bool = True,
     var_threshold: float = 1e-8,

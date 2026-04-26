@@ -216,6 +216,7 @@ def compute_ad_distance(
     X_train: pd.DataFrame,
     X_new: pd.DataFrame,
     threshold: float | None = None,
+    manage_nans: str = "median", # "mean", "median", "drop", "mode", "zero"
 ) -> dict[str, Any]:
     """Compute nearest-neighbor distance applicability-domain flags."""
     X_train_df = pd.DataFrame(X_train)
@@ -227,7 +228,34 @@ def compute_ad_distance(
 
     if len(X_train_df) < 1:
         raise ValueError("X_train must contain at least one row")
-
+    
+    # we need to manage NaNs before fitting NearestNeighbors, otherwise it will fail. We can impute them with the mean/median/mode/zero or drop those samples. For simplicity, we'll just drop them here, but in a real implementation you might want to be more sophisticated.
+    if manage_nans == "mean":
+        from sklearn.impute import SimpleImputer
+        imputer = SimpleImputer(strategy="mean")
+        X_train_scaled = imputer.fit_transform(X_train_scaled)
+        X_new_scaled = imputer.transform(X_new_scaled)
+    elif manage_nans == "median":
+        from sklearn.impute import SimpleImputer
+        imputer = SimpleImputer(strategy="median")
+        X_train_scaled = imputer.fit_transform(X_train_scaled)
+        X_new_scaled = imputer.transform(X_new_scaled)
+    elif manage_nans == "mode":
+        from sklearn.impute import SimpleImputer
+        imputer = SimpleImputer(strategy="most_frequent")
+        X_train_scaled = imputer.fit_transform(X_train_scaled)
+        X_new_scaled = imputer.transform(X_new_scaled)
+    elif manage_nans == "zero":
+        X_train_scaled = np.nan_to_num(X_train_scaled, nan=0.0)
+        X_new_scaled = np.nan_to_num(X_new_scaled, nan=0.0)
+    elif manage_nans == "drop":
+        train_mask = ~np.isnan(X_train_scaled).any(axis=1)
+        new_mask = ~np.isnan(X_new_scaled).any(axis=1)
+        X_train_scaled = X_train_scaled[train_mask]
+        X_new_scaled = X_new_scaled[new_mask]
+    else:
+        raise ValueError(f"Invalid manage_nans option: {manage_nans}")
+    
     n_train_neighbors = min(2, len(X_train_df))
     nn = NearestNeighbors(n_neighbors=n_train_neighbors)
     nn.fit(X_train_scaled)
@@ -419,3 +447,72 @@ def export_qmrf(report_dict: dict[str, Any], path: str | Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as f:
         json.dump(_json_safe(report_dict), f, indent=2, ensure_ascii=False)
+
+# export json to word or pdf
+def generate_word_report(data, filename="report.docx"):
+    import json
+    from docx import Document
+    from docx.shared import Inches
+    doc = Document()
+    
+    # Encabezado principal
+    doc.add_heading(f"QSAR Model Report: {data['metadata']['model_name']}", 0)
+    
+    # Sección 1: Metadatos
+    doc.add_heading('1. Metadata', level=1)
+    meta = data['metadata']
+    p = doc.add_paragraph()
+    p.add_run(f"Endpoint: ").bold = True
+    p.add_run(meta['endpoint'])
+    p.add_run(f"\nSoftware: ").bold = True
+    p.add_run(f"{meta['software']} v{meta['software_version']}")
+    
+    # Sección 2: Performance (Tabla)
+    doc.add_heading('2. Validation Metrics', level=1)
+    metrics = data['validation']
+    table = doc.add_table(rows=1, cols=2)
+    table.style = 'Table Grid'
+    hdr_cells = table.rows[0].cells
+    hdr_cells[0].text = 'Metric'
+    hdr_cells[1].text = 'Value'
+    
+    for metric, value in metrics.items():
+        row_cells = table.add_row().cells
+        row_cells[0].text = str(metric)
+        row_cells[1].text = f"{value:.4f}"
+
+    # Sección 3: Interpretability
+    doc.add_heading('3. Top Descriptors (SHAP)', level=1)
+    for item in data['interpretability']['feature_importance'][:5]:
+        doc.add_paragraph(f"{item['feature']}: {item['mean_abs_shap']:.6f}", style='List Bullet')
+
+    doc.save(filename)
+
+def generate_txt_report(data, filename="report.txt"):
+    with open(filename, 'w', encoding='utf-8') as f:
+        f.write(f"REPORT: {data['metadata']['model_name']}\n")
+        f.write("="*40 + "\n")
+        f.write(f"Date: {data['metadata']['date']}\n")
+        f.write(f"Endpoint: {data['metadata']['endpoint']}\n\n")
+        
+        f.write("VALIDATION METRICS:\n")
+        f.write("-" * 20 + "\n")
+        for k, v in data['validation'].items():
+            f.write(f"{k:12}: {v:.4f}\n")
+            
+        f.write("\nAPPLICABILITY DOMAIN:\n")
+        f.write(f"Fraction in AD: {data['applicability_domain']['fraction_in_ad']:.2%}\n")
+
+def convert_qmrf_to_doc(json_path, output_doc=["report.docx", "report.txt"]):
+    with open(json_path, 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    # detectar si es una lista o un string
+    if isinstance(output_doc, str):
+        output_doc = [output_doc]
+    for doc in output_doc:
+        if doc.endswith('.docx'):
+            generate_word_report(data, filename=doc)
+        elif doc.endswith('.txt'):
+            generate_txt_report(data, filename=doc)
+        else:
+            print(f"Unsupported output format for {doc}, skipping.")

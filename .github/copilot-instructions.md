@@ -17,12 +17,15 @@ GLOBAL RULES (MANDATORY)
 DEPENDENCIES
 
 - Use ONLY existing project dependencies.
-- Do NOT add new libraries.
+- Unless a new function needs a specific dependency, do NOT add new libraries.
 - Do NOT suggest alternative frameworks or tools.
+- If a function can be replaced with an already existing one in the codebase, prefer that over introducing new implementations.
+- Always check for existing utilities in the codebase before suggesting new ones.
+- Always check if all the external new added dependencies are already in the `requirements.txt` file, if not, add them.
 
 CODE STYLE
 
-- Write readable, boring, linear code.
+- Write readable, boring, human linear code.
 - No metaprogramming.
 - No hidden state.
 - No implicit defaults beyond those explicitly stated.
@@ -157,6 +160,8 @@ train_idx, test_idx, train_df, test_df = stratified_split(df_feat, target_col='A
 - Never alter SMILES/molecule columns silently; chemistry-changing operations must be explicit and documented.
 - Descriptor calculations must be deterministic — preserve RNG seeds where used.
 - For final validation prefer `scaffold_split` to avoid data leakage from scaffold sharing.
+- When creating a function that uses models that dont manage NaNs (e.g. XGBoost), ensure it handles NaNs explicitly (e.g. imputation or error) rather than silently failing or producing NaN outputs. By adding options like manage_nans="median" with options like "drop" (droping the row sample), "median", "mean", "zero"
+
 
 ## 6) Tests & notebooks
 
@@ -168,6 +173,7 @@ train_idx, test_idx, train_df, test_df = stratified_split(df_feat, target_col='A
 - Propose a brief plan before edits in PR description or commit message.
 - Modify only explicitly requested files or a narrowly scoped set; avoid wide refactors.
 - Keep changes minimal, well-documented, and backward compatible.
+- Do not introduce new dependencies or abstractions without explicit instruction.
 
 ## 8) Key files to inspect when onboarding
 

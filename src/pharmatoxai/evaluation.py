@@ -1658,8 +1658,14 @@ def explain_with_shap(
     feature_names: list | None = None,
     sample_size: int = 100,
     max_display: int = 20,
-    plot_types: list = ["summary", "bar", "waterfall"],
+    plot_types: list = ["summary", "bar", "waterfall", "beeswarm", "violin"],
     n_samples_waterfall: int = 3,
+    figsize: tuple = (12, 8),
+    font_size: int = 12,
+    title_size: int = 14,
+    label_size: int = 12,
+    cmap: str = "viridis", # "magma", "plasma", "coolwarm", "RdBu", "viridis", etc. depending on plot type
+    save_path: str | None = None,
 ):
     """
     Generate SHAP explanations for regression or classification models (supports sklearn, pipelines and wrapped regressors).
@@ -1673,8 +1679,28 @@ def explain_with_shap(
         feature_names: list of feature names
         sample_size: number of background samples for SHAP
         max_display: number of top features to display
-        plot_types: ["summary", "bar", "waterfall"]
+        plot_types: ["summary", "bar", "waterfall", "beeswarm", "violin"]
         n_samples_waterfall: number of samples to visualize individually
+        figsize: tuple = (12, 8)
+        font_size: int = 12
+        title_size: int = 14
+        label_size: int = 12
+        cmap: str = "viridis" (color map for plots)
+        save_path: str | None = None (path to save plots, if None they will be shown)
+    Full list of plots available in SHAP: https://shap.readthedocs.io/en/latest/api.html#plots
+
+    shap.plots.bar(shap_values[, max_display, ...]) Create a bar plot of a set of SHAP values.
+    shap.plots.waterfall(shap_values[, ...]) Plots an explanation of a single prediction as a waterfall plot.
+    shap.plots.scatter(shap_values, color, hist) Create a SHAP dependence scatter plot, optionally colored by an interaction feature.
+    shap.plots.heatmap(shap_values[, ...]) Create a heatmap plot of a set of SHAP values.
+    shap.plots.force(base_value[, shap_values, ...]) Visualize the given SHAP values with an additive force layout.
+    shap.plots.partial_dependence(ind, model, data) A basic partial dependence plot function.
+    shap.plots.decision(base_value, shap_values) Visualize model decisions using cumulative SHAP values.
+    shap.plots.embedding(ind, shap_values[, ...])  Use the SHAP values as an embedding which we project to 2D for visualization.
+    shap.plots.beeswarm(shap_values[, ...]) Create a SHAP beeswarm plot, colored by feature values when they are provided.
+    shap.plots.violin(shap_values[, features, ...]) Create a SHAP violin plot, colored by feature values when they are provided.
+
+
     """
     import shap
     import numpy as np
@@ -1765,48 +1791,85 @@ def explain_with_shap(
 
     # --- Normalize SHAP output shape ---
     if isinstance(shap_values, list):
-        shap_values = shap_values[0]
+        sv = shap_values[1] if len(shap_values) > 1 else shap_values[0]
+        ev = explainer.expected_value[1] if isinstance(explainer.expected_value, (list, np.ndarray)) else explainer.expected_value
+    else:
+        sv = shap_values
+        ev = explainer.expected_value
 
-    print(f"\n SHAP computation complete. Shape: {np.array(shap_values).shape}")
+    # Crear objeto centralizado para todos los plots
+    exp = shap.Explanation(
+        values=sv,
+        base_values=ev,
+        data=X_test_t[:len(sv)], # Sincronizar tamaño por si usaste sample_size
+        feature_names=feature_names
+    )
 
     # ==========================================================
-    # STEP 4. Visualization
+    # STEP 4. Visualization (Optimized)
     # ==========================================================
-    if "summary" in plot_types:
-        print(" Generating SHAP Summary (Beeswarm)...")
-        shap.summary_plot(
-            shap_values,
-            X_test_t,
-            feature_names=feature_names,
-            max_display=max_display,
-            show=True,
-        )
+    #   
+    plt.rcParams.update({
+    'font.size': font_size,
+    'axes.titlesize': title_size,
+    'axes.labelsize': label_size,
+    'figure.facecolor': 'white'
+})
 
-    if "bar" in plot_types:
-        print(" Generating SHAP Bar Plot (Mean |SHAP|)...")
-        shap.summary_plot(
-            shap_values,
-            X_test_t,
-            feature_names=feature_names,
-            plot_type="bar",
-            max_display=max_display,
-            show=True,
-        )
-
-    if "waterfall" in plot_types:
-        n_show = min(n_samples_waterfall, len(X_test_t))
-        print(f" Generating SHAP Waterfall plots for {n_show} samples...")
-        for i in range(n_show):
-            shap.plots.waterfall(
-                shap.Explanation(
-                    values=shap_values[i],
-                    base_values=explainer.expected_value,
-                    data=X_test_t[i],
-                    feature_names=feature_names,
-                ),
-                max_display=max_display,
-                show=True,
+    for pt in plot_types:
+        # 2. Crear Fig y Ax explícitamente para cada iteración
+        fig, ax = plt.subplots(figsize=figsize)
+        
+        if pt in ["summary", "beeswarm"]:
+            # Para beeswarm, el tamaño de figura se controla con plot_size=None 
+            # para que respete el figsize definido arriba en el subplots.
+            shap.plots.beeswarm(
+                exp, 
+                max_display=max_display, 
+                plot_size=None, 
+                show=False,
+                color=plt.get_cmap(cmap) # Ejemplo de cambio de color
             )
+            plt.title(f"Impacto Global - {pt.capitalize()}")
+
+        elif pt == "bar":
+            # Importante: bar no acepta plot_size, usa el ax directamente
+            shap.plots.bar(
+                exp, 
+                max_display=max_display, 
+                ax=ax, 
+                show=False
+            )
+            # Modificación manual de barras post-plot
+            for patch in ax.patches:
+                patch.set_alpha(0.8)
+            plt.title("Importancia de descriptores (Mean |SHAP|)")
+
+        elif pt == "violin":
+            # summary_plot (legacy) requiere que pasemos el array y los datos, no el objeto Explanation
+            shap.summary_plot(
+                sv, 
+                X_test_t[:len(sv)], 
+                plot_type="violin", 
+                feature_names=feature_names, 
+                max_display=max_display, 
+                show=False
+            )
+            plt.title("Distribución de impacto (Violin)")
+
+        # 3. Ajustes finales al eje (se aplican SÍ O SÍ porque show=False)
+        ax.tick_params(axis='both', which='major', labelsize=10)
+        ax.spines['top'].set_visible(False)
+        ax.spines['right'].set_visible(False)
+        
+        plt.tight_layout()
+        # saving every plot with a unique name if save_path is provided
+        if save_path:
+            plt.savefig(f"{save_path}_{pt}.png", dpi=300)
+        plt.show()
+        plt.close(fig) # Evita fugas de memoria en loops largos
+
+        
 
     # ==========================================================
     # STEP 5. Feature importance summary
@@ -1840,6 +1903,7 @@ def explain_class_shap(
     max_display: int = 20,
     plot_types: list = ["summary", "bar", "waterfall"],
     n_samples_waterfall: int = 3,
+    save_path: Optional[str] = None,
 ):
     """
     Generate SHAP explanations for a fitted QSAR classification pipeline.
@@ -1990,6 +2054,98 @@ def explain_class_shap(
         "X_test_transformed": X_test_t,
         "is_pipeline": True,
     }
+
+# ============================================
+# Plot utilities — feature importance
+# ============================================
+
+def plot_model_importance(importance_df, model_name, top_n=20, cmap="viridis", figsize=(12, 5), font_size=8, save_path=None):
+    """
+    Analiza y grafica la importancia de descriptores y su curva acumulada.
+
+    Args:
+        importance_df: DataFrame con columnas 'Feature' e 'Importance'
+        model_name: Nombre del modelo para títulos y etiquetas
+        top_n: Número de features a mostrar en el bar chart
+        cmap: Colormap para las barras (e.g., 'viridis', 'magma', 'plasma', 'coolwarm', 'RdBu')
+        figsize: Tamaño de la figura
+        font_size: Tamaño de la fuente para etiquetas y anotaciones
+        save_path: Ruta para guardar la figura (opcional)
+
+    """
+
+    import numpy as np
+    import pandas as pd
+    import matplotlib.cm as cm
+    import matplotlib.pyplot as plt
+    import matplotlib.colors as mcolors
+
+    df = importance_df.copy()
+    method_name = model_name.capitalize()
+
+    # 1. Procesamiento de métricas
+    total_imp = df["Importance"].abs().sum()
+    df["Pct"] = (df["Importance"].abs() / total_imp * 100).round(2)
+    df["Cumulative_Pct"] = df["Pct"].cumsum()
+
+    # Cálculo de umbrales
+    def get_threshold_idx(pct): return (df["Cumulative_Pct"] >= pct).idxmax()
+    thresholds = {p: get_threshold_idx(p) for p in [50, 80, 90, 95]}
+
+    # 2. Configuración de la figura
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+
+    # --- Plot 1: Bar Chart ---
+    top_features = df.head(top_n).iloc[::-1]
+    norm = mcolors.Normalize(vmin=top_features["Importance"].min(), 
+                             vmax=top_features["Importance"].max())
+    colors = cm.viridis(norm(top_features["Importance"].values))
+
+    ax1.barh(range(len(top_features)), top_features["Importance"].values, color=colors)
+    ax1.set_yticks(range(len(top_features)))
+    ax1.set_yticklabels(top_features["Feature"].values, fontsize=8)
+    ax1.set_xlabel("Importance")
+    ax1.set_title(f"Top {top_n} Features - {method_name}")
+    ax1.grid(axis="x", alpha=0.3)
+
+    for i, val in enumerate(top_features["Importance"]):
+        ax1.text(val, i, f" {val:.4f}", va="center", fontsize=8)
+
+    # Colorbar
+    sm = cm.ScalarMappable(cmap=cm.viridis, norm=norm)
+    plt.colorbar(sm, ax=ax1, pad=0.05).set_label("Importance Scale")
+
+    # --- Plot 2: Cumulative Importance ---
+    ax2.plot(range(1, len(df) + 1), df["Cumulative_Pct"].values, 
+             color="steelblue", linewidth=1.5, alpha=0.7)
+    
+    colors_lines = {80: "red", 90: "orange"}
+    for pct, color in colors_lines.items():
+        idx = thresholds[pct]
+        ax2.axhline(y=pct, color=color, linestyle="--", linewidth=0.8)
+        ax2.scatter([idx + 1], [df.loc[idx, "Cumulative_Pct"]], color=color, s=40, zorder=5)
+        ax2.annotate(f"{idx + 1} feats ({pct}%)", 
+                     xy=(idx + 1, pct), xytext=(5, -15), 
+                     textcoords="offset points", fontsize=8, color=color)
+
+    ax2.set_xlabel("Number of Features")
+    ax2.set_ylabel("Cumulative Importance (%)")
+    ax2.set_title("Pareto Analysis of Descriptors")
+    ax2.grid(alpha=0.3)
+
+    plt.tight_layout()
+    
+    if save_path:
+        plt.savefig(save_path, dpi=300)
+    
+    plt.show()
+
+    # Output técnico
+    print(f"\n--- Importance Summary: {method_name} ---")
+    for pct, idx in thresholds.items():
+        print(f"Threshold {pct}%: {idx + 1} features")
+    
+    return df
 
 
 # ============================================================

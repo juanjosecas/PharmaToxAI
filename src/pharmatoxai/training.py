@@ -5,6 +5,8 @@ This module provides training functions for both regression and classification t
 Supports multiple models out-of-the-box with sensible defaults.
 """
 
+from __future__ import annotations
+
 import os
 import json
 import time
@@ -15,7 +17,6 @@ import subprocess
 import numpy as np
 import pandas as pd
 from datetime import datetime
-from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 import sklearn

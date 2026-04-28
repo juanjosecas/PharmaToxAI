@@ -1683,7 +1683,7 @@ def explain_with_shap(
     from sklearn.pipeline import Pipeline
     from sklearn.compose import TransformedTargetRegressor
 
-    print(f"\n🧠 Generating SHAP explanations for: {type(model).__name__}")
+    print(f"\n Generating SHAP explanations for: {type(model).__name__}")
 
     # ==========================================================
     # STEP 1. Extract underlying model
@@ -1695,7 +1695,7 @@ def explain_with_shap(
     if isinstance(model, Pipeline):
         is_pipeline = True
         steps = [name for name, _ in model.steps]
-        print(f"🔎 Detected sklearn Pipeline: {steps}")
+        print(f" Detected sklearn Pipeline: {steps}")
 
         preproc_steps = []
         for name, step in model.steps[:-1]:
@@ -1742,7 +1742,7 @@ def explain_with_shap(
     # ==========================================================
     # STEP 3. SHAP explainer
     # ==========================================================
-    print(f"\n🔬 Building SHAP explainer for: {type(actual_model).__name__}")
+    print(f"\n Building SHAP explainer for: {type(actual_model).__name__}")
 
     # Background sample
     if isinstance(X_train_t, pd.DataFrame):
@@ -1755,9 +1755,9 @@ def explain_with_shap(
     try:
         explainer = shap.TreeExplainer(actual_model)
         shap_values = explainer.shap_values(X_test_t)
-        print("✅ Using TreeExplainer (optimized for tree-based models)")
+        print(" Using TreeExplainer (optimized for tree-based models)")
     except Exception as e:
-        print(f"⚠️ TreeExplainer failed ({e}); switching to KernelExplainer...")
+        print(f" TreeExplainer failed ({e}); switching to KernelExplainer...")
         background_sample = shap.sample(background_data, min(50, len(background_data)))
         predict_fn = lambda x: actual_model.predict(x)
         explainer = shap.KernelExplainer(predict_fn, background_sample)
@@ -1767,13 +1767,13 @@ def explain_with_shap(
     if isinstance(shap_values, list):
         shap_values = shap_values[0]
 
-    print(f"\n✅ SHAP computation complete. Shape: {np.array(shap_values).shape}")
+    print(f"\n SHAP computation complete. Shape: {np.array(shap_values).shape}")
 
     # ==========================================================
     # STEP 4. Visualization
     # ==========================================================
     if "summary" in plot_types:
-        print("📊 Generating SHAP Summary (Beeswarm)...")
+        print(" Generating SHAP Summary (Beeswarm)...")
         shap.summary_plot(
             shap_values,
             X_test_t,
@@ -1783,7 +1783,7 @@ def explain_with_shap(
         )
 
     if "bar" in plot_types:
-        print("📈 Generating SHAP Bar Plot (Mean |SHAP|)...")
+        print(" Generating SHAP Bar Plot (Mean |SHAP|)...")
         shap.summary_plot(
             shap_values,
             X_test_t,
@@ -1795,7 +1795,7 @@ def explain_with_shap(
 
     if "waterfall" in plot_types:
         n_show = min(n_samples_waterfall, len(X_test_t))
-        print(f"🌊 Generating SHAP Waterfall plots for {n_show} samples...")
+        print(f" Generating SHAP Waterfall plots for {n_show} samples...")
         for i in range(n_show):
             shap.plots.waterfall(
                 shap.Explanation(
@@ -1818,7 +1818,7 @@ def explain_with_shap(
         .head(max_display)
     )
 
-    print("\n=== 🔝 Top Features by Mean |SHAP| ===")
+    print("\n=== Top Features by Mean |SHAP| ===")
     print(feature_importance.to_string(index=False))
 
     return {

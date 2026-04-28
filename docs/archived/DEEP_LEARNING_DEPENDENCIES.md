@@ -27,38 +27,38 @@ pip install torch --index-url https://download.pytorch.org/whl/cu121
 
 | Package | PharmaToxAI Requirement | PyTorch Compatible | Notes |
 |---------|------------------------|-------------------|-------|
-| Python | 3.11 | ✅ Yes (3.8-3.12) | Fully compatible |
-| numpy | >=1.26,<3.0 | ✅ Yes | PyTorch works with numpy 1.26+ |
-| pandas | >=2.2.2 | ✅ Yes | No conflicts |
-| scipy | >=1.11 | ✅ Yes | Independent package |
-| statsmodels | >=0.14 | ✅ Yes | Independent package |
-| joblib | >=1.3 | ✅ Yes | Independent package |
+| Python | 3.11 |  Yes (3.8-3.12) | Fully compatible |
+| numpy | >=1.26,<3.0 |  Yes | PyTorch works with numpy 1.26+ |
+| pandas | >=2.2.2 |  Yes | No conflicts |
+| scipy | >=1.11 |  Yes | Independent package |
+| statsmodels | >=0.14 |  Yes | Independent package |
+| joblib | >=1.3 |  Yes | Independent package |
 
 ### Machine Learning (Existing)
 
 | Package | PharmaToxAI Requirement | PyTorch Compatible | Notes |
 |---------|------------------------|-------------------|-------|
-| scikit-learn | >=1.4 | ✅ Yes | PyTorch uses sklearn internally |
-| xgboost | >=2.0 | ✅ Yes | Independent package |
-| lightgbm | >=4.0 | ✅ Yes | Independent package |
-| catboost | >=1.2.5 | ✅ Yes | Independent package |
+| scikit-learn | >=1.4 |  Yes | PyTorch uses sklearn internally |
+| xgboost | >=2.0 |  Yes | Independent package |
+| lightgbm | >=4.0 |  Yes | Independent package |
+| catboost | >=1.2.5 |  Yes | Independent package |
 
 ### Visualization (Existing)
 
 | Package | PharmaToxAI Requirement | PyTorch Compatible | Notes |
 |---------|------------------------|-------------------|-------|
-| matplotlib | >=3.7 | ✅ Yes | Used by both |
-| seaborn | >=0.13 | ✅ Yes | Independent package |
-| umap-learn | >=0.5.5 | ✅ Yes | Independent package |
+| matplotlib | >=3.7 |  Yes | Used by both |
+| seaborn | >=0.13 |  Yes | Independent package |
+| umap-learn | >=0.5.5 |  Yes | Independent package |
 
 ### Chemistry (Existing)
 
 | Package | PharmaToxAI Requirement | PyTorch Compatible | Notes |
 |---------|------------------------|-------------------|-------|
-| rdkit | >=2023.9.1 | ✅ Yes | Independent package |
-| mordredcommunity | >=2.0.6 | ✅ Yes | Independent package |
-| padelpy | >=0.1.16 | ✅ Yes | Independent package |
-| qmdesc | >=1.0.4 | ✅ Yes | Independent package |
+| rdkit | >=2023.9.1 |  Yes | Independent package |
+| mordredcommunity | >=2.0.6 |  Yes | Independent package |
+| padelpy | >=0.1.16 |  Yes | Independent package |
+| qmdesc | >=1.0.4 |  Yes | Independent package |
 
 ## PyTorch Version Recommendation
 
@@ -114,12 +114,12 @@ pharmatoxai/
 
 | Package | Size | Conflicts | Notes |
 |---------|------|-----------|-------|
-| filelock | ~10 KB | ❌ None | File locking utilities |
-| typing-extensions | ~50 KB | ❌ None | Backport of typing features |
-| sympy | ~15 MB | ❌ None | Symbolic mathematics |
-| networkx | ~2 MB | ❌ None | Graph algorithms |
-| jinja2 | ~200 KB | ❌ None | Template engine |
-| fsspec | ~200 KB | ❌ None | Filesystem abstraction |
+| filelock | ~10 KB |  None | File locking utilities |
+| typing-extensions | ~50 KB |  None | Backport of typing features |
+| sympy | ~15 MB |  None | Symbolic mathematics |
+| networkx | ~2 MB |  None | Graph algorithms |
+| jinja2 | ~200 KB |  None | Template engine |
+| fsspec | ~200 KB |  None | Filesystem abstraction |
 
 **Total additional dependencies**: 6 packages, ~17 MB
 
@@ -197,18 +197,18 @@ Install with: `pip install pharmatoxai[deep-learning]`
 ## Platform-Specific Notes
 
 ### Linux (Ubuntu/Debian)
-- ✅ Full compatibility
+-  Full compatibility
 - CPU and GPU versions available
 - Size: 200 MB (CPU) or 2-3 GB (GPU)
 
 ### macOS
-- ✅ Full compatibility
+-  Full compatibility
 - CPU only (M1/M2 use MPS backend, works with same install)
 - Size: 200 MB
 - Note: GPU support via Metal (automatic with torch>=2.0)
 
 ### Windows
-- ✅ Full compatibility
+-  Full compatibility
 - CPU and GPU versions available
 - Size: 250 MB (CPU) or 2-3 GB (GPU)
 
@@ -273,7 +273,7 @@ pip install torch
 
 ## Conclusion
 
-✅ **PyTorch can be safely added as an optional dependency**
+ **PyTorch can be safely added as an optional dependency**
 
 - Zero conflicts with existing packages
 - No disruption to existing users
@@ -282,14 +282,14 @@ pip install torch
 - Reasonable installation size (~200-250 MB CPU)
 - Works on all platforms (Linux, macOS, Windows)
 
-✅ **Implementation follows best practices**
+ **Implementation follows best practices**
 
 - Optional dependency (commented in requirements.txt)
 - Lazy imports (only load when functions are called)
 - Helpful error messages when missing
 - All existing functionality preserved
 
-✅ **Ready for production use**
+ **Ready for production use**
 
 - Comprehensive documentation
 - Tutorial notebook

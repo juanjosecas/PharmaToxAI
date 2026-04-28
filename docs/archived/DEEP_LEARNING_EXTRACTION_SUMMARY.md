@@ -436,12 +436,12 @@ model, history = ptx.train_nn_regressor(
 
 The deep learning code from the original notebooks has been successfully:
 
-1. ✅ **Extracted**: Core functionality identified and isolated
-2. ✅ **Modularized**: Converted to reusable functions following pharmatoxai style
-3. ✅ **Simplified**: Removed complexity not needed for typical use cases
-4. ✅ **Documented**: Comprehensive docs and examples
-5. ✅ **Integrated**: Works seamlessly with existing modules
-6. ✅ **Tested**: Import and functionality verified
+1.  **Extracted**: Core functionality identified and isolated
+2.  **Modularized**: Converted to reusable functions following pharmatoxai style
+3.  **Simplified**: Removed complexity not needed for typical use cases
+4.  **Documented**: Comprehensive docs and examples
+5.  **Integrated**: Works seamlessly with existing modules
+6.  **Tested**: Import and functionality verified
 
 The new modules provide a simple, Pythonic API for neural network-based QSAR/QSPR modeling while maintaining pharmatoxai's core principles:
 - Plain functions over classes

@@ -343,9 +343,9 @@ print(f"Contains benzene: {alerts['Benzene']}")
 
 ### Complete API Documentation
 
-📚 **[API Reference](docs/API_REFERENCE.md)** - Complete module index with quick start guide
+ **[API Reference](docs/API_REFERENCE.md)** - Complete module index with quick start guide
 
-📖 **[Documentation Index](docs/README.md)** - Navigate to specific module documentation
+ **[Documentation Index](docs/README.md)** - Navigate to specific module documentation
 
 **Module Documentation:**
 - **[data_io](docs/data_io.md)** - Load and save datasets
@@ -364,7 +364,7 @@ print(f"Contains benzene: {alerts['Benzene']}")
 
 ### OECD QSAR Reporting
 
-📄 **[docs/OECD_QSAR_REPORTS.md](docs/OECD_QSAR_REPORTS.md)** - Guidelines for regulatory compliance:
+ **[docs/OECD_QSAR_REPORTS.md](docs/OECD_QSAR_REPORTS.md)** - Guidelines for regulatory compliance:
 - OECD QSAR validation principles
 - QMRF template structure and requirements
 - Step-by-step mapping of PharmaToxAI outputs to QMRF sections

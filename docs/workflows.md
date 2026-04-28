@@ -182,9 +182,9 @@ print(f"  MAE = {results['metrics']['mae']:.3f}")
 
 # Assess if dataset is worth deeper investigation
 if results['metrics']['r2'] > 0.6:
-    print("✅ Dataset shows promise - proceed with detailed analysis")
+    print(" Dataset shows promise - proceed with detailed analysis")
 else:
-    print("⚠️ Poor performance - check data quality or try different approaches")
+    print("️ Poor performance - check data quality or try different approaches")
 ```
 
 ### Comparing Fingerprint Types
@@ -245,7 +245,7 @@ print(f"  Scaffold R²   = {results_scaffold['metrics']['r2']:.3f}")
 print(f"  Gap          = {results_strat['metrics']['r2'] - results_scaffold['metrics']['r2']:.3f}")
 
 if results_strat['metrics']['r2'] - results_scaffold['metrics']['r2'] > 0.15:
-    print("⚠️ Large performance gap - model may be overfitting to scaffolds")
+    print("️ Large performance gap - model may be overfitting to scaffolds")
 ```
 
 ### Model Selection Workflow
@@ -348,7 +348,7 @@ test_df['residual'] = results['predictions']['residuals']
 test_df['inside_AD'] = ad_flags['inside_AD'].values
 save_data(test_df, 'results/test_predictions.csv')
 
-print("\n✅ Complete workflow finished!")
+print("\n Complete workflow finished!")
 print(f"  Model saved: models/LogS_XGBoost_Scaffold")
 print(f"  Report saved: reports/model_report.txt")
 print(f"  Predictions saved: results/test_predictions.csv")
@@ -470,7 +470,7 @@ print(comparison_df.to_string(index=False))
 
 # Best configuration
 best_config = comparison_df.iloc[0]
-print(f"\n✅ Best configuration: {best_config['configuration']}")
+print(f"\n Best configuration: {best_config['configuration']}")
 print(f"   R² = {best_config['r2']:.3f}")
 ```
 

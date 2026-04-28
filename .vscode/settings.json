@@ -1,14 +1,14 @@
 {
-    "python-envs.defaultEnvManager": "ms-python.python:conda",
-    "python-envs.defaultPackageManager": "ms-python.python:conda",
-    "python-envs.pythonProjects": [],
-    "jupyter.jupyterLaunchRetries": 5,
-    "pyright.disableLanguageServices": false,
-    "python.terminal.activateEnvInCurrentTerminal": true,
-    "editor.defaultFormatter": "ms-python.black-formatter",
-    "notebook.defaultFormatter": "ms-python.black-formatter",
-    "editor.formatOnPaste": true,
-    "[jsonc]": {
-        "editor.defaultFormatter": "vscode.json-language-features"
-    }
+  "python-envs.defaultEnvManager": "ms-python.python:conda",
+  "python-envs.defaultPackageManager": "ms-python.python:conda",
+  "python-envs.pythonProjects": [],
+  "jupyter.jupyterLaunchRetries": 5,
+  "pyright.disableLanguageServices": false,
+  "python.terminal.activateEnvInCurrentTerminal": true,
+  "editor.defaultFormatter": "ms-python.black-formatter",
+  "notebook.defaultFormatter": "ms-python.black-formatter",
+  "editor.formatOnPaste": true,
+  "[jsonc]": {
+    "editor.defaultFormatter": "vscode.json-language-features"
+  }
 }

@@ -446,4 +446,4 @@ def optimal_n_bins(y, method="auto", min_samples_per_bin=5, max_bins=10):
         return 4
 
     # Clipping final para asegurar viabilidad en stratified splitting
-    return max(2, min(n_bins, max_bins))
+    return max(4, min(n_bins, max_bins))

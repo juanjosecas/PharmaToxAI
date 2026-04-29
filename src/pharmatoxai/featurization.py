@@ -464,7 +464,7 @@ def calculate_mordred_dataframe(
         df: pd.DataFrame,
         smiles_col: str = "SMILES",
         include_3d: bool = False,
-        nproc: int = -1,
+        nproc: int = 2,
 ) -> pd.DataFrame:
     import time
     from rdkit import Chem
@@ -917,7 +917,7 @@ def tanimoto_stats(df_matrix):
     
     return stats
 
-def plot_tanimoto_distribution(tanimoto_matrix, mfp_radius, mfp_bits, eda_path=None, prefix_file=None):
+def plot_tanimoto_distribution(tanimoto_matrix, mfp_radius, mfp_bits, eda_path=None, prefix_file=None, diversity_threshold=0.25, figsize=(7, 5)):
     import seaborn as sns
     # Extracción de datos (triángulo superior, sin diagonal)
     import matplotlib.pyplot as plt
@@ -928,10 +928,8 @@ def plot_tanimoto_distribution(tanimoto_matrix, mfp_radius, mfp_bits, eda_path=N
     median_similarity = np.median(similarities)
 
     # Interpretación de diversidad
-    if mean_similarity < 0.2:
+    if mean_similarity < diversity_threshold:
         desc = "structurally diverse"
-    elif mean_similarity < 0.5:
-        desc = "moderate structural diversity"
     else:
         desc = "structurally similar"
     
@@ -940,7 +938,7 @@ def plot_tanimoto_distribution(tanimoto_matrix, mfp_radius, mfp_bits, eda_path=N
     print(f"The dataset is {desc}.")
 
     # Visualización
-    plt.figure(figsize=(7, 5))
+    plt.figure(figsize=figsize)
     sns.histplot(
         similarities,
         bins=50,
@@ -952,10 +950,12 @@ def plot_tanimoto_distribution(tanimoto_matrix, mfp_radius, mfp_bits, eda_path=N
     )
     
     # Líneas de referencia
-    plt.axvline(mean_similarity, color="red", linestyle="--", 
+    plt.axvline(mean_similarity, color="red", linestyle="--", alpha=0.4, 
+                label=f"Mean: {median_similarity:.4f}")
+    plt.axvline(median_similarity, color="orange", linestyle="--", alpha=0.7,
                 label=f"Median: {median_similarity:.4f}")
-    plt.axvline(0.2, color="green", linestyle=":", 
-                label="Diversity Threshold (0.2)")
+    plt.axvline(diversity_threshold, color="green", linestyle=":", alpha=0.9, 
+                label=f"Diversity Threshold ({diversity_threshold})")
 
     plt.title(f"Pairwise Tanimoto (r={mfp_radius}, bits={mfp_bits})", 
               fontsize=14, fontweight="bold")

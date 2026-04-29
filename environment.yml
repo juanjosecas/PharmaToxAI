@@ -55,6 +55,11 @@ dependencies:
   - flake8
   - isort
   - pillow
+  - pyarrow
+  - graphviz
+  - ipywidgets
+  - black
+  - flake8
 
   # =========================
   # pip-only packages (PharmaToxAI specific)
@@ -63,3 +68,5 @@ dependencies:
   - pip:
       - mordredcommunity[full]>=2.0.6
       - padelpy>=0.1.16
+      - chembl_webresource_client>=0.10.7
+      - PyTDC>=0.3.0

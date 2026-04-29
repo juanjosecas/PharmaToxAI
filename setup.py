@@ -12,7 +12,7 @@ with open("requirements.txt", "r", encoding="utf-8") as fh:
 
 setup(
     name="pharmatoxai",
-    version="0.1.0",
+    version="0.2.0",
     author="PharmaToxAI Contributors",
     description="A modular QSAR/ADMET framework for drug discovery",
     long_description=open("README.md", encoding="utf-8").read(),

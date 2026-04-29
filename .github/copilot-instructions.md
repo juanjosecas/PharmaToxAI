@@ -174,14 +174,17 @@ train_idx, test_idx, train_df, test_df = stratified_split(df_feat, target_col='A
 - Modify only explicitly requested files or a narrowly scoped set; avoid wide refactors.
 - Keep changes minimal, well-documented, and backward compatible.
 - Do not introduce new dependencies or abstractions without explicit instruction.
+- Always check that all new dependencies are in `requirements.txt` if adding any new ones.
+- Check that "from __future__ import annotations" is ALWAYS at the top of all .py files, if not, add it.
 
 ## 8) Key files to inspect when onboarding
+- `src/pharmatoxai/data_io.py`: data loading utilities.
+- `src/pharmatoxai/curation.py`: chemical curation functions.
+- `src/pharmatoxai/featurization.py`: descriptor and fingerprint generation.
+- `src/pharmatoxai/splitting.py`: dataset splitting strategies.
+- `src/pharmatoxai/training.py`: model training utilities.
+- `src/pharmatoxai/evaluation.py`: model evaluation metrics and functions.
 
-- `src/pharmatoxai/curation.py` — SMILES standardization and chemistry rules
-- `src/pharmatoxai/featurization.py` — fingerprint generation and descriptor naming (`MorganFP_` prefix)
-- `src/pharmatoxai/feature_cleaning.py` — cleaning pipeline and `DataCleaner` API
-- `src/pharmatoxai/splitting.py` — `stratified_split` and `scaffold_split` implementations
-- `notebooks/01_eda_chemical_space.ipynb` — EDA patterns and plotting conventions
 
 ---
 

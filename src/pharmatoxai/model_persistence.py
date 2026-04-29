@@ -13,13 +13,13 @@ import json
 import pickle
 import joblib
 import zipfile
-from typing import Dict, Any, Optional, Union
 from datetime import datetime
 
+from typing import Dict, Any, Optional
+
+import sklearn
 import numpy as np
 import pandas as pd
-import sklearn
-
 
 def save_model(
     model: Any,
@@ -27,7 +27,9 @@ def save_model(
     X_test: pd.DataFrame,
     y_train: pd.Series,
     y_test: pd.Series,
-    output_path: str,
+    train_df: pd.DataFrame = None,
+    test_df: pd.DataFrame = None,
+    output_path: str = "saved_models",
     model_name: str = None,
     scaler: Any = None,
     cv_results: Dict = None,
@@ -37,61 +39,31 @@ def save_model(
     metadata: Dict[str, Any] = None,
     compress: bool = False,
     task_type: str = None,
+    feature_generator: Any = None, # "morgan", "rdkit", ·rdkit2d", "xtb", "custom", None
 ) -> Dict[str, str]:
-    """
-    Save a complete trained model with all artifacts for reproducibility.
-    
-    This function saves a trained model along with training/test data, preprocessing
-    artifacts, cross-validation results, applicability domain information, and metadata.
-    Works for both regression and classification models.
-    
-    Args:
-        model: Trained model (sklearn-compatible estimator or wrapped classifier)
-        X_train: Training feature matrix
-        X_test: Test feature matrix
-        y_train: Training target
-        y_test: Test target
-        output_path: Directory where the model will be saved
-        model_name: Name for the saved model (auto-generated if None)
-        scaler: Fitted preprocessing scaler (StandardScaler, RobustScaler, etc.)
-        cv_results: Cross-validation results dictionary
-        ad_flags: Applicability domain flags for test set
-        ad_thresholds: Applicability domain thresholds calibrated on training set
-        feature_names: List of feature names
-        metadata: Additional metadata to store
-        compress: If True, compress the saved model to a zip file
-        task_type: Type of task ('regression' or 'classification'). Auto-detected if None.
-        
-    Returns:
-        Dictionary with paths of all saved files
-        
-    Example:
-        >>> from pharmatoxai.training import train_regression_model
-        >>> model = train_regression_model(X_train, y_train)
-        >>> saved = save_model(
-        ...     model, X_train, X_test, y_train, y_test,
-        ...     output_path='models',
-        ...     model_name='my_qsar_model'
-        ... )
-        >>> print(f"Model saved at: {saved['model']}")
-    """
-    import platform
+    import os
+    import json
     import socket
-    from sklearn.model_selection import GridSearchCV
-    from sklearn.base import is_classifier
-    # Ensure output directory exists
+    import joblib
+    import pickle
+    import zipfile
+    import sklearn
+    import platform
+    import numpy as np
+    import pandas as pd
+    from datetime import datetime
+    from sklearn.pipeline import Pipeline
+
     os.makedirs(output_path, exist_ok=True)
 
-    # Auto-generate model name if not provided
     if model_name is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         model_name = f"model_{timestamp}"
     
-    # Auto-detect task type if not provided
     if task_type is None:
+        # Asumiendo que _detect_task_type existe en tu scope
         task_type = _detect_task_type(model, y_train)
     
-    # Create output directory
     full_path = os.path.join(output_path, model_name)
     os.makedirs(full_path, exist_ok=True)
     
@@ -103,113 +75,115 @@ def save_model(
     saved_files["model"] = model_path
     
     # 2. Save data
-    if not isinstance(X_train, pd.DataFrame):
-        X_train = pd.DataFrame(X_train)
-    if not isinstance(y_train, pd.Series):
-        y_train = pd.Series(y_train)
+    X_train_df = pd.DataFrame(X_train) if not isinstance(X_train, pd.DataFrame) else X_train
+    X_test_df = pd.DataFrame(X_test) if not isinstance(X_test, pd.DataFrame) else X_test
+    
+    X_train_df.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
+    X_test_df.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
+    pd.DataFrame({"target": y_train}).to_csv(os.path.join(full_path, "y_train.csv"), index=False)
+    pd.DataFrame({"target": y_test}).to_csv(os.path.join(full_path, "y_test.csv"), index=False)
 
-    X_train.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
-    X_test.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
-    pd.DataFrame({"target": y_train}).to_csv(
-        os.path.join(full_path, "y_train.csv"), index=False
-    )
-    pd.DataFrame({"target": y_test}).to_csv(
-        os.path.join(full_path, "y_test.csv"), index=False
-    )
+    # conviene guardar los dataframes originales si se pasaron, para mantener toda la info (ej. SMILES)
+    if train_df is not None:
+        train_df.to_csv(os.path.join(full_path, "train_df.csv"), index=False)
+        saved_files["train_df"] = os.path.join(full_path, "train_df.csv")
+    else:
+        print("No se proporcionó train_df, solo se guardarán X_train e y_train por separado.")
+    if test_df is not None:
+        test_df.to_csv(os.path.join(full_path, "test_df.csv"), index=False)
+        saved_files["test_df"] = os.path.join(full_path, "test_df.csv")
+    else:
+        print("No se proporcionó test_df, solo se guardarán X_test e y_test por separado.")
     
-    saved_files["X_train"] = f"{full_path}/X_train.csv"
-    saved_files["X_test"] = f"{full_path}/X_test.csv"
-    saved_files["y_train"] = f"{full_path}/y_train.csv"
-    saved_files["y_test"] = f"{full_path}/y_test.csv"
+    saved_files.update({
+        "X_train": f"{full_path}/X_train.csv",
+        "X_test": f"{full_path}/X_test.csv",
+        "y_train": f"{full_path}/y_train.csv",
+        "y_test": f"{full_path}/y_test.csv"
+    })
     
-    # 3. Save scaler if provided
+    # 3, 4, 5. Scaler, CV, AD (Se mantiene igual que tu original)
     if scaler is not None:
-        scaler_path = os.path.join(full_path, "scaler.pkl")
-        joblib.dump(scaler, scaler_path)
-        saved_files["scaler"] = scaler_path
+        joblib.dump(scaler, os.path.join(full_path, "scaler.pkl"))
+        saved_files["scaler"] = os.path.join(full_path, "scaler.pkl")
     
-    # 4. Save CV results if provided
     if cv_results is not None:
-        cv_path = os.path.join(full_path, "cv_results.pkl")
-        with open(cv_path, "wb") as f:
+        with open(os.path.join(full_path, "cv_results.pkl"), "wb") as f:
             pickle.dump(cv_results, f)
-        saved_files["cv_results"] = cv_path
-    
-    # 5. Save AD information if provided
+        saved_files["cv_results"] = os.path.join(full_path, "cv_results.pkl")
+
     if ad_flags is not None:
         ad_flags.to_csv(os.path.join(full_path, "ad_flags.csv"), index=False)
         saved_files["ad_flags"] = f"{full_path}/ad_flags.csv"
     
     if ad_thresholds is not None:
-        thresholds_path = os.path.join(full_path, "ad_thresholds.pkl")
-        with open(thresholds_path, "wb") as f:
+        with open(os.path.join(full_path, "ad_thresholds.pkl"), "wb") as f:
             pickle.dump(ad_thresholds, f)
-        saved_files["ad_thresholds"] = thresholds_path
+        saved_files["ad_thresholds"] = os.path.join(full_path, "ad_thresholds.pkl")
     
-    # 6. Extract and save model parameters
+    # --- 6. DISECCIÓN DEL PIPELINE / MODELO ---
+    pipeline_info = {}
+    
+    # Si el modelo es el resultado de un Grid/Random Search, extraemos el mejor estimador
+    effective_model = model
+    if hasattr(model, 'best_estimator_'):
+        effective_model = model.best_estimator_
+        pipeline_info['search_best_params'] = model.best_params_
+
+    # Si es un Pipeline, extraemos los pasos y sus clases
+    if isinstance(effective_model, Pipeline):
+        pipeline_info['steps'] = [
+            {"step_name": name, "class": type(obj).__name__} 
+            for name, obj in effective_model.steps
+        ]
+        # Guardamos hiperparámetros de cada paso individualmente
+        pipeline_info['step_params'] = {
+            name: obj.get_params() for name, obj in effective_model.named_steps.items()
+        }
+    
     model_params = {}
     if hasattr(model, 'get_params'):
         try:
-            model_params = model.get_params()
-        except (AttributeError, TypeError, ValueError):
-            pass
+            model_params = model.get_params(deep=True)
+        except: pass
     
-    if hasattr(model, 'best_params_'):
-        model_params['best_params'] = model.best_params_
-    
-    # 7. Build comprehensive metadata
+    # --- 7. METADATA ---
     full_metadata = {
         "model_name": model_name,
         "task_type": task_type,
-        "model_type": type(model).__name__,
-        "n_features": X_train.shape[1],
+        "model_class": type(model).__name__,
+        "pipeline_structure": pipeline_info, # Nueva info de la grilla interna
+        "n_features": X_train_df.shape[1],
         "n_train_samples": len(X_train),
-        "n_test_samples": len(X_test),
-        "feature_names": feature_names if feature_names else X_train.columns.tolist(),
+        "feature_names": feature_names if feature_names else X_train_df.columns.tolist(),
         "timestamp": datetime.now().isoformat(),
-        "python_version": platform.python_version(),
-        "user": os.getenv("USER", "unknown"),
-        "hostname": socket.gethostname(),
-        "sklearn_version": sklearn.__version__,
-        "numpy_version": np.__version__,
-        "pandas_version": pd.__version__,
+        "environment": {
+            "python": platform.python_version(),
+            "sklearn": sklearn.__version__,
+            "rdkit": globals().get('rdkit', {}).get('__version__', 'not_found')
+        },
         "model_params": model_params,
-        "has_scaler": scaler is not None,
-        "has_cv_results": cv_results is not None,
-        "has_ad_info": (ad_flags is not None) or (ad_thresholds is not None),
         "saved_files": saved_files,
     }
     
-    # Add user-provided metadata
-    if metadata is not None:
+    if metadata:
         full_metadata.update(metadata)
     
-    # Save metadata
     meta_path = os.path.join(full_path, "metadata.json")
     with open(meta_path, "w") as f:
         json.dump(full_metadata, f, indent=2, default=str)
     saved_files["metadata"] = meta_path
     
-    # 8. Optional compression
+    # 8. Compresión (Igual al original)
     if compress:
         zip_path = f"{full_path}.zip"
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-            for root, dirs, files in os.walk(full_path):
+            for root, _, files in os.walk(full_path):
                 for file in files:
-                    file_path = os.path.join(root, file)
-                    arcname = os.path.relpath(file_path, start=full_path)
-                    zipf.write(file_path, arcname)
-        print(f"Model compressed to: {zip_path}")
+                    fp = os.path.join(root, file)
+                    zipf.write(fp, os.path.relpath(fp, full_path))
         saved_files["compressed"] = zip_path
-    
-    # Print summary
-    print(f"Model saved successfully at: {full_path}")
-    print(f"Task type: {task_type}")
-    print(f"Model type: {type(model).__name__}")
-    print(f"Train samples: {len(X_train)}, Test samples: {len(X_test)}")
-    print(f"Features: {X_train.shape[1]}")
-    print(f"Files saved: {len(saved_files)}")
-    
+
     return saved_files
 
 

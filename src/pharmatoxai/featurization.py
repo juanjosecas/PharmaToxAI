@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 from typing import Optional, List, TYPE_CHECKING
 
+from psutil import NIC_DUPLEX_FULL
+
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
 
@@ -127,19 +129,8 @@ def calculate_custom_descriptors(mol) -> dict:
     aromatic_rings = Lipinski.NumAromaticRings(mol)
     aliphatic_rings = Lipinski.NumAliphaticRings(mol)
     saturated_rings = Lipinski.NumSaturatedRings(mol)
-    logP_per_heavy = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / n_heavy if n_heavy else np.nan
-    logP_per_atom = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / n_atoms if n_atoms else np.nan
-    logS_per_heavy = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / n_heavy if n_heavy else np.nan
-    logS_per_atom = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / n_atoms if n_atoms else np.nan
-
-    logP_mw = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / rdMolDescriptors.CalcExactMolWt(mol) if rdMolDescriptors.CalcExactMolWt(mol) else np.nan
-    logS_mw = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / rdMolDescriptors.CalcExactMolWt(mol) if rdMolDescriptors.CalcExactMolWt(mol) else np.nan
-
-    logP_tpsa = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / tpsa if tpsa else np.nan
-    logS_tpsa = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / tpsa if tpsa else np.nan
-
-    logP_HBD = rdMolDescriptors.CalcCrippenDescriptors(mol)[0] / hbd if hbd else np.nan
-    logS_HBD = rdMolDescriptors.CalcCrippenDescriptors(mol)[1] / hbd if hbd else np.nan
+    logP = rdMolDescriptors.CalcCrippenDescriptors(mol)[0]
+    MR = rdMolDescriptors.CalcCrippenDescriptors(mol)[1]
 
     def _safe_div(num, den):
         return num / den if den else np.nan
@@ -172,17 +163,8 @@ def calculate_custom_descriptors(mol) -> dict:
         "AliphaticRingFraction": _safe_div(aliphatic_rings, ring_count),
         "SaturatedRingFraction": _safe_div(saturated_rings, ring_count),
         "VeberViolation": int(rot > 10 or tpsa > 140),
-        "logP_per_HeavyAtom": logP_per_heavy,
-        "logP_per_Atom": logP_per_atom,
-        "logS_per_HeavyAtom": logS_per_heavy,
-        "logS_per_Atom": logS_per_atom,
-        "logP_MolecularWeight": logP_mw,
-        "logS_MolecularWeight": logS_mw,
-        "logP_TPSA": logP_tpsa,
-        "logS_TPSA": logS_tpsa,
-        "logP_HydrogenDonors": logP_HBD,
-        "logS_HydrogenDonors": logS_HBD,
-
+        "logP": logP,
+        "MR": MR,
     }
 
 
@@ -218,6 +200,30 @@ def calculate_2d_descriptors(smiles: str, custom_descriptors: bool = False) -> O
         min_charge = min(carges) if carges else 0.0
         mean_charge = np.mean(carges) if carges else 0.0
         median_charge = np.median(carges) if carges else 0.0
+        frac_fluorines = sum(a.GetAtomicNum() == 9 for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_chlorines = sum(a.GetAtomicNum() == 17 for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_bromines = sum(a.GetAtomicNum() == 35 for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_iodines = sum(a.GetAtomicNum() == 53 for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_sulfur = sum(a.GetAtomicNum() == 16 for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_nitrogens = sum(a.GetAtomicNum() == 7 for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_oxygens = sum(a.GetAtomicNum() == 8 for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_phenol = sum(a.GetAtomicNum() == 6 and a.GetIsAromatic() and any(n.GetAtomicNum() == 8 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_anilines = sum(a.GetAtomicNum() == 6 and a.GetIsAromatic() and any(n.GetAtomicNum() == 7 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_alcohols = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_ethers = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_ketones = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_aldehydes = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_carboxylic_acids = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_amines = sum(a.GetAtomicNum() == 7 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_amides = sum(a.GetAtomicNum() == 7 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_sulfonamides = sum(a.GetAtomicNum() == 16 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_sulfonyls = sum(a.GetAtomicNum() == 16 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_phosphates = sum(a.GetAtomicNum() == 15 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_halides = frac_fluorines + frac_chlorines + frac_bromines + frac_iodines
+        frac_heteroatoms = frac_sulfur + frac_nitrogens + frac_oxygens
+        frac_conjugated = sum(a.GetIsAromatic() or any(n.GetIsAromatic() for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        frac_benzenes = sum(a.GetAtomicNum() == 6 and a.GetIsAromatic() and any(n.GetAtomicNum() == 6 and n.GetIsAromatic() for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+
 
         desc = {
             "MolWt": Descriptors.MolWt(mol),
@@ -240,10 +246,34 @@ def calculate_2d_descriptors(smiles: str, custom_descriptors: bool = False) -> O
             "MolMR": Crippen.MolMR(mol),
             "ExactMolWt": Descriptors.ExactMolWt(mol),
             "FormalCharge": Chem.GetFormalCharge(mol),
+            "QuaternaryAmmonium": int(any(a.GetAtomicNum() == 7 and a.GetFormalCharge() == 1 and a.GetDegree() == 4 for a in mol.GetAtoms())),
             "MaxGasteigerCharge": max_charge,
             "MinGasteigerCharge": min_charge,
             "MeanGasteigerCharge": mean_charge,
             "MedianGasteigerCharge": median_charge,
+            "FractionFluorines": frac_fluorines,
+            "FractionChlorines": frac_chlorines,
+            "FractionBromines": frac_bromines,
+            "FractionIodines": frac_iodines,
+            "FractionSulfur": frac_sulfur,
+            "FractionNitrogens": frac_nitrogens,
+            "FractionOxygens": frac_oxygens,
+            "FractionPhenol": frac_phenol,
+            "FractionAnilines": frac_anilines,
+            "FractionAlcohols": frac_alcohols,
+            "FractionEthers": frac_ethers,
+            "FractionKetones": frac_ketones,
+            "FractionAldehydes": frac_aldehydes,
+            "FractionCarboxylicAcids": frac_carboxylic_acids,
+            "FractionAmines": frac_amines,
+            "FractionAmides": frac_amides,
+            "FractionSulfonamides": frac_sulfonamides,
+            "FractionSulfonyls": frac_sulfonyls,
+            "FractionPhosphates": frac_phosphates,
+            "FractionHalides": frac_halides,
+            "FractionHeteroatoms": frac_heteroatoms,
+            "FractionConjugated": frac_conjugated,
+            "FractionBenzenes": frac_benzenes,
 
         }
         if custom_descriptors:
@@ -553,6 +583,74 @@ def calculate_padel_dataframe(
 # Unified wrapper
 # ==========================================================
 
+def calculate_features(
+    df: pd.DataFrame,
+    smiles_col: str = "SMILES",
+    backend: str | List[str] = "rdkit",
+    feature_list: List[str] = None,
+):
+    """
+    Unified feature-generation interface for molecular descriptors.
+
+    Supports multiple backends:
+        "rdkit2d", "rdkit_full", "mordred", "padel", "morgan", "maccs"
+
+    Multiple backends can be combined. Feature names are prefixed
+    per backend and collisions are explicitly rejected.
+
+    Returns:
+        DataFrame with all requested features appended.
+    """
+
+    backends = [backend] if isinstance(backend, str) else backend
+    
+    supported = {"rdkit2d", "rdkit_full", "mordred", "padel", "morgan", "maccs"}
+
+    if not set(backends).issubset(supported):
+        raise ValueError(f"Unsupported backend(s): {backend}")
+
+    result_df = df.copy()
+    existing_cols = set(result_df.columns)
+
+    for b in backends:
+        if b == "rdkit2d":
+            feat = calculate_descriptors_dataframe(result_df, smiles_col)
+            new = feat.drop(columns=result_df.columns, errors="ignore")
+            new = _prefix_columns(new, existing_cols, "RDKit_")
+
+        if b == "rdkit_full":
+            feat = calculate_descriptors_dataframe(result_df, smiles_col, rdkit_all=True)
+            new = feat.drop(columns=result_df.columns, errors="ignore")
+            new = _prefix_columns(new, existing_cols, "RDKit_")
+
+        if b == "mordred":
+            feat = calculate_mordred_dataframe(result_df, smiles_col)
+            new = feat.drop(columns=result_df.columns, errors="ignore")
+            new = _prefix_columns(new, existing_cols, "Mordred_")
+
+        if b == "padel":
+            feat = calculate_padel_dataframe(result_df, smiles_col)
+            new = feat.drop(columns=result_df.columns, errors="ignore")
+            new = _prefix_columns(new, existing_cols, "PaDEL_")
+        
+        if b == "morgan":
+            feat = generate_fingerprints_dataframe(result_df, smiles_col, fp_type="morgan")
+            new = feat.drop(columns=result_df.columns, errors="ignore")
+            #new = _prefix_columns(new, existing_cols, "MorganFP_")
+        
+        if b == "maccs":
+            feat = generate_fingerprints_dataframe(result_df, smiles_col, fp_type="maccs")
+            new = feat.drop(columns=result_df.columns, errors="ignore")
+            #new = _prefix_columns(new, existing_cols, "MACCSFP_")
+
+        result_df = _merge_features(result_df, new)
+        existing_cols = set(result_df.columns)
+
+    logger.info(
+        f"Features calculated using {backends} (total columns: {result_df.shape[1]})"
+    )
+    return result_df
+
 
 # def calculate_features(
 #     df: pd.DataFrame,
@@ -670,7 +768,7 @@ def generate_fingerprints_dataframe(
     smiles_col: str = "SMILES",
     radius: int = 2,
     n_bits: int = 2048,
-    fp_type: str = "morgan",
+    fp_type: str = "morgan", 
 ) -> pd.DataFrame:
     """
     Generate binary molecular fingerprints for all valid SMILES

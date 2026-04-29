@@ -980,6 +980,7 @@ def calculate_xtb_features_dataframe(
     keep_failed: bool = False,
     save_every: Optional[int] = None,
     partial_output: Optional[str | Path] = None,
+    remove_info_columns: bool = False, # info columns are kept by default to preserve diagnostics in the output dataframe, but can be removed for a cleaner output if desired
 ) -> pd.DataFrame:
     """
     Calculate xTB electronic features for all valid rows in a dataframe.
@@ -1042,6 +1043,9 @@ def calculate_xtb_features_dataframe(
 
     xtb_df = pd.DataFrame(rows, index=idxs)
     result = _merge_features(df.loc[idxs].copy(), xtb_df)
+    if remove_info_columns:
+        info_cols = [col for col in result.columns if col.startswith("xtb_") and col not in xtb_df.columns]
+        result.drop(columns=info_cols, inplace=True)
 
     logger.info(f"xTB features calculated for {len(result)} rows")
     return result

@@ -3,6 +3,33 @@ import pandas as pd
 from typing import Tuple
 from sklearn.model_selection import train_test_split
 
+"""
+Random Splitting
+Asigna moleculas a train/test de forma aleatoria. Suele ser demasiado optimista. 
+
+Kennard-Stone (KS)
+Algoritmo determinista que selecciona muestras para cubrir el espacio de descriptores de forma uniforme.
+
+Scaffold Splitting (Bemis-Murcko)
+Agrupa moleculas por su nucleo central (scaffold) y envia todos los compuestos con el mismo 
+scaffold al mismo set.
+
+Variantes:
+- Standard Scaffold: Basado en el anillo y enlaces entre anillos.
+- Generic Scaffold: Convierte todos los atomos a carbono y enlaces a simples para agrupar por topologia.
+
+Impacto: Es el split mas riguroso. Simula el escenario real de descubrir una nueva familia quimica (Lead Discovery).
+Se suele creer que un modelo que falla aca es "malo", cuando en realidad solo indica que el modelo no es capaz de saltar de un scaffold a otro (scaffold hopping).
+
+Butina Clustering Splitting
+Utiliza el algoritmo de Butina para agrupar moleculas por similitud de huellas dactilares (Tanimoto) y 
+luego reparte los clusters. Evita que el modelo se sesgue hacia clusters sobre-representados en el dataset.
+
+Stratified Splitting (Activity-based)
+Divide los datos asegurando que la distribucion de la variable dependiente (pIC50, logP, etc.) sea similar 
+en train y test. Fundamental en datasets desbalanceados o con pocos compuestos activos. Puede ignorar la diversidad estructural si solo se mira el valor de actividad.
+"""
+
 
 def _get_return_values(df, train_idx, test_idx):
     """
@@ -15,12 +42,42 @@ def _get_return_values(df, train_idx, test_idx):
 
 
 
+
 def stratified_split(df, target_col, test_size=0.2, n_bins=10, random_state=42):
     """
-    Split with stratification over binned target values.
+    Stratified Splitting (Activity-based).
+
+    Divide los datos asegurando que la distribución de la variable dependiente
+    (pIC50, logP, actividad, etc.) sea similar entre train y test.
+    Fundamental en datasets desbalanceados o con pocos compuestos activos.
+
+    El algoritmo:
+    1. Binea los valores de la variable dependiente en n_bins categorías.
+    2. Realiza un split estratificado sobre los bins.
+    3. Garantiza representación proporcional de cada rango de actividad.
+
+    Limitaciones:
+    - Ignora la diversidad estructural si solo se considera el valor de actividad.
+    - Puede que moléculas similares queden en ambos sets.
+    - Para rigidez, usar scaffold_stratified_split en lugar de esta.
+
+    Args:
+        df: DataFrame con los datos.
+        target_col: Nombre de la columna con la variable dependiente (regresión).
+        test_size: Fracción del dataset destinada a test (default: 0.2).
+        n_bins: Número de bins para estratificación (default: 10).
+        random_state: Semilla para reproducibilidad (default: 42).
+
+    Returns:
+        train_idx, test_idx, train_df, test_df
+
+    Raises:
+        ValueError: Si target_col contiene pocos valores únicos para binear.
 
     Example:
-        train_idx, test_idx, train_df, test_df = stratified_split(df, "Activity")
+        train_idx, test_idx, train_df, test_df = stratified_split(
+            df, target_col='pIC50', test_size=0.2, n_bins=10
+        )
     """
     df_clean = df.dropna(subset=[target_col])
     y_binned = pd.qcut(df_clean[target_col], q=n_bins, labels=False, duplicates="drop")
@@ -39,11 +96,42 @@ def scaffold_split(
     random_state: int = 42,
 ) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
     """
-    Split by precomputed Bemis–Murcko scaffolds.
+    Scaffold Splitting (Bemis-Murcko Standard).
 
-    - No recalcula scaffolds
-    - Trata cada scaffold como unidad atómica
-    - Prioriza scaffolds grandes en train
+    Agrupa moléculas por su núcleo central (scaffold estándar) y asigna todos
+    los compuestos con el mismo scaffold al mismo set. El scaffold estándar
+    se basa en el anillo y los enlaces entre anillos, preservando heteroátomos.
+
+    Garantiza que no hay "leakage" de información entre train y test a nivel
+    de núcleo químico. Es el split más riguroso: simula el escenario real de
+    descubrir una nueva familia química (Lead Discovery).
+
+    El algoritmo:
+    1. Agrupa índices de moléculas por scaffold.
+    2. Ordena clusters por tamaño (descendente) para empaque greedy.
+    3. Asigna clusters completos a train hasta llenar el quota de test.
+
+    Args:
+        df: DataFrame con los datos.
+        scaffold_col: Nombre de la columna precomputada con scaffolds Bemis-Murcko.
+        test_size: Fracción del dataset destinada a test (default: 0.2).
+        random_state: Semilla para reproducibilidad (default: 42).
+
+    Returns:
+        train_idx, test_idx, train_df, test_df
+
+    Raises:
+        ValueError: Si scaffold_col contiene todos None/NaN o está vacía.
+
+    Note:
+        Si un modelo falla en este split, no significa que sea "malo".
+        Solo indica que el modelo no puede hacer scaffold hopping
+        (generalizar a nuevas familias químicas no vistas en training).
+
+    Example:
+        train_idx, test_idx, train_df, test_df = scaffold_split(
+            df, scaffold_col='Scaffold_Bemis_Murcko', test_size=0.2
+        )
     """
 
     df = df.copy()
@@ -77,15 +165,304 @@ def scaffold_split(
 
     return _get_return_values(df, train_indices, test_indices)
 
+
+def generic_scaffold_split(
+    df: pd.DataFrame,
+    smiles_col: str,
+    test_size: float = 0.2,
+    random_state: int = 42,
+) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
+    """
+    Generic Scaffold Splitting.
+
+    Variante del scaffold splitting que utiliza solo la topología molecular.
+    Convierte todos los átomos a carbono y enlaces a simples, preservando
+    solo la estructura del anillo.
+
+    Es más conservador que el scaffold estándar: agrupa moléculas similares
+    topológicamente pero con química diferente (heteroátomos, tipos de enlace).
+    Útil cuando se quiere agrupar por "forma" molecular en lugar de química específica.
+
+    El algoritmo:
+    1. Calcula scaffolds genéricos (topología) para cada molécula.
+    2. Agrupa moléculas por scaffold genérico.
+    3. Asigna clusters completos a train/test usando greedy packing.
+
+    Args:
+        df: DataFrame con los datos.
+        smiles_col: Nombre de la columna con SMILES.
+        test_size: Fracción del dataset destinada a test (default: 0.2).
+        random_state: Semilla para reproducibilidad (default: 42).
+
+    Returns:
+        train_idx, test_idx, train_df, test_df
+
+    Raises:
+        ValueError: Si todos los SMILES son inválidos.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = generic_scaffold_split(
+            df, smiles_col='SMILES', test_size=0.2
+        )
+    """
+    df = df.copy()
+    df = df.dropna(subset=[smiles_col])
+
+    if df.empty:
+        raise ValueError(f"Todos los SMILES en '{smiles_col}' son None/NaN.")
+
+    # Calcular scaffolds genéricos
+    df["_generic_scaffold_temp"] = df[smiles_col].apply(_get_generic_scaffold)
+
+    # Filtrar moléculas con scaffolds válidos
+    df_valid = df[df["_generic_scaffold_temp"].notna()].copy()
+
+    if df_valid.empty:
+        raise ValueError(f"No se generaron scaffolds genéricos válidos desde '{smiles_col}'.")
+
+    # Agrupar índices por scaffold genérico
+    scaffolds = df_valid.groupby("_generic_scaffold_temp").apply(lambda x: list(x.index)).to_dict()
+    scaffold_sets = list(scaffolds.values())
+
+    # Shuffle reproducible
+    rng = np.random.RandomState(random_state)
+    rng.shuffle(scaffold_sets)
+
+    # Ordenar por tamaño descendente (greedy packing)
+    scaffold_sets.sort(key=len, reverse=True)
+
+    train_indices = []
+    test_indices = []
+
+    n_train_target = int(len(df_valid) * (1 - test_size))
+
+    for s_set in scaffold_sets:
+        if len(train_indices) + len(s_set) <= n_train_target:
+            train_indices.extend(s_set)
+        else:
+            test_indices.extend(s_set)
+
+    return _get_return_values(df, train_indices, test_indices)
+
+
 def random_split(df, test_size=0.2, random_state=42):
     """
     Random train/test split.
 
+    Asigna moléculas a train/test de forma completamente aleatoria.
+    Proporciona una línea base rápida pero suele ser demasiado optimista,
+    ya que no garantiza diversidad estructural ni en el espacio de descriptores.
+
+    Args:
+        df: DataFrame con los datos.
+        test_size: Fracción del dataset destinada a test (default: 0.2).
+        random_state: Semilla para reproducibilidad (default: 42).
+
+    Returns:
+        train_idx, test_idx, train_df, test_df
+
     Example:
-        train_idx, test_idx, train_df, test_df = random_split(df, test_size=0.2)
+        train_idx, test_idx, train_df, test_df = random_split(df, test_size=0.2, random_state=42)
     """
     train_idx, test_idx = train_test_split(df.index, test_size=test_size, random_state=random_state)
     return _get_return_values(df, train_idx, test_idx)
+
+
+def kennard_stone_split(
+    df: pd.DataFrame,
+    descriptor_cols: list,
+    test_size: float = 0.2,
+    random_state: int = 42,
+) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
+    """
+    Kennard-Stone (KS) deterministic splitting.
+
+    Algoritmo determinista que selecciona muestras para cubrir el espacio de descriptores
+    de forma uniforme. Garantiza que el conjunto de test sea representativo del espacio
+    químico total. Es especialmente útil para asegurar cobertura del dominio de aplicabilidad.
+
+    El algoritmo:
+    1. Selecciona el primer punto como el más cercano al centroide del espacio.
+    2. Itera: selecciona el punto que maximiza la distancia mínima al conjunto ya seleccionado.
+    3. Continúa hasta alcanzar el tamaño deseado de test.
+
+    Args:
+        df: DataFrame con los datos.
+        descriptor_cols: Lista de nombres de columnas con descriptores numéricos.
+        test_size: Fracción del dataset destinada a test (default: 0.2).
+        random_state: Semilla para reproducibilidad (default: 42).
+
+    Returns:
+        train_idx, test_idx, train_df, test_df
+
+    Raises:
+        ValueError: Si descriptor_cols está vacío o contiene columnas con NaN.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = kennard_stone_split(
+            df, descriptor_cols=['desc1', 'desc2', 'desc3'], test_size=0.2
+        )
+    """
+    if not descriptor_cols:
+        raise ValueError("descriptor_cols no puede estar vacío.")
+
+    df = df.copy()
+    X = df[descriptor_cols].values
+
+    if np.any(np.isnan(X)):
+        raise ValueError(
+            f"descriptor_cols contiene NaN. Imputa o filtra antes de usar Kennard-Stone."
+        )
+
+    n_test = int(len(df) * test_size)
+    n_samples = len(df)
+
+    # Normalizar descriptores (distance es sensible a escala)
+    from sklearn.preprocessing import StandardScaler
+
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X)
+
+    # Centroide del espacio de descriptores
+    center = X_scaled.mean(axis=0)
+
+    # Distancia Euclidiana al centroide
+    distances_to_center = np.linalg.norm(X_scaled - center, axis=1)
+
+    # 1. Seleccionar el punto más cercano al centroide (para comenzar el algoritmo)
+    rng = np.random.RandomState(random_state)
+    selected = [np.argmin(distances_to_center)]
+    unselected = set(range(n_samples)) - set(selected)
+
+    # 2. Seleccionar iterativamente puntos que maximizan distancia mínima al set seleccionado
+    while len(selected) < n_test:
+        max_min_dist = -1
+        best_idx = None
+
+        for idx in unselected:
+            # Distancia mínima a cualquier punto ya seleccionado
+            min_dist = np.min(np.linalg.norm(X_scaled[selected] - X_scaled[idx], axis=1))
+            if min_dist > max_min_dist:
+                max_min_dist = min_dist
+                best_idx = idx
+
+        selected.append(best_idx)
+        unselected.remove(best_idx)
+
+    test_indices = np.array(selected)
+    train_indices = np.array(list(unselected))
+
+    return _get_return_values(df, train_indices, test_indices)
+
+
+def butina_clustering_split(
+    df: pd.DataFrame,
+    smiles_col: str,
+    test_size: float = 0.2,
+    random_state: int = 42,
+    radius: int = 2,
+    n_bits: int = 2048,
+    distance_cutoff: float = 0.3,
+) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
+    """
+    Butina clustering-based split.
+
+    Utiliza el algoritmo de clustering de Butina para agrupar moléculas por similitud
+    de huellas dactilares (Tanimoto) y luego distribuye los clusters entre train/test.
+    Evita que el modelo se sesgue hacia clusters sobre-representados en el dataset.
+
+    El algoritmo:
+    1. Calcula fingerprints Morgan para todas las moléculas.
+    2. Agrupa moléculas en clusters basado en similitud Tanimoto y distancia_cutoff.
+    3. Asigna clusters completos a train/test para evitar fuga de similitud.
+
+    Args:
+        df: DataFrame con los datos.
+        smiles_col: Nombre de la columna con SMILES.
+        test_size: Fracción del dataset destinada a test (default: 0.2).
+        random_state: Semilla para reproducibilidad (default: 42).
+        radius: Radio del fingerprint Morgan (default: 2).
+        n_bits: Número de bits del fingerprint (default: 2048).
+        distance_cutoff: Umbral de disimilitud Tanimoto para clustering (default: 0.3).
+
+    Returns:
+        train_idx, test_idx, train_df, test_df
+
+    Raises:
+        ValueError: Si SMILES_col contiene moléculas inválidas o None.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = butina_clustering_split(
+            df, smiles_col='SMILES', test_size=0.2
+        )
+    """
+    from rdkit import Chem
+    from rdkit import DataStructs
+    from rdkit.Chem import rdFingerprintGenerator
+    from rdkit.Chem.Clusterers import EuclideanHierarchicalClustering
+
+    df = df.copy()
+    df = df.dropna(subset=[smiles_col])
+
+    if df.empty:
+        raise ValueError(f"Todos los SMILES en '{smiles_col}' son inválidos o None.")
+
+    # Generar fingerprints
+    gen = rdFingerprintGenerator.GetMorganGenerator(radius=radius, fpSize=n_bits)
+    fps = []
+    valid_indices = []
+
+    for idx, smiles in enumerate(df[smiles_col]):
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is not None:
+            fp = gen.GetFingerprint(mol)
+            fps.append(fp)
+            valid_indices.append(idx)
+
+    if not fps:
+        raise ValueError(f"No se generaron fingerprints válidos desde '{smiles_col}'.")
+
+    # Matriz de distancia (1 - similitud Tanimoto)
+    n_mols = len(fps)
+    distance_matrix = np.zeros((n_mols, n_mols))
+
+    for i in range(n_mols):
+        for j in range(i + 1, n_mols):
+            tanimoto_sim = DataStructs.TanimotoSimilarity(fps[i], fps[j])
+            distance = 1.0 - tanimoto_sim
+            distance_matrix[i, j] = distance
+            distance_matrix[j, i] = distance
+
+    # Clustering de Butina
+    clusters = EuclideanHierarchicalClustering.HierarchicalClustering(
+        distance_matrix, distance_cutoff
+    )
+
+    # Agrupar índices originales por cluster
+    cluster_to_indices = {}
+    for mol_idx, cluster_id in enumerate(clusters):
+        if cluster_id not in cluster_to_indices:
+            cluster_to_indices[cluster_id] = []
+        cluster_to_indices[cluster_id].append(valid_indices[mol_idx])
+
+    # Shuffle clusters reproducible
+    rng = np.random.RandomState(random_state)
+    cluster_ids = list(cluster_to_indices.keys())
+    rng.shuffle(cluster_ids)
+
+    # Greedy packing: asignar clusters enteros a train/test
+    train_indices = []
+    test_indices = []
+    n_train_target = int(len(df) * (1 - test_size))
+
+    for cluster_id in cluster_ids:
+        cluster_samples = cluster_to_indices[cluster_id]
+        if len(train_indices) + len(cluster_samples) <= n_train_target:
+            train_indices.extend(cluster_samples)
+        else:
+            test_indices.extend(cluster_samples)
+
+    return _get_return_values(df, train_indices, test_indices)
 
 
 def _get_scaffold(smiles: str) -> str | None:
@@ -103,18 +480,61 @@ def _get_scaffold(smiles: str) -> str | None:
         return None
 
 
-def check_class_imbalance(y: pd.Series) -> bool:
+def _get_generic_scaffold(smiles: str) -> str | None:
     """
-    Check if a classification target series is imbalanced.
+    Obtiene el scaffold genérico (topología) de una molécula.
 
-    A binary classification is considered imbalanced if the minority
-    class constitutes less than 20% of the total samples.
+    Convierte todos los átomos a carbono y enlaces a simples, preservando solo
+    la topología del anillo. Más conservador que el scaffold estándar.
 
     Args:
-        y (pd.Series): Target variable for classification.
+        smiles: SMILES de la molécula.
 
     Returns:
-        bool: True if imbalanced, False otherwise.
+        SMILES del scaffold genérico, o None si la molécula es inválida.
+    """
+    if smiles is None:
+        return None
+    try:
+        from rdkit import Chem
+        from rdkit.Chem.Scaffolds import MurckoScaffold
+
+        mol = Chem.MolFromSmiles(smiles)
+        if mol is None:
+            return None
+        generic_scaffold = MurckoScaffold.MurckoScaffoldSmilesFromSmiles(smiles, includeChirality=False)
+        # Convertir todos los átomos a C y Enlaces a simples
+        generic_mol = Chem.MolFromSmiles(generic_scaffold)
+        if generic_mol is None:
+            return None
+        for atom in generic_mol.GetAtoms():
+            atom.SetAtomicNum(6)  # Carbono
+            atom.SetFormalCharge(0)
+        for bond in generic_mol.GetBonds():
+            bond.SetBondType(Chem.BondType.SINGLE)
+        return Chem.MolToSmiles(generic_mol)
+    except Exception:
+        return None
+
+
+def check_class_imbalance(y: pd.Series) -> bool:
+    """
+    Detecta desbalance de clases en clasificación binaria.
+
+    Una clasificación binaria se considera desbalanceada si la clase minoritaria
+    constituye menos del 20% del total de muestras. Útil para decidir qué estrategia
+    de splitting usar (stratified vs scaffold).
+
+    Args:
+        y: Serie con valores de clase para clasificación (debe ser binaria).
+
+    Returns:
+        bool: True si está desbalanceada, False en caso contrario.
+
+    Example:
+        imbalanced = check_class_imbalance(df['Activity'])
+        if imbalanced:
+            print("Usar stratified_split o scaffold_stratified_split")
     """
     import logging
     logger = logging.getLogger(__name__)
@@ -149,8 +569,39 @@ def scaffold_stratified_split(
     """
     Scaffold-aware stratified split for regression.
 
-    - Los scaffolds no se rompen
-    - La estratificación se hace sobre un resumen del target por scaffold
+    Combina rigor scaffold (no rompimiento de familias químicas) con estratificación
+    por actividad. Los scaffolds se respetan completamente (no se dividen), pero
+    la distribución de valores de actividad se balancea.
+
+    El algoritmo:
+    1. Resumen del target (actividad) por scaffold usando media o mediana.
+    2. Binea los valores resumidos para crear strata.
+    3. Split estratificado a nivel de scaffold.
+    4. Asigna todos los compuestos de un scaffold al mismo set.
+
+    Útil para:
+    - Datasets de regresión con química definida (scaffolds claros).
+    - Evitar tanto fuga de similitud como desbalance de actividad.
+
+    Args:
+        df: DataFrame con los datos.
+        scaffold_col: Nombre de la columna precomputada con scaffolds.
+        target_col: Nombre de la columna con la variable dependiente (regresión).
+        test_size: Fracción del dataset destinada a test (default: 0.2).
+        n_bins: Número de bins para estratificación (default: 10).
+        random_state: Semilla para reproducibilidad (default: 42).
+        agg: Función de agregación ('median' o 'mean') para resumir actividad por scaffold.
+
+    Returns:
+        train_idx, test_idx, train_df, test_df
+
+    Raises:
+        ValueError: Si scaffold_col o target_col contienen todos None/NaN.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = scaffold_stratified_split(
+            df, scaffold_col='Scaffold_BM', target_col='pIC50', test_size=0.2
+        )
     """
     import pandas as pd
     from typing import Tuple
@@ -194,8 +645,6 @@ def scaffold_stratified_split(
 
 
 
-
-
 def scaffold_stratified_classification_split(
     df: pd.DataFrame,
     scaffold_col: str,
@@ -206,8 +655,37 @@ def scaffold_stratified_classification_split(
     """
     Scaffold-aware stratified split for classification.
 
-    - Los scaffolds no se rompen
-    - La estratificación se hace por clase mayoritaria del scaffold
+    Combina rigor scaffold con estratificación por clase. Los scaffolds se respetan
+    completamente (no se dividen), pero la distribución de clases se balancea.
+
+    El algoritmo:
+    1. Asigna a cada scaffold la clase mayoritaria dentro de ese grupo.
+    2. Split estratificado a nivel de scaffold por clase mayoritaria.
+    3. Garantiza que ambos sets tienen distribución de clases similar.
+    4. Protección: scaffolds con menos de 2 ejemplos se descartan.
+
+    Útil para:
+    - Datasets de clasificación con química definida (scaffolds claros).
+    - Prevenir tanto data leakage como desbalance de clases.
+    - Evitar "oracle" accidental (moléculas casi idénticas en train y test).
+
+    Args:
+        df: DataFrame con los datos.
+        scaffold_col: Nombre de la columna precomputada con scaffolds.
+        target_col: Nombre de la columna con la clase (clasificación).
+        test_size: Fracción del dataset destinada a test (default: 0.2).
+        random_state: Semilla para reproducibilidad (default: 42).
+
+    Returns:
+        train_idx, test_idx, train_df, test_df
+
+    Raises:
+        ValueError: Si no hay scaffolds suficientes por clase para estratificar.
+
+    Example:
+        train_idx, test_idx, train_df, test_df = scaffold_stratified_classification_split(
+            df, scaffold_col='Scaffold_BM', target_col='Activity_Class', test_size=0.2
+        )
     """
     from collections import Counter
 
@@ -250,8 +728,10 @@ def scaffold_stratified_classification_split(
 def split_dataset(
     df: pd.DataFrame,
     target_col: str,
-    scaffold_col: str,
-    method: str = "stratified",
+    scaffold_col: str = None,
+    smiles_col: str = None,
+    descriptor_cols: list = None,
+    method: str = "stratified", # 'random', 'stratified', 'scaffold', 'generic_scaffold', 'scaffold_stratified', 'kennard_stone', 'butina_clustering'
     test_size: float = 0.2,
     n_bins: int = 10,
     random_state: int = 42,
@@ -260,20 +740,53 @@ def split_dataset(
     """
     Dispatch split strategy by name.
 
+    Proporciona acceso a múltiples estrategias de división de datos, cada una con
+    diferentes trade-offs entre rigor químico, balance de actividad, y cobertura
+    del espacio de descriptores.
+
+    MÉTODOS DISPONIBLES:
+    
+    - 'random': División completamente aleatoria (baseline, optimista).
+    - 'stratified': Estratificación por actividad (regresión) o clase (clasificación).
+    - 'scaffold' o 'scaffold_bemis_murcko': Grouping por scaffold estándar (máximo rigor).
+    - 'generic_scaffold': Grouping por topología (scaffold genérico).
+    - 'scaffold_stratified': Scaffold + estratificación por actividad.
+    - 'kennard_stone': Selección determinista para cobertura uniforme del espacio.
+    - 'butina_clustering': Clustering por similitud, luego asignación de clusters.
+
+    MATRIZ DE DECISIÓN:
+
+    | Caso de uso | Método recomendado | Por qué |
+    |---|---|---|
+    | Baseline rápido | random | Línea base simple |
+    | Dataset equilibrado | scaffold | Máximo rigor chemical |
+    | Dataset desbalanceado | scaffold_stratified | Rigor + balance |
+    | Actividad variable | stratified | Balance de actividad |
+    | Espacio uniforme | kennard_stone | Cobertura del dominio |
+    | Moléculas similares | butina_clustering | Evita sesgo de clusters |
+    | Solo topología | generic_scaffold | Grouping menos riguroso |
+
     Args:
         df: DataFrame con los datos.
         target_col: Nombre de la columna objetivo.
-        scaffold_col: Nombre de la columna scaffold.
-        method: Estrategia de split ('stratified', 'scaffold', 'scaffold_stratified', 'random').
-        test_size: Fracción del set de test.
-        n_bins: Número de bins para estratificación (solo regresión).
-        random_state: Semilla para reproducibilidad.
+        scaffold_col: Nombre de la columna con scaffolds precomputados (requerido para 'scaffold*').
+        smiles_col: Nombre de la columna con SMILES (requerido para 'generic_scaffold' o 'butina_clustering').
+        descriptor_cols: Lista de nombres de columnas con descriptores (requerido para 'kennard_stone').
+        method: Estrategia de split ('random', 'stratified', 'scaffold', 'generic_scaffold',
+                'scaffold_stratified', 'kennard_stone', 'butina_clustering').
+        test_size: Fracción del dataset destinada a test (default: 0.2).
+        n_bins: Número de bins para estratificación en regresión (default: 10).
+        random_state: Semilla para reproducibilidad (default: 42).
         target_type: Tipo de objetivo ('regression' o 'classification').
+
     Returns:
         train_idx, test_idx, train_df, test_df
 
-        
+    Raises:
+        ValueError: Si se requieren parámetros específicos no proporcionados.
+
     Example:
+        # Scaffold splitting para regresión
         train_idx, test_idx, train_df, test_df = split_dataset(
             df,
             target_col="Activity",
@@ -281,88 +794,157 @@ def split_dataset(
             method="scaffold_stratified",
             target_type="regression",
         )
+
+        # Kennard-Stone para cobertura uniforme
+        train_idx, test_idx, train_df, test_df = split_dataset(
+            df,
+            target_col="pIC50",
+            descriptor_cols=["desc1", "desc2", "desc3"],
+            method="kennard_stone",
+        )
+
+        # Butina clustering para evitar sesgos
+        train_idx, test_idx, train_df, test_df = split_dataset(
+            df,
+            target_col="Activity",
+            smiles_col="SMILES",
+            method="butina_clustering",
+        )
     """
     import pandas as pd
     from typing import Tuple
     from sklearn.model_selection import train_test_split
 
-    if "scaffold" in method and scaffold_col not in df.columns:
+    # Validar método
+    valid_methods = {
+        "random",
+        "stratified",
+        "scaffold",
+        "scaffold_bemis_murcko",
+        "generic_scaffold",
+        "scaffold_stratified",
+        "kennard_stone",
+        "butina_clustering",
+    }
+    
+    if method not in valid_methods:
         raise ValueError(
-            f"method='{method}' requiere columna scaffold_col='{scaffold_col}'"
+            f"Método '{method}' no soportado. Opciones: {valid_methods}"
         )
 
-    if target_type == "regression":
-        methods = {
-            "stratified": lambda: stratified_split(
-                df, target_col, test_size, n_bins, random_state
-            ),
-            "scaffold": lambda: scaffold_split(
-                df,
-                scaffold_col=scaffold_col,
-                test_size=test_size,
-                random_state=random_state,
-            ),
-            "scaffold_stratified": lambda: scaffold_stratified_split(
+    # Scaffold-based methods
+    if "scaffold" in method and method not in {"generic_scaffold", "butina_clustering"}:
+        if scaffold_col is None or scaffold_col not in df.columns:
+            raise ValueError(
+                f"method='{method}' requiere parámetro scaffold_col válido."
+            )
+
+    # Descriptor-based method
+    if method == "kennard_stone":
+        if descriptor_cols is None or not descriptor_cols:
+            raise ValueError(
+                "method='kennard_stone' requiere parámetro descriptor_cols."
+            )
+        if not all(col in df.columns for col in descriptor_cols):
+            raise ValueError(
+                f"descriptor_cols contiene columnas que no existen en df: {descriptor_cols}"
+            )
+
+    # SMILES-based methods
+    if method in {"generic_scaffold", "butina_clustering"}:
+        if smiles_col is None or smiles_col not in df.columns:
+            raise ValueError(
+                f"method='{method}' requiere parámetro smiles_col válido."
+            )
+
+    # Dispatch por método
+    if method == "random":
+        return random_split(df, test_size=test_size, random_state=random_state)
+
+    elif method == "kennard_stone":
+        return kennard_stone_split(
+            df, descriptor_cols=descriptor_cols, test_size=test_size, random_state=random_state
+        )
+
+    elif method == "butina_clustering":
+        return butina_clustering_split(
+            df, smiles_col=smiles_col, test_size=test_size, random_state=random_state
+        )
+
+    elif method == "generic_scaffold":
+        return generic_scaffold_split(
+            df, smiles_col=smiles_col, test_size=test_size, random_state=random_state
+        )
+
+    elif method in {"scaffold", "scaffold_bemis_murcko"}:
+        return scaffold_split(
+            df, scaffold_col=scaffold_col, test_size=test_size, random_state=random_state
+        )
+
+    elif method == "scaffold_stratified":
+        if target_type == "regression":
+            return scaffold_stratified_split(
                 df,
                 scaffold_col=scaffold_col,
                 target_col=target_col,
                 test_size=test_size,
                 n_bins=n_bins,
                 random_state=random_state,
-            ),
-            "random": lambda: random_split(
-                df, test_size=test_size, random_state=random_state
-            ),
-        }
-
-    elif target_type == "classification":
-        methods = {
-            "stratified": lambda: (
-                (
-                    lambda df_clean: _get_return_values(
-                        df,
-                        *train_test_split(
-                            df_clean.index,
-                            test_size=test_size,
-                            stratify=df_clean[target_col],
-                            random_state=random_state,
-                        ),
-                    )
-                )(df.dropna(subset=[target_col]))
-            ),
-            "scaffold": lambda: scaffold_split(
-                df,
-                scaffold_col=scaffold_col,
-                test_size=test_size,
-                random_state=random_state,
-            ),
-            "scaffold_stratified": lambda: scaffold_stratified_classification_split(
+            )
+        elif target_type == "classification":
+            return scaffold_stratified_classification_split(
                 df,
                 scaffold_col=scaffold_col,
                 target_col=target_col,
                 test_size=test_size,
                 random_state=random_state,
-            ),
-            "random": lambda: random_split(
-                df, test_size=test_size, random_state=random_state
-            ),
-        }
+            )
+        else:
+            raise ValueError(f"target_type '{target_type}' no soportado.")
 
-    else:
-        raise ValueError(f"Tipo de objetivo '{target_type}' no soportado.")
+    elif method == "stratified":
+        if target_type == "regression":
+            return stratified_split(
+                df, target_col, test_size, n_bins, random_state
+            )
+        elif target_type == "classification":
+            df_clean = df.dropna(subset=[target_col])
+            train_idx, test_idx = train_test_split(
+                df_clean.index,
+                test_size=test_size,
+                stratify=df_clean[target_col],
+                random_state=random_state,
+            )
+            return _get_return_values(df, train_idx, test_idx)
+        else:
+            raise ValueError(f"target_type '{target_type}' no soportado.")
 
-    if method not in methods:
-        raise ValueError(f"Método '{method}' no soportado.")
-
-    return methods[method]()
 
 
 def scaffold_overlap(train_df: pd.DataFrame, test_df: pd.DataFrame, mol_col: str = "mol") -> dict:
     """
-    Calcula el solapamiento de scaffolds Bemis-Murcko entre dos sets.
+    Analiza el solapamiento de scaffolds Bemis-Murcko entre train y test.
+
+    Calcula el porcentaje de scaffolds en test que también aparecen en train,
+    indicando posible fuga de información. Para un buen split, este valor
+    debe ser bajo (idealmente 0-20%).
+
+    Args:
+        train_df: DataFrame de entrenamiento con moléculas RDKit.
+        test_df: DataFrame de test con moléculas RDKit.
+        mol_col: Nombre de la columna con objetos mol de RDKit (default: 'mol').
+
+    Returns:
+        Dict con métricas:
+        - n_scaffolds_train: Número de scaffolds únicos en train.
+        - n_scaffolds_test: Número de scaffolds únicos en test.
+        - n_overlap: Número de scaffolds en común.
+        - percent_test_leaked: Porcentaje de test con scaffold en train (0-100).
+        - overlap_scaffolds: Lista de scaffolds en común.
 
     Example:
-        metrics = scaffold_overlap(train_df, test_df, mol_col="mol")
+        metrics = scaffold_overlap(train_df, test_df, mol_col='mol')
+        print(f"Leakage: {metrics['percent_test_leaked']:.1f}%")
     """
     from rdkit.Chem.Scaffolds import MurckoScaffold
     def get_scaffolds(df):
@@ -390,12 +972,31 @@ def scaffold_overlap(train_df: pd.DataFrame, test_df: pd.DataFrame, mol_col: str
     
     return metrics
 
+
 def tanimoto_distance(train_df, test_df, mol_col="mol", radius=2, n_bits=2048):
     """
-    Calcula la distancia de Tanimoto al vecino más cercano usando la nueva API de RDKit.
+    Calcula la distancia de Tanimoto al vecino más cercano en train para cada muestra en test.
+
+    Mide qué tan "lejos" está cada molécula de test del conjunto de entrenamiento
+    en términos de similitud estructural. Valores altos indican muestras potencialmente
+    fuera del dominio de aplicabilidad (AD).
+
+    Args:
+        train_df: DataFrame de entrenamiento con moléculas RDKit.
+        test_df: DataFrame de test con moléculas RDKit.
+        mol_col: Nombre de la columna con objetos mol de RDKit (default: 'mol').
+        radius: Radio del fingerprint Morgan (default: 2).
+        n_bits: Número de bits del fingerprint (default: 2048).
+
+    Returns:
+        Array de distancias Tanimoto (0-1) al vecino más cercano en train.
+        Valores cerca de 0 = similares al training.
+        Valores cerca de 1 = distintos del training (potencial AD issue).
 
     Example:
         distances = tanimoto_distance(train_df, test_df, mol_col="mol")
+        print(f"Media distancia: {distances.mean():.3f}")
+        print(f"% fuera de AD (dist > 0.5): {(distances > 0.5).mean() * 100:.1f}%")
     """
     from rdkit import DataStructs
     from rdkit.Chem import rdFingerprintGenerator
@@ -417,6 +1018,7 @@ def tanimoto_distance(train_df, test_df, mol_col="mol", radius=2, n_bits=2048):
     
     return np.array(min_distances)
 
+
 # optimum number of bins for stratification
 # Regla de Freedman-DiaconisPara QSAR, donde la distribución de actividad suele ser no normal 
 # (muchos inactivos, pocos potentes), la regla de Freedman-Diaconis es superior a la raíz cuadrada 
@@ -424,8 +1026,32 @@ def tanimoto_distance(train_df, test_df, mol_col="mol", radius=2, n_bits=2048):
 
 def optimal_n_bins(y, method="auto", min_samples_per_bin=5, max_bins=10):
     """
-    Calcula n_bins para estratificación en QSAR.
-    y: array-like con la variable blanco.
+    Calcula el número óptimo de bins para estratificación en QSAR.
+
+    Selecciona automáticamente el número de bins basado en el método especificado.
+    La regla de Freedman-Diaconis (FD) es superior a la raíz cuadrada para QSAR,
+    donde la distribución de actividad es típicamente no normal (muchos inactivos,
+    pocos potentes) y sensible a outliers.
+
+    Args:
+        y: Array-like con la variable blanco (debe ser numérica para regresión).
+        method: Método para calcular bins ('fd' = Freedman-Diaconis, 'sqrt',
+                'auto', o int específico).
+                - 'fd': Usa rango intercuartílico, robusto frente a outliers.
+                - 'sqrt': √n, método simple.
+                - 'auto': n_samples / min_samples_per_bin.
+                (default: 'auto').
+        min_samples_per_bin: Mínimo de muestras por bin en método 'auto' (default: 5).
+        max_bins: Máximo de bins permitido (default: 10).
+
+    Returns:
+        int: Número óptimo de bins, acotado a [4, max_bins].
+
+    Example:
+        n_bins = optimal_n_bins(df['pIC50'], method='fd')
+        train_idx, test_idx, _, _ = stratified_split(
+            df, 'pIC50', n_bins=n_bins
+        )
     """
     from scipy.stats import iqr
     

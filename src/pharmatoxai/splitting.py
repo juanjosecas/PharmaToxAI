@@ -754,6 +754,10 @@ def split_dataset(
     - 'kennard_stone': Selección determinista para cobertura uniforme del espacio.
     - 'butina_clustering': Clustering por similitud, luego asignación de clusters.
 
+    El mejor método para aprobación regulatoria por EMA, FDA, OECD suele ser el scaffold splitting 
+    (scaffold o scaffold_stratified) debido a su rigor químico. Sin embargo, la elección 
+    depende del contexto específico del proyecto y los objetivos de modelado.
+
     MATRIZ DE DECISIÓN:
 
     | Caso de uso | Método recomendado | Por qué |

@@ -320,7 +320,7 @@ def calculate_all_rdkit_2d_descriptors(smiles: str) -> Optional[dict]:
 def calculate_descriptors_dataframe(
     df: pd.DataFrame,
     smiles_col: str = "SMILES",
-    use_all_rdkit_descriptors: bool = False,
+    rdkit_all: bool = False,
 ) -> pd.DataFrame:
     """
     Calculate RDKit-based 2D molecular descriptors. 
@@ -348,7 +348,7 @@ def calculate_descriptors_dataframe(
         # Cálculo de descriptores
         desc = (
             calculate_all_rdkit_2d_descriptors(smi)
-            if use_all_rdkit_descriptors
+            if rdkit_all
             else calculate_2d_descriptors(smi)
         )
         
@@ -586,7 +586,7 @@ def calculate_padel_dataframe(
 def calculate_features(
     df: pd.DataFrame,
     smiles_col: str = "SMILES",
-    backend: str | List[str] = "rdkit",
+    backend: str | List[str] = "rdkit2d",
     feature_list: List[str] = None,
 ):
     """

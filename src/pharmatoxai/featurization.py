@@ -614,34 +614,52 @@ def calculate_features(
 
     for b in backends:
         if b == "rdkit2d":
+            print("Calculating custom 2D descriptors from RDKit...")
             feat = calculate_descriptors_dataframe(result_df, smiles_col)
             new = feat.drop(columns=result_df.columns, errors="ignore")
             new = _prefix_columns(new, existing_cols, "RDKit_")
+            count_descriptors = len(new.columns)
+            logger.info(f"Calculated {count_descriptors} custom RDKit 2D descriptors")
 
         if b == "rdkit_full":
+            print("Calculating full RDKit descriptors...")
             feat = calculate_descriptors_dataframe(result_df, smiles_col, rdkit_all=True)
             new = feat.drop(columns=result_df.columns, errors="ignore")
             new = _prefix_columns(new, existing_cols, "RDKit_")
+            count_descriptors = len(new.columns)
+            logger.info(f"Calculated {count_descriptors} full RDKit descriptors")
 
         if b == "mordred":
+            print("Calculating Mordred descriptors...")
             feat = calculate_mordred_dataframe(result_df, smiles_col)
             new = feat.drop(columns=result_df.columns, errors="ignore")
             new = _prefix_columns(new, existing_cols, "Mordred_")
+            count_descriptors = len(new.columns)
+            logger.info(f"Calculated {count_descriptors} Mordred descriptors")
 
         if b == "padel":
+            print("Calculating PaDEL descriptors...")
             feat = calculate_padel_dataframe(result_df, smiles_col)
             new = feat.drop(columns=result_df.columns, errors="ignore")
             new = _prefix_columns(new, existing_cols, "PaDEL_")
+            count_descriptors = len(new.columns)
+            logger.info(f"Calculated {count_descriptors} PaDEL descriptors")
         
         if b == "morgan":
+            print("Calculating Morgan fingerprints...")
             feat = generate_fingerprints_dataframe(result_df, smiles_col, fp_type="morgan")
             new = feat.drop(columns=result_df.columns, errors="ignore")
             #new = _prefix_columns(new, existing_cols, "MorganFP_")
+            count_fps = len(new.columns)
+            logger.info(f"Calculated {count_fps} Morgan fingerprint bits")
         
         if b == "maccs":
+            print("Calculating MACCS fingerprints...")
             feat = generate_fingerprints_dataframe(result_df, smiles_col, fp_type="maccs")
             new = feat.drop(columns=result_df.columns, errors="ignore")
             #new = _prefix_columns(new, existing_cols, "MACCSFP_")
+            count_fps = len(new.columns)
+            logger.info(f"Calculated {count_fps} MACCS fingerprint bits")
 
         result_df = _merge_features(result_df, new)
         existing_cols = set(result_df.columns)

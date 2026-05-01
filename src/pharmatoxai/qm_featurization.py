@@ -1012,10 +1012,10 @@ def calculate_xtb_features_dataframe(
                 do_opt=do_opt,
                 wbo=wbo,
                 esp=esp,
-                fukui=fukui,
+                fukui=fukui, 
                 xtb_cmd=xtb_cmd,
                 n_threads=n_threads,
-                include_metadata=True,
+                include_metadata=False, # metadata columns are added in the main function to allow optional removal in the final output
             )
             features["xtb_status"] = "ok"
             rows.append(features)
@@ -1073,6 +1073,10 @@ def _calculate_xtb_features_or_raise(
     n_threads: Optional[int],
     include_metadata: bool,
 ) -> dict:
+    import time
+
+    start_time = time.time()
+    print(f"Calculating xTB features for {smiles} (charge={charge}, uhf={uhf}, solvent={solvent})")
     run = run_xtb_pipeline(
         smiles=smiles,
         job_name=job_name,
@@ -1114,5 +1118,6 @@ def _calculate_xtb_features_or_raise(
                 ),
             }
         )
-
+    end_time = time.time()
+    logger.info(f"xTB features calculated for {smiles} in {end_time - start_time:.2f} seconds")
     return features

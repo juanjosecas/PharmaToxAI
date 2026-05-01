@@ -1441,7 +1441,13 @@ def detect_model_type(model) -> str:
 
 
 def importances_from_model(
-    reg_model, features_rfe, X=None, y=None, n_repeats=10, random_state=42
+    reg_model, 
+    features_rfe, 
+    X=None, 
+    y=None, 
+    n_repeats=10, 
+    max_samples=0.5,
+    random_state=42
 ) -> pd.DataFrame:
     import numpy as np
     import pandas as pd
@@ -1501,6 +1507,7 @@ def importances_from_model(
             y,
             n_repeats=n_repeats,
             random_state=random_state,
+            max_samples=0.5,
             n_jobs=-1,
         )
         importances = perm.importances_mean
@@ -2033,7 +2040,6 @@ def plot_model_importance(importance_df, model_name, top_n=20, cmap="viridis", f
 # ============================================================
 # Plot utilities — regression
 # ============================================================
-
 def plot_predictions_vs_actual(
     y_true: np.ndarray,
     y_pred: np.ndarray,
@@ -2045,41 +2051,126 @@ def plot_predictions_vs_actual(
     dot_size: int = 20,
     save_path: str = None,
     show: bool = True,
-    ax: plt.Axes = None # Inyección de eje
-) -> plt.Figure:
+    ax: plt.Axes = None,
+    show_error_band: bool = True,
+    show_residuals: bool = True,
+    show_fit_line: bool = True,
+    highlight_outliers: bool = False,
+):
     import numpy as np
     import matplotlib.pyplot as plt
-    from sklearn.metrics import r2_score
+    from sklearn.metrics import r2_score, mean_squared_error
 
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     r2 = r2_score(y_true, y_pred)
+    rmse = np.sqrt(mean_squared_error(y_true, y_pred))
+    residuals = y_pred - y_true
 
     if ax is None:
         fig, ax = plt.subplots(figsize=figsize)
     else:
         fig = ax.get_figure()
 
+    # --------------------------
+    # train
+    # --------------------------
     if y_true_train is not None and y_pred_train is not None:
-        ax.scatter(y_true_train, y_pred_train, alpha=0.3, s=dot_size, color="black", edgecolor="none", label="Train")
+        ax.scatter(
+            y_true_train,
+            y_pred_train,
+            alpha=0.25,
+            s=dot_size,
+            color="gray",
+            edgecolor="none",
+            label="Train",
+        )
 
-    ax.scatter(y_true, y_pred, alpha=0.7, s=dot_size, color="blue", edgecolor="black", label="Test")
+    # --------------------------
+    # test (color por residuo)
+    # --------------------------
+    if show_residuals:
+        sc = ax.scatter(
+            y_true,
+            y_pred,
+            c=residuals,
+            cmap="coolwarm",
+            alpha=0.8,
+            s=dot_size,
+            edgecolor="black",
+            label="Test",
+        )
+        cbar = fig.colorbar(sc, ax=ax)
+        cbar.set_label("Residual (Pred - Actual)")
+    else:
+        ax.scatter(
+            y_true,
+            y_pred,
+            alpha=0.7,
+            s=dot_size,
+            color="blue",
+            edgecolor="black",
+            label="Test",
+        )
 
-    # Límites para línea de identidad
+    # --------------------------
+    # identidad
+    # --------------------------
     vals = np.concatenate([y_true, y_pred])
     if y_true_train is not None:
         vals = np.concatenate([vals, y_true_train, y_pred_train])
-    min_v, max_v = vals.min(), vals.max()
-    ax.plot([min_v, max_v], [min_v, max_v], "k--", linewidth=1.5, label="Identity", alpha=0.5)
 
+    min_v, max_v = vals.min(), vals.max()
+    ax.plot([min_v, max_v], [min_v, max_v], "k--", lw=1.5, alpha=0.5, label="Identity")
+
+    # --------------------------
+    # banda de error (±RMSE)
+    # --------------------------
+    if show_error_band:
+        x_line = np.linspace(min_v, max_v, 100)
+        ax.fill_between(
+            x_line,
+            x_line - rmse,
+            x_line + rmse,
+            alpha=0.15,
+            label=f"±RMSE ({rmse:.2f})",
+        )
+
+    # --------------------------
+    # regresión pred vs real
+    # --------------------------
+    if show_fit_line:
+        coef = np.polyfit(y_true, y_pred, 1)
+        fit_line = coef[0] * x_line + coef[1]
+        ax.plot(x_line, fit_line, linestyle=":", lw=2, label="Fit line")
+
+    # --------------------------
+    # outliers (residuo alto)
+    # --------------------------
+    if highlight_outliers:
+        thr = 2 * np.std(residuals)
+        mask = np.abs(residuals) > thr
+        ax.scatter(
+            y_true[mask],
+            y_pred[mask],
+            facecolors="none",
+            edgecolors="red",
+            s=dot_size * 2,
+            linewidths=1.5,
+            label="Outliers",
+        )
+
+    # --------------------------
     ax.set_xlabel(f"Actual {endpoint}")
     ax.set_ylabel(f"Predicted {endpoint}")
-    ax.set_title(f"{title}\nR² = {r2:.3f}")
+    ax.set_title(f"{title}\nR² = {r2:.3f} | RMSE = {rmse:.3f}")
     ax.legend()
     ax.grid(alpha=0.3)
-    
+
     if save_path:
         fig.savefig(save_path, dpi=300)
-    if show: plt.show()
+    if show:
+        plt.show()
+
     return fig
 
 def plot_residuals(
@@ -2092,11 +2183,14 @@ def plot_residuals(
     dot_size: int = 20,
     save_path: str = None,
     show: bool = True,
-    ax: plt.Axes = None
-) -> plt.Figure:
+    ax: plt.Axes = None,
+    show_trend: bool = True,
+    show_density: bool = False,
+    highlight_outliers: bool = True,
+    outlier_thr: float = 2.0,  # en std
+):
     import numpy as np
     import matplotlib.pyplot as plt
-    from sklearn.metrics import r2_score
 
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     res = y_true - y_pred
@@ -2106,14 +2200,64 @@ def plot_residuals(
     else:
         fig = ax.get_figure()
 
+    # train
     if y_true_train is not None and y_pred_train is not None:
         res_t = np.asarray(y_true_train) - np.asarray(y_pred_train)
-        ax.scatter(y_pred_train, res_t, alpha=0.3, s=dot_size, color="black", edgecolor="none", label="Train")
-    
-    ax.scatter(y_pred, res, alpha=0.7, s=dot_size, color="blue", edgecolor="black", label="Test")
-    ax.axhline(0, color="k", linestyle="--", linewidth=1.5, alpha=0.5)
+        ax.scatter(
+            y_pred_train,
+            res_t,
+            alpha=0.25,
+            s=dot_size,
+            color="gray",
+            edgecolor="none",
+            label="Train",
+        )
+
+    # test
+    sc = ax.scatter(
+        y_pred,
+        res,
+        alpha=0.8,
+        s=dot_size,
+        c=res,
+        cmap="coolwarm",
+        edgecolor="black",
+        label="Test",
+    )
+
+    # baseline
+    ax.axhline(0, linestyle="--", linewidth=1.5, alpha=0.5)
+
+    # tendencia (detecta sesgo)
+    if show_trend:
+        coef = np.polyfit(y_pred, res, 1)
+        x_line = np.linspace(y_pred.min(), y_pred.max(), 100)
+        y_line = coef[0] * x_line + coef[1]
+        ax.plot(x_line, y_line, linestyle=":", linewidth=2, label="Trend")
+
+    # densidad (opcional, útil en clusters)
+    if show_density:
+        from scipy.stats import gaussian_kde
+        xy = np.vstack([y_pred, res])
+        z = gaussian_kde(xy)(xy)
+        ax.scatter(y_pred, res, c=z, s=dot_size, cmap="viridis", edgecolor="none")
+
+    # outliers
+    if highlight_outliers:
+        std = np.std(res)
+        mask = np.abs(res) > outlier_thr * std
+        ax.scatter(
+            y_pred[mask],
+            res[mask],
+            facecolors="none",
+            edgecolors="red",
+            s=dot_size * 2,
+            linewidths=1.5,
+            label="Outliers",
+        )
+
     ax.set_xlabel("Predicted")
-    ax.set_ylabel("Residual")
+    ax.set_ylabel("Residual (Actual - Predicted)")
     ax.set_title(title)
     ax.legend()
     ax.grid(alpha=0.3)
@@ -2122,7 +2266,9 @@ def plot_residuals(
         fig.savefig(save_path, dpi=300)
     if show:
         plt.show()
+
     return fig
+
 
 def plot_residuals_histogram(
     y_true: np.ndarray,
@@ -2131,13 +2277,18 @@ def plot_residuals_histogram(
     y_pred_train: np.ndarray = None,
     title: str = "Residuals Distribution",
     figsize: tuple = (7, 5),
-    stat: str = "count",
+    stat: str = "density",
+    bins: int = 30,
     save_path: str = None,
     show: bool = True,
-    ax: plt.Axes = None
-) -> plt.Figure:
+    ax: plt.Axes = None,
+    show_kde: bool = True,
+    show_gaussian: bool = False,
+    show_iqr: bool = True,
+):
     import numpy as np
     import seaborn as sns
+    from scipy.stats import norm
     import matplotlib.pyplot as plt
 
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
@@ -2148,22 +2299,98 @@ def plot_residuals_histogram(
     else:
         fig = ax.get_figure()
 
+    # train
     if y_true_train is not None and y_pred_train is not None:
         res_t = np.asarray(y_true_train) - np.asarray(y_pred_train)
-        sns.histplot(res_t, bins=30, color="black", kde=True, alpha=0.3, label="Train", ax=ax, stat=stat)
-    
-    sns.histplot(res, bins=30, color="blue", kde=True, alpha=0.7, label="Test", ax=ax, stat=stat)
-    
-    ax.set_xlabel("Residual")
+        sns.histplot(
+            res_t,
+            bins=bins,
+            color="gray",
+            alpha=0.3,
+            kde=show_kde,
+            stat=stat,
+            label="Train",
+            ax=ax,
+        )
+
+    # test
+    sns.histplot(
+        res,
+        bins=bins,
+        color="blue",
+        alpha=0.7,
+        kde=show_kde,
+        stat=stat,
+        label="Test",
+        ax=ax,
+    )
+
+    # gaussiana teórica (diagnóstico de normalidad)
+    if show_gaussian:
+        mu, std = res.mean(), res.std()
+        x = np.linspace(res.min(), res.max(), 200)
+        ax.plot(x, norm.pdf(x, mu, std), linestyle="--", linewidth=2, label="Gaussian fit")
+
+    # IQR (robusto a outliers)
+    if show_iqr:
+        q1, q3 = np.percentile(res, [25, 75])
+        ax.axvline(q1, linestyle=":", alpha=0.7)
+        ax.axvline(q3, linestyle=":", alpha=0.7)
+
+    ax.set_xlabel("Residual (Actual - Predicted)")
     ax.set_ylabel(stat.capitalize())
     ax.set_title(title)
     ax.legend()
     ax.grid(alpha=0.3)
+
     if save_path:
         fig.savefig(save_path, dpi=300)
     if show:
         plt.show()
+
     return fig
+
+
+def plot_cross_validation_results(r2_train, r2_test, rmse_train, rmse_test, model_type="Modelo", save_path=None):
+    """
+    Visualiza métricas de Cross-Validation (R2 y RMSE) desde un DataFrame de sklearn.
+    """
+    folds = np.arange(len(r2_train))
+    width = 0.35
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+
+    # Gráfico 1: R² Scores
+    axes[0].bar(folds - width/2, r2_train, width, label="Train", color="lightblue", edgecolor="black")
+    axes[0].bar(folds + width/2, r2_test, width, label="Test (CV)", color="salmon", edgecolor="black")
+    axes[0].axhline(r2_test.mean(), color="red", linestyle="--", label=f"Mean CV = {r2_test.mean():.3f}")
+    axes[0].set_title("R² Scores Across Folds", fontweight="bold")
+    axes[0].set_ylabel("R²")
+    axes[0].legend()
+
+    # Gráfico 2: RMSE
+    axes[1].bar(folds - width/2, rmse_train, width, label="Train", color="lightblue", edgecolor="black")
+    axes[1].bar(folds + width/2, rmse_test, width, label="Test (CV)", color="salmon", edgecolor="black")
+    axes[1].set_title("RMSE Across Folds", fontweight="bold")
+    axes[1].set_ylabel("RMSE")
+    axes[1].legend()
+
+    for ax in axes:
+        ax.set_xticks(folds)
+        ax.set_xticklabels([f"F{i+1}" for i in folds])
+        ax.grid(True, alpha=0.3, axis="y")
+
+    plt.suptitle(f"CV Performance: {model_type} (k={len(folds)})", fontsize=13, fontweight="bold")
+    plt.tight_layout()
+
+    if save_path:
+        plt.savefig(save_path, dpi=300)
+
+    plt.show()
+
+    return fig
+
+
 # ============================================================
 # Plot utilities — classification
 # ============================================================

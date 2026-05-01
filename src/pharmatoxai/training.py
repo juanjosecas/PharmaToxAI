@@ -17,11 +17,12 @@ import subprocess
 import numpy as np
 import pandas as pd
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from sre_constants import ANY_ALL
+from typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optional
 
 import sklearn
 from scipy.stats import norm
-from sklearn.preprocessing import StandardScaler, RobustScaler
+from sklearn.preprocessing import StandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScaler
 
 
 # ============================================================
@@ -51,7 +52,7 @@ def _get_regression_param_grid(model_type: str) -> Dict[str, list]:
         return {
             "n_estimators": [50, 100, 200],
             "max_depth": [3, 5, 7],
-            "learning_rate": [0.01, 0.1],
+            "learning_rate": [0.01, 0.1, 0.2],
         }
     if mt == "lgbm":
         return {
@@ -101,7 +102,7 @@ def _get_classification_param_grid(model_type: str) -> Dict[str, list]:
         return {
             "n_estimators": [50, 100, 200],
             "max_depth": [3, 5, 7],
-            "learning_rate": [0.01, 0.1],
+            "learning_rate": [0.01, 0.1, 0.2],
         }
     if mt == "lgbm":
         return {
@@ -141,32 +142,52 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
         from xgboost import XGBRegressor
 
         return XGBRegressor(
-            random_state=random_state,
-            n_jobs=n_jobs,
+            n_estimators=1200,
+            learning_rate=0.02,        # más lento
+            max_depth=3,               # árboles más simples
+            min_child_weight=5,        # más restricción
+            subsample=0.7,
+            colsample_bytree=0.6,
+            reg_alpha=0.5,             # L1 → sparsity (útil en QSAR)
+            reg_lambda=2.0,            # L2 fuerte
+            gamma=0.1,                 # poda leve
             tree_method="hist",
             objective="reg:squarederror",
+            random_state=random_state,
+            n_jobs=n_jobs,
         )
 
-    if mt == "lgbm":
+    if mt == "lightgbm":
         from lightgbm import LGBMRegressor
 
         return LGBMRegressor(
+            n_estimators=1500,
+            learning_rate=0.02,
+            max_depth=6,               # límite explícito
+            num_leaves=15,             # árbol chico → generaliza mejor
+            min_child_samples=40,      # más conservador
+            subsample=0.7,
+            colsample_bytree=0.6,
+            reg_alpha=0.5,
+            reg_lambda=2.0,
             random_state=random_state,
             n_jobs=n_jobs,
             verbose=-1,
-        )
-
-    if mt == "gradient_boosting":
-        from sklearn.ensemble import GradientBoostingRegressor
-
-        return GradientBoostingRegressor(
-            random_state=random_state,
         )
 
     if mt == "hist_gradient_boosting":
         from sklearn.ensemble import HistGradientBoostingRegressor
 
         return HistGradientBoostingRegressor(
+            max_iter=1200,
+            learning_rate=0.02,
+            max_depth=3,               # árboles chicos
+            min_samples_leaf=40,       # fuerte restricción
+            l2_regularization=2.0,
+            max_bins=128,              # menos granularidad
+            early_stopping=True,
+            n_iter_no_change=40,
+            validation_fraction=0.15,
             random_state=random_state,
         )
 
@@ -177,72 +198,122 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
         from sklearn.ensemble import RandomForestRegressor
 
         return RandomForestRegressor(
+            n_estimators=800,
+            max_depth=8,               # árboles más chicos
+            min_samples_leaf=15,       # fuerte restricción
+            min_samples_split=20,
+            max_features=0.5,          # más aleatoriedad
+            bootstrap=True,
+            oob_score=True,
             random_state=random_state,
             n_jobs=n_jobs,
-            bootstrap=True,
         )
 
     if mt == "extra_trees":
         from sklearn.ensemble import ExtraTreesRegressor
 
         return ExtraTreesRegressor(
+            n_estimators=800,
+            max_depth=8,               # árboles chicos
+            min_samples_leaf=15,       # fuerte restricción
+            min_samples_split=20,
+            max_features=0.5,
+            bootstrap=False,
             random_state=random_state,
             n_jobs=n_jobs,
-            bootstrap=False,
         )
 
     # --------------------------------------------------
-    # Lineales / regularizados
+    # Lineales / regularizados (anti-overfitting)
     # --------------------------------------------------
     if mt == "linear":
-        from sklearn.linear_model import LinearRegression
+        # OLS reemplazado por Ridge → baseline estable
+        from sklearn.linear_model import Ridge
 
-        return LinearRegression(n_jobs=n_jobs)
+        return Ridge(
+            alpha=1.0,              # subir a 5–10 si p >> n
+            random_state=random_state,
+        )
 
     if mt == "ridge":
         from sklearn.linear_model import Ridge
 
-        return Ridge(random_state=random_state)
+        return Ridge(
+            alpha=2.0,              # más conservador que default
+            random_state=random_state,
+        )
 
     if mt == "lasso":
         from sklearn.linear_model import Lasso
 
-        return Lasso(random_state=random_state, max_iter=100_000)
+        return Lasso(
+            alpha=0.05,             # evita selección excesiva por ruido
+            max_iter=100_000,
+            selection="random",     # más estable en alta colinealidad
+            random_state=random_state,
+        )
 
     if mt == "elasticnet":
         from sklearn.linear_model import ElasticNet
 
-        return ElasticNet(random_state=random_state, max_iter=100_000)
+        return ElasticNet(
+            alpha=0.1,              # regularización total
+            l1_ratio=0.5,           # balance sparsity / estabilidad
+            max_iter=100_000,
+            random_state=random_state,
+        )
 
     if mt == "huber":
         from sklearn.linear_model import HuberRegressor
 
-        return HuberRegressor(max_iter=1_000)
-
+        return HuberRegressor(
+            epsilon=1.35,           # robustez a outliers
+            alpha=0.01,             # agrega regularización (default es débil)
+            max_iter=1_000,
+        )
     # --------------------------------------------------
     # Kernel / vecinos
     # --------------------------------------------------
     if mt == "svr":
         from sklearn.svm import SVR
 
-        return SVR(cache_size=2000)
+        return SVR(
+            kernel="rbf",
+            C=1.0,                  # bajar C → menos overfitting
+            epsilon=0.1,
+            gamma="scale",          # evita tuning manual riesgoso
+            cache_size=2000,
+        )
 
     if mt == "knn":
         from sklearn.neighbors import KNeighborsRegressor
 
-        return KNeighborsRegressor(n_jobs=n_jobs)
+        return KNeighborsRegressor(
+            n_neighbors=15,         # más vecinos → suaviza
+            weights="distance",     # reduce impacto de vecinos lejanos
+            metric="minkowski",
+            p=2,
+            n_jobs=n_jobs,
+        )
 
     # --------------------------------------------------
-    # Redes neuronales simples
+    # Redes neuronales simples (regularizadas)
     # --------------------------------------------------
     if mt == "mlp":
         from sklearn.neural_network import MLPRegressor
 
         return MLPRegressor(
+            hidden_layer_sizes=(64, 32),  # chico, evita memorizar
+            activation="relu",
+            solver="adam",
+            alpha=0.001,                 # L2 fuerte
+            learning_rate_init=0.001,
+            early_stopping=True,
+            validation_fraction=0.15,
+            n_iter_no_change=30,
+            max_iter=2000,
             random_state=random_state,
-            max_iter=2_000,
         )
-
     raise ValueError(f"Unknown regressor: {model_type}")
 
 
@@ -600,6 +671,7 @@ def estimate_grid_size(param_grid: dict, cv: int = 5, n_jobs: int = 1) -> None:
     print("You can use mode='minimal' or RandomizedSearchCV for faster tuning.")
 
 
+
 def _apply_regression_rfe(
     Xc: pd.DataFrame,
     yc: pd.Series,
@@ -609,58 +681,91 @@ def _apply_regression_rfe(
     rfe_min_features: int | None,
     max_features_cap: int | None,
     random_state: int,
-    manage_nan: str = "median",  # "mean", "median", "drop" or None
+    manage_nan: str = "median",
 ) -> tuple[pd.DataFrame, list[str], int, int, int]:
-    """
-    Apply external RFE for regression with explicit feature bounds.
-    """
+
     from sklearn.feature_selection import RFE
     from sklearn.linear_model import Lasso, ElasticNet
+    from sklearn.utils import resample
+    import numpy as np
 
+    # --- NaN handling ---
     if manage_nan == "median":
         Xc = Xc.fillna(Xc.median())
     elif manage_nan == "mean":
         Xc = Xc.fillna(Xc.mean())
-    elif manage_nan == "drop":
-        Xc = Xc.dropna()
-    else: # fallback to dropping NaNs if no imputation method specified
-        Xc = Xc.dropna()
-
-    if rfe_estimator == "lasso":
-        rfe_base = Lasso(
-            alpha=0.01,
-            random_state=random_state,
-            max_iter=10_000,
-        )
-    elif rfe_estimator == "elasticnet":
-        rfe_base = ElasticNet(
-            alpha=0.01,
-            l1_ratio=0.5,
-            random_state=random_state,
-            max_iter=10_000,
-        )
     else:
-        raise ValueError("rfe_estimator must be 'lasso' or 'elasticnet'")
+        Xc = Xc.dropna()
 
     n_total = Xc.shape[1]
+
+    # --- estimators QSAR ---
+    def _rf():
+        from sklearn.ensemble import RandomForestRegressor
+        max_depth = int(np.log2(n_total)) + 1 if n_total > 0 else None
+        return RandomForestRegressor(
+            n_estimators=300,
+            max_depth=max_depth,
+            n_jobs=-1,
+            random_state=random_state,
+        )
+
+    def _gbr():
+        from sklearn.ensemble import GradientBoostingRegressor
+        return GradientBoostingRegressor(random_state=random_state)
+
+    estimators = {
+        "lasso": lambda: Lasso(alpha=0.01, random_state=random_state, max_iter=10_000, selection="random"),
+        "elasticnet": lambda: ElasticNet(alpha=0.01, l1_ratio=0.5, random_state=random_state, max_iter=10_000),
+        "rf": _rf,
+        "gbr": _gbr,
+        "stability_lasso": lambda: Lasso(alpha=0.01, random_state=random_state, max_iter=10_000, selection="random"),
+    }
+
+    if rfe_estimator not in estimators:
+        raise ValueError("invalid rfe_estimator")
+
+    rfe_base = estimators[rfe_estimator]()
+
+    # --- bounds ---
     min_features = rfe_min_features if rfe_min_features is not None else 10
     max_features = max_features_cap if max_features_cap is not None else n_total
 
     if min_features > max_features:
         raise ValueError("min_features > max_features")
 
-    target_frac = 0.3
-    target_n = int(n_total * target_frac)
+    target_n = int(n_total * 0.3)
     target_n = max(min_features, min(max_features, target_n))
 
-    selector = RFE(
-        estimator=rfe_base,
-        step=rfe_step,
-        n_features_to_select=target_n,
-    )
-    selector.fit(Xc, yc)
+    def _run_rfe(X, y):
+        selector = RFE(
+            estimator=rfe_base,
+            step=rfe_step,
+            n_features_to_select=target_n,
+        )
+        selector.fit(X, y)
+        return selector.support_
 
-    support = selector.support_
+    # ============================================================
+    if rfe_estimator != "stability_lasso":
+        support = _run_rfe(Xc, yc)
+    else:
+        n_boot = 30
+        counts = np.zeros(n_total, dtype=float)
+
+        for i in range(n_boot):
+            Xb, yb = resample(Xc, yc, replace=True, random_state=random_state + i)
+            counts += _run_rfe(Xb, yb).astype(float)
+
+        freq = counts / n_boot
+        support = freq >= 0.6
+
+        if support.sum() < min_features:
+            idx = np.argsort(freq)[::-1][:target_n]
+            support = np.zeros_like(freq, dtype=bool)
+            support[idx] = True
+    # ============================================================
+
     n_selected = support.sum()
 
     if n_selected < min_features or n_selected > max_features:
@@ -1043,35 +1148,28 @@ def should_run_rfe(
     min_pn_ratio: float = 5.0,
     min_mean_abs_corr: float = 0.25,
     max_pca_var_90: int | None = None,
+    redundancy_threshold: float = 0.25,
     sample_corr_cap: int = 300,
     ignore_nan: bool = True,
-    impute_nan: str = "mean",  # "mean", "median", or None
+    impute_nan: str = "median",  # "mean", "median", "mode", or None
+    random_state: int = 42,
     verbose: bool = True,
-) -> bool:
-    """
-    Decide automáticamente si conviene activar RFE.
-
-    Criterios (OR lógico):
-    1) p/n alto
-    2) correlación media alta entre features
-    3) muchas componentes para explicar 90% de varianza (redundancia)
-
-    Returns
-    -------
-    bool : True si conviene RFE
-    """
+    plot: bool = True,
+):
     import numpy as np
     import pandas as pd
+    import matplotlib.pyplot as plt
     from sklearn.decomposition import PCA
     from sklearn.preprocessing import StandardScaler
 
+    # --- selección numérica ---
     Xc = X.select_dtypes(include=[np.number])
     n, p = Xc.shape
 
     if n == 0 or p == 0:
         raise ValueError("X vacío o sin columnas numéricas")
-    
-    # manejo de NaN: opcionalmente ignorar filas, o imputar con media (para correlación y PCA)
+
+    # --- NaN ---
     if ignore_nan:
         Xc = Xc.dropna()
     elif impute_nan:
@@ -1080,70 +1178,95 @@ def should_run_rfe(
         elif impute_nan == "median":
             Xc = Xc.fillna(Xc.median())
         else:
-            raise ValueError("impute_nan debe ser 'mean' o 'median'")
+            raise ValueError("impute_nan inválido")
     else:
-        raise ValueError("Debe elegir ignore_nan o impute_nan para manejar NaN en RFE check")
-
-    reasons = []
+        raise ValueError("NaN sin manejo")
 
     # --------------------------------------------------
-    # 1) p/n ratio
+    # 1) p/n
     # --------------------------------------------------
     pn_ratio = p / n
-    if pn_ratio >= min_pn_ratio:
-        reasons.append(f"p/n={pn_ratio:.2f} >= {min_pn_ratio}")
+    meets_pn = pn_ratio >= min_pn_ratio
 
     # --------------------------------------------------
-    # 2) correlación media absoluta
-    #    (submuestreo defensivo si p es grande)
+    # 2) correlación
     # --------------------------------------------------
-    if p > sample_corr_cap:
-        Xcorr = Xc.sample(sample_corr_cap, axis=1, random_state=0)
-    else:
-        Xcorr = Xc
-
+    Xcorr = Xc.sample(sample_corr_cap, axis=1, random_state=random_state) if p > sample_corr_cap else Xc
     corr = Xcorr.corr().values
     iu = np.triu_indices_from(corr, k=1)
     mean_abs_corr = np.mean(np.abs(corr[iu]))
-
-    if mean_abs_corr >= min_mean_abs_corr:
-        reasons.append(f"mean|corr|={mean_abs_corr:.2f} >= {min_mean_abs_corr}")
+    meets_corr = mean_abs_corr >= min_mean_abs_corr
 
     # --------------------------------------------------
-    # 3) PCA: cuántas componentes explican 90% varianza
+    # 3) PCA
     # --------------------------------------------------
     scaler = StandardScaler()
     Xs = scaler.fit_transform(Xc)
 
-    pca = PCA(n_components=0.90, svd_solver="full", random_state=0)
-    pca.fit(Xs)
-    n_comp_90 = pca.n_components_
+    pca_full = PCA(svd_solver="full", random_state=random_state)
+    pca_full.fit(Xs)
 
-    # default: más de 1/3 de p para explicar 90% → redundancia
-    max_pca_var_90 = max_pca_var_90 or int(0.33 * p)
+    cum_var = np.cumsum(pca_full.explained_variance_ratio_)
+    n_comp_90 = np.searchsorted(cum_var, 0.90) + 1
 
-    if n_comp_90 >= max_pca_var_90:
-        reasons.append(
-            f"PCA90={n_comp_90} >= {max_pca_var_90} (redundancia alta)"
+    max_pca_var_90 = max_pca_var_90 or int(redundancy_threshold * p)
+    meets_pca = n_comp_90 >= max_pca_var_90
+
+    # --------------------------------------------------
+    decision = meets_pn or meets_corr or meets_pca
+
+    # --------------------------------------------------
+    # proxy ranking (no cambia lógica)
+    # carga absoluta promedio en componentes principales
+    loadings = np.abs(pca_full.components_[:n_comp_90])
+    feature_scores = loadings.mean(axis=0)
+    ranking = pd.Series(feature_scores, index=Xc.columns).sort_values(ascending=False)
+
+    # --------------------------------------------------
+    if verbose:
+        print("\n[RFE check]")
+        print(f"p/n: {pn_ratio:.2f} (thr={min_pn_ratio}) → {meets_pn}")
+        print(f"mean|corr|: {mean_abs_corr:.3f} (thr={min_mean_abs_corr}) → {meets_corr}")
+        print(f"PCA90 comps: {n_comp_90}/{p} (thr={max_pca_var_90}) → {meets_pca}")
+        print(f"Decision: {decision}\n")
+
+    # --------------------------------------------------
+    if plot:
+        fig, ax = plt.subplots(figsize=(6, 4))
+
+        ax.plot(cum_var, marker="o", linewidth=1)
+        ax.axhline(0.90, linestyle="--")
+        ax.axvline(n_comp_90 - 1, linestyle="--")
+
+        ax.set_xlabel("Component")
+        ax.set_ylabel("Cumulative variance")
+        ax.set_title(f"PCA redundancy (90% @ {n_comp_90}/{p} features)")
+
+        # anotación directa (clave visual)
+        frac = n_comp_90 / p
+        ax.text(
+            0.6 * len(cum_var),
+            0.5,
+            f"{frac:.2%} of features explain 90% variance",
+            fontsize=9,
         )
 
-    # --------------------------------------------------
-    # decisión final
-    # --------------------------------------------------
-    decision = len(reasons) > 0
+        plt.tight_layout()
+        plt.show()
 
-    if verbose:
-        print(f"[RFE check] n={n}, p={p}")
-        print(f"[RFE check] p/n={pn_ratio:.2f}")
-        print(f"[RFE check] mean|corr|={mean_abs_corr:.3f}")
-        print(f"[RFE check] PCA components for 90% var={n_comp_90}")
-        print(f"[RFE check] decision={decision}")
-        if reasons:
-            print("[RFE check] reasons:")
-            for r in reasons:
-                print("  -", r)
+    # --------------------------------------------------
+    analysis = {
+        "pn_ratio": pn_ratio,
+        "mean_abs_corr": mean_abs_corr,
+        "n_comp_90": n_comp_90,
+        "meets_pn_ratio": meets_pn,
+        "meets_mean_abs_corr": meets_corr,
+        "meets_pca_var_90": meets_pca,
+        "final_decision": decision,
+        "pca_feature_ranking": ranking,  # proxy útil
+    }
 
-    return decision
+    return analysis
 
 
 def cross_validate_model(
@@ -1193,6 +1316,7 @@ def cross_validate_model(
 
     # if the cv is an integer, create a KFold with shuffling if specified
     from sklearn.model_selection import KFold, cross_validate
+    from sklearn.utils.parallel import Parallel, delayed
 
     if manage_nan == "median":
         X = X.fillna(X.median())

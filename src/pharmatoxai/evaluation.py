@@ -1447,7 +1447,7 @@ def importances_from_model(
     y=None, 
     n_repeats=10, 
     max_samples=0.5,
-    random_state=42
+    random_state=42,
 ) -> pd.DataFrame:
     import numpy as np
     import pandas as pd
@@ -1553,7 +1553,7 @@ def explain_with_shap(
     font_size: int = 12,
     title_size: int = 14,
     label_size: int = 12,
-    cmap: str = "viridis", # "magma", "plasma", "coolwarm", "RdBu", "viridis", etc. depending on plot type
+    colormap: str = "viridis", # "magma", "plasma", "coolwarm", "RdBu", 'YlGn', "viridis", 'BuPu', 'RdPu',etc. depending on plot type
     save_path: str | None = None,
 ):
     """
@@ -1574,7 +1574,7 @@ def explain_with_shap(
         font_size: int = 12
         title_size: int = 14
         label_size: int = 12
-        cmap: str = "viridis" (color map for plots)
+        colormap: str = "viridis" (color map for plots)
         save_path: str | None = None (path to save plots, if None they will be shown)
     Full list of plots available in SHAP: https://shap.readthedocs.io/en/latest/api.html#plots
 
@@ -1594,6 +1594,7 @@ def explain_with_shap(
     import shap
     import numpy as np
     import pandas as pd
+    import matplotlib.cm as cm
     import matplotlib.pyplot as plt
     from sklearn.pipeline import Pipeline
     from sklearn.compose import TransformedTargetRegressor
@@ -1605,6 +1606,12 @@ def explain_with_shap(
     # ==========================================================
     actual_model = model
     is_pipeline = False
+
+    if colormap in plt.colormaps():
+        cmap = cm.get_cmap(colormap)
+    else:
+        print(f"Warning: colormap '{colormap}' not found. Using default 'viridis'.")
+        cmap = cm.get_cmap("viridis")
 
     # --- Pipeline handling ---
     if isinstance(model, Pipeline):
@@ -1717,7 +1724,7 @@ def explain_with_shap(
                 max_display=max_display, 
                 plot_size=None, 
                 show=False,
-                color=plt.get_cmap(cmap) # Ejemplo de cambio de color
+                color=cmap # Ejemplo de cambio de color
             )
             plt.title(f"Impacto Global - {pt.capitalize()}")
 
@@ -1741,7 +1748,9 @@ def explain_with_shap(
                 X_test_t[:len(sv)], 
                 plot_type="violin", 
                 feature_names=feature_names, 
-                max_display=max_display, 
+                max_display=max_display,
+                cmap=cmap,
+                color=cmap, # Ejemplo de cambio de color 
                 show=False
             )
             plt.title("Distribución de impacto (Violin)")
@@ -1948,7 +1957,7 @@ def explain_class_shap(
 # Plot utilities — feature importance
 # ============================================
 
-def plot_model_importance(importance_df, model_name, top_n=20, cmap="viridis", figsize=(12, 5), font_size=8, save_path=None):
+def plot_model_importance(importance_df, model_name, top_n=20, colormap="viridis", figsize=(12, 5), font_size=8, save_path=None):
     """
     Analiza y grafica la importancia de descriptores y su curva acumulada.
 
@@ -1956,7 +1965,7 @@ def plot_model_importance(importance_df, model_name, top_n=20, cmap="viridis", f
         importance_df: DataFrame con columnas 'Feature' e 'Importance'
         model_name: Nombre del modelo para títulos y etiquetas
         top_n: Número de features a mostrar en el bar chart
-        cmap: Colormap para las barras (e.g., 'viridis', 'magma', 'plasma', 'coolwarm', 'RdBu')
+        colormap: Colormap para las barras (e.g., 'viridis', 'magma', 'plasma', 'coolwarm', 'RdBu')
         figsize: Tamaño de la figura
         font_size: Tamaño de la fuente para etiquetas y anotaciones
         save_path: Ruta para guardar la figura (opcional)
@@ -1988,7 +1997,14 @@ def plot_model_importance(importance_df, model_name, top_n=20, cmap="viridis", f
     top_features = df.head(top_n).iloc[::-1]
     norm = mcolors.Normalize(vmin=top_features["Importance"].min(), 
                              vmax=top_features["Importance"].max())
-    colors = cm.viridis(norm(top_features["Importance"].values))
+    
+    if colormap not in plt.colormaps():
+        print(f"Warning: '{colormap}' is not a valid colormap. Falling back to 'viridis'.")
+        cmap = cm.get_cmap('viridis')
+    else:
+        cmap = cm.get_cmap(colormap)
+
+    colors = cmap(norm(top_features["Importance"].values))
 
     ax1.barh(range(len(top_features)), top_features["Importance"].values, color=colors)
     ax1.set_yticks(range(len(top_features)))
@@ -2001,7 +2017,7 @@ def plot_model_importance(importance_df, model_name, top_n=20, cmap="viridis", f
         ax1.text(val, i, f" {val:.4f}", va="center", fontsize=8)
 
     # Colorbar
-    sm = cm.ScalarMappable(cmap=cm.viridis, norm=norm)
+    sm = cm.ScalarMappable(cmap=cmap, norm=norm)
     plt.colorbar(sm, ax=ax1, pad=0.05).set_label("Importance Scale")
 
     # --- Plot 2: Cumulative Importance ---
@@ -2056,6 +2072,7 @@ def plot_predictions_vs_actual(
     show_residuals: bool = True,
     show_fit_line: bool = True,
     highlight_outliers: bool = False,
+    colormap: str = "coolwarm", # "viridis", "magma", "plasma", "RdBu", 'YlGn', etc. (solo afecta puntos de test si show_residuals=True
 ):
     import numpy as np
     import matplotlib.pyplot as plt
@@ -2089,11 +2106,20 @@ def plot_predictions_vs_actual(
     # test (color por residuo)
     # --------------------------
     if show_residuals:
+        import matplotlib.cm as cm
+        # check cmap validity
+        import matplotlib.pyplot as plt
+
+        if colormap not in plt.colormaps():
+            print(f"Warning: '{colormap}' is not a valid colormap. Falling back to 'viridis'.")
+            cmap = cm.get_cmap('viridis')
+        else:
+            cmap = cm.get_cmap(colormap)
         sc = ax.scatter(
             y_true,
             y_pred,
             c=residuals,
-            cmap="coolwarm",
+            cmap=cmap,
             alpha=0.8,
             s=dot_size,
             edgecolor="black",
@@ -2188,9 +2214,17 @@ def plot_residuals(
     show_density: bool = False,
     highlight_outliers: bool = True,
     outlier_thr: float = 2.0,  # en std
+    colormap: str = "coolwarm" # "viridis", "magma", "plasma", "RdBu", 'YlGn', etc. (solo afecta puntos de test
 ):
     import numpy as np
+    import matplotlib.cm as cm
     import matplotlib.pyplot as plt
+
+    if colormap not in plt.colormaps():
+        print(f"Warning: '{colormap}' is not a valid colormap. Falling back to 'viridis'.")
+        cmap = cm.get_cmap('viridis')
+    else:
+        cmap = cm.get_cmap(colormap)
 
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     res = y_true - y_pred
@@ -2220,7 +2254,7 @@ def plot_residuals(
         alpha=0.8,
         s=dot_size,
         c=res,
-        cmap="coolwarm",
+        cmap=cmap,
         edgecolor="black",
         label="Test",
     )
@@ -2240,7 +2274,7 @@ def plot_residuals(
         from scipy.stats import gaussian_kde
         xy = np.vstack([y_pred, res])
         z = gaussian_kde(xy)(xy)
-        ax.scatter(y_pred, res, c=z, s=dot_size, cmap="viridis", edgecolor="none")
+        ax.scatter(y_pred, res, c=z, s=dot_size, cmap=cmap, edgecolor="none")
 
     # outliers
     if highlight_outliers:
@@ -2251,8 +2285,8 @@ def plot_residuals(
             res[mask],
             facecolors="none",
             edgecolors="red",
-            s=dot_size * 2,
-            linewidths=1.5,
+            s=dot_size,
+            linewidths=0.5,
             label="Outliers",
         )
 
@@ -2285,11 +2319,21 @@ def plot_residuals_histogram(
     show_kde: bool = True,
     show_gaussian: bool = False,
     show_iqr: bool = True,
+    colormap: str = "coolwarm", # "viridis", "magma", "plasma", "RdBu", 'YlGn', etc. (solo afecta barras de test
+    train_color: str = "gray", 
+    test_color: str = "blue",
 ):
     import numpy as np
     import seaborn as sns
+    import matplotlib.cm as cm
     from scipy.stats import norm
     import matplotlib.pyplot as plt
+
+    if colormap not in plt.colormaps():
+        print(f"Warning: '{colormap}' is not a valid colormap. Falling back to 'viridis'.")
+        cmap = cm.get_cmap('viridis')
+    else:
+        cmap = cm.get_cmap(colormap)
 
     y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
     res = y_true - y_pred
@@ -2305,7 +2349,7 @@ def plot_residuals_histogram(
         sns.histplot(
             res_t,
             bins=bins,
-            color="gray",
+            color=train_color,
             alpha=0.3,
             kde=show_kde,
             stat=stat,
@@ -2317,12 +2361,13 @@ def plot_residuals_histogram(
     sns.histplot(
         res,
         bins=bins,
-        color="blue",
+        color=test_color,
         alpha=0.7,
         kde=show_kde,
         stat=stat,
         label="Test",
         ax=ax,
+
     )
 
     # gaussiana teórica (diagnóstico de normalidad)
@@ -2351,26 +2396,28 @@ def plot_residuals_histogram(
     return fig
 
 
-def plot_cross_validation_results(r2_train, r2_test, rmse_train, rmse_test, model_type="Modelo", save_path=None):
+def plot_cross_validation_results(r2_train, r2_test, rmse_train, rmse_test, 
+                                  model_type="Modelo", save_path=None, figsize=(12, 5), 
+                                  color_train="lightblue", color_test="salmon", font_size=10, title_size=12, label_size=10):
     """
     Visualiza métricas de Cross-Validation (R2 y RMSE) desde un DataFrame de sklearn.
     """
     folds = np.arange(len(r2_train))
     width = 0.35
 
-    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+    fig, axes = plt.subplots(1, 2, figsize=figsize)
 
     # Gráfico 1: R² Scores
-    axes[0].bar(folds - width/2, r2_train, width, label="Train", color="lightblue", edgecolor="black")
-    axes[0].bar(folds + width/2, r2_test, width, label="Test (CV)", color="salmon", edgecolor="black")
+    axes[0].bar(folds - width/2, r2_train, width, label="Train", color=color_train, edgecolor="black")
+    axes[0].bar(folds + width/2, r2_test, width, label="Test (CV)", color=color_test, edgecolor="black")
     axes[0].axhline(r2_test.mean(), color="red", linestyle="--", label=f"Mean CV = {r2_test.mean():.3f}")
     axes[0].set_title("R² Scores Across Folds", fontweight="bold")
     axes[0].set_ylabel("R²")
     axes[0].legend()
 
     # Gráfico 2: RMSE
-    axes[1].bar(folds - width/2, rmse_train, width, label="Train", color="lightblue", edgecolor="black")
-    axes[1].bar(folds + width/2, rmse_test, width, label="Test (CV)", color="salmon", edgecolor="black")
+    axes[1].bar(folds - width/2, rmse_train, width, label="Train", color=color_train, edgecolor="black")
+    axes[1].bar(folds + width/2, rmse_test, width, label="Test (CV)", color=color_test, edgecolor="black")
     axes[1].set_title("RMSE Across Folds", fontweight="bold")
     axes[1].set_ylabel("RMSE")
     axes[1].legend()
@@ -2380,13 +2427,13 @@ def plot_cross_validation_results(r2_train, r2_test, rmse_train, rmse_test, mode
         ax.set_xticklabels([f"F{i+1}" for i in folds])
         ax.grid(True, alpha=0.3, axis="y")
 
-    plt.suptitle(f"CV Performance: {model_type} (k={len(folds)})", fontsize=13, fontweight="bold")
+    plt.suptitle(f"CV Performance: {model_type} (k={len(folds)}, Q²={r2_test.mean():.3f}, RMSE={rmse_test.mean():.3f})", fontsize=13, fontweight="bold")
     plt.tight_layout()
 
     if save_path:
         plt.savefig(save_path, dpi=300)
 
-    plt.show()
+    #plt.show()
 
     return fig
 
@@ -2527,6 +2574,7 @@ def plot_ad_distances(
     ad_flags: pd.DataFrame,
     thresholds: Dict[str, float],
     figsize: tuple = (14, 4),
+    colormap: str = "viridis", # "viridis", "magma", "plasma", "RdBu", 'YlGn', etc. (solo afecta barras de los histogramas
 ) -> None:
     """
     Plot the distribution of AD distance metrics (T2, Mahalanobis D2, kNN).
@@ -2539,6 +2587,7 @@ def plot_ad_distances(
                   containing columns T2, MD2, and kNN.
         thresholds: Dict of calibrated thresholds returned by calibrate_ad_thresholds().
         figsize: Figure size as (width, height).
+        colormap: Colormap name (unused if ad_flags provided).
 
     Returns:
         None (displays the plot).
@@ -2590,9 +2639,10 @@ def williams_plot(
     font_size: int = 10,
     title_size: int = 12,
     label_size: int = 10,
-    colormap: str = "viridis",
-    point_size: int = 20,
+    colormap: str = "viridis", # "viridis", "magma", "plasma", "RdBu", 'YlGn', etc. (solo afecta puntos de test si ad_flags no proporcionado
+    point_size: int = 10,
     pca_variance: float = 0.95,
+    knn_color: Dict[bool, str] = {True: "steelblue", False: "red"},
 ) -> None:
     """
     Generate a Williams plot for QSAR Applicability Domain evaluation (plotting only).
@@ -2684,7 +2734,7 @@ def williams_plot(
 
     # Test set (colored by AD status if available)
     if ad_flags is not None and "kNN_flag" in ad_flags.columns:
-        colors_test = ad_flags["kNN_flag"].map({True: "steelblue", False: "red"})
+        colors_test = ad_flags["kNN_flag"].map(knn_color).fillna("steelblue")
         ax.scatter(
             h_test, std_res_test,
             c=colors_test, s=point_size, edgecolors="black", linewidth=0.5,
@@ -2693,7 +2743,7 @@ def williams_plot(
     else:
         ax.scatter(
             h_test, std_res_test,
-            c="steelblue", s=point_size, edgecolors="black", linewidth=0.5,
+            c=knn_color[False], s=point_size, edgecolors="black", linewidth=0.5,
             label="Test set", zorder=2, alpha=0.75,
         )
 

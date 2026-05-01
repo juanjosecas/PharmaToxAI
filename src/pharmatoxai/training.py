@@ -13,17 +13,15 @@ import time
 import pickle
 import joblib
 import zipfile
+import sklearn
 import subprocess
 import numpy as np
 import pandas as pd
+from scipy.stats import norm
 from datetime import datetime
 from sre_constants import ANY_ALL
-from typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optionalfrom typing import Any, Dict, List, Optional
-
-import sklearn
-from scipy.stats import norm
-from sklearn.preprocessing import StandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScalerStandardScaler, RobustScaler
-
+from typing import Any, Dict, List, Optional, Tuple, Union 
+from sklearn.preprocessing import StandardScaler, RobustScaler
 
 # ============================================================
 # Helper functions for lazy imports of optional dependencies
@@ -157,7 +155,7 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             n_jobs=n_jobs,
         )
 
-    if mt == "lightgbm":
+    if mt == "lgbm":
         from lightgbm import LGBMRegressor
 
         return LGBMRegressor(
@@ -188,6 +186,19 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             early_stopping=True,
             n_iter_no_change=40,
             validation_fraction=0.15,
+            random_state=random_state,
+        )
+    
+    if mt == "gradient_boosting":
+        from sklearn.ensemble import GradientBoostingRegressor
+
+        return GradientBoostingRegressor(
+            n_estimators=1200,
+            learning_rate=0.02,
+            max_depth=3,               # árboles chicos
+            min_samples_leaf=40,       # fuerte restricción
+            subsample=0.7,
+            max_features=0.6,
             random_state=random_state,
         )
 
@@ -802,7 +813,6 @@ def train_qsar_regression(
     X: pd.DataFrame,
     y: pd.Series,
     model_type: str = "random_forest",  # xgboost | lgbm | random_forest | svr | lasso | elasticnet
-    *,
     # --- generalización ---
     cv: int = 5,
     cv_repeats: int = 1,  # >1 activa RepeatedKFold
@@ -994,12 +1004,16 @@ def train_qsar_regression(
             n_repeats=cv_repeats,
             random_state=random_state,
         )
+    
     else:
         cv_obj = KFold(
             n_splits=cv,
             shuffle=True,
             random_state=random_state,
         )
+
+    # what if i want LeaveOneGroupOut? or a custom CV splitter? how to pass it? maybe cv can also accept an object? let's allow that some day
+    
 
     # ------------------------------------------------------------------
     # tuning

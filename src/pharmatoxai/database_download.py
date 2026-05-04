@@ -6,15 +6,19 @@ publicly available chemical databases via their REST APIs or direct downloads.
 
 Supported sources:
 - PubChem  (PUG-REST API:  https://pubchem.ncbi.nlm.nih.gov/docs/pug-rest)
+- ChEMBL   (chembl_webresource_client)
 - TDC      (Therapeutics Data Commons: https://tdcommons.ai)
 - ZINC     (ZINC20 REST API: https://zinc.docking.org)
 - EPA DSSTox (Figshare: https://epa.figshare.com)
 
 All functions return pandas DataFrames and raise ValueError on failure.
-Network requests use only Python standard-library modules (urllib, json).
+Most direct network requests use Python standard-library modules (urllib, json).
+ChEMBL helpers use chembl_webresource_client when called.
 """
 
 import json
+import math
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -237,6 +241,505 @@ def search_pubchem_by_name(
         namespace="cid",
         properties=properties,
     )
+
+
+# ─── ChEMBL ──────────────────────────────────────────────────────────────────
+
+CHEMBL_DPPH_KEYWORDS = [
+    "DPPH",
+    "diphenylpicrylhydrazyl",
+    "2,2-diphenyl-1-picrylhydrazyl",
+    "1,1-diphenyl-2-picrylhydrazyl",
+    "1,1-diphenyl-2-(2,4,6-trinitrophenyl)hydrazine",
+    "radical scavenging",
+    "antioxidant capacity",
+]
+
+CHEMBL_ACTIVITY_FIELDS = [
+    "assay_chembl_id",
+    "molecule_chembl_id",
+    "relation",
+    "standard_relation",
+    "standard_type",
+    "standard_units",
+    "standard_value",
+    "type",
+    "units",
+    "value",
+]
+
+CHEMBL_NM_UNIT_FACTORS = {
+    "nM": 1.0,
+    "uM": 1e3,
+    "µM": 1e3,
+    "mM": 1e6,
+    "pM": 1e-3,
+}
+
+CHEMBL_CONCENTRATION_PATTERN = (
+    r"(\d+\.?\d*)\s*(uM|µM|mM|nM|pM|µg/mL|mg/mL|µg/ml|mg/ml)"
+)
+
+CHEMBL_TIME_PATTERN = (
+    r"(\d+\.?\d*)\s*"
+    r"(min|mins|h|hr|hrs|hour|hours|d|day|days|week|s|sec|second|secs|seconds)"
+)
+
+
+def _get_chembl_new_client():
+    """
+    Import ChEMBL lazily so the rest of this module works without it installed.
+    """
+    try:
+        from chembl_webresource_client.new_client import new_client
+    except ImportError as exc:
+        raise ImportError(
+            "chembl_webresource_client is required for ChEMBL downloads. "
+            "Install it with:  pip install chembl_webresource_client"
+        ) from exc
+
+    return new_client
+
+
+def _chunk_list(values: list, chunk_size: int) -> list:
+    """
+    Split a list into smaller lists.
+    """
+    return [values[i : i + chunk_size] for i in range(0, len(values), chunk_size)]
+
+
+def search_chembl_assays_by_description(
+    keywords: list,
+    deduplicate: bool = True,
+    include_keyword_column: bool = True,
+) -> pd.DataFrame:
+    """
+    Search ChEMBL assays whose description contains any keyword.
+
+    This is the reusable version of the assay-search logic from the ChEMBL
+    notebooks.  It searches one keyword at a time, normalizes the returned
+    records, and optionally removes duplicated assay IDs.
+
+    Args:
+        keywords: List of text fragments to search in assay descriptions.
+                  For DPPH searches use CHEMBL_DPPH_KEYWORDS.
+        deduplicate: Drop repeated assay_chembl_id rows when True.
+        include_keyword_column: Add a '_query_keyword' column with the keyword
+                                that produced the row.
+
+    Returns:
+        DataFrame with one row per matching ChEMBL assay.
+
+    Raises:
+        ValueError: If keywords is empty.
+        ImportError: If chembl_webresource_client is not installed.
+    """
+    if not keywords:
+        raise ValueError("keywords must not be empty")
+
+    new_client = _get_chembl_new_client()
+    assay_client = new_client.assay
+    records = []
+
+    for keyword in keywords:
+        results = list(assay_client.filter(description__icontains=str(keyword)))
+        for result in results:
+            row = dict(result)
+            if include_keyword_column:
+                row["_query_keyword"] = keyword
+            records.append(row)
+
+    if not records:
+        return pd.DataFrame()
+
+    df = pd.json_normalize(records)
+
+    if deduplicate and "assay_chembl_id" in df.columns:
+        df = df.drop_duplicates(subset=["assay_chembl_id"]).reset_index(drop=True)
+
+    return df
+
+
+def add_chembl_assay_description_features(
+    df: pd.DataFrame,
+    description_col: str = "description",
+) -> pd.DataFrame:
+    """
+    Add concentration and time columns extracted from assay descriptions.
+
+    Adds:
+        concentration_value, concentration_unit, time_value, time_unit,
+        time_value_min
+
+    Args:
+        df: Assay DataFrame containing a text description column.
+        description_col: Column with ChEMBL assay descriptions.
+
+    Returns:
+        Copy of df with extracted feature columns.
+
+    Raises:
+        ValueError: If description_col is missing.
+    """
+    if description_col not in df.columns:
+        raise ValueError(f"'{description_col}' column not found in df")
+
+    out = df.copy()
+
+    concentration = out[description_col].str.extract(
+        CHEMBL_CONCENTRATION_PATTERN,
+        flags=re.IGNORECASE,
+    )
+    out["concentration_value"] = pd.to_numeric(concentration[0], errors="coerce")
+    out["concentration_unit"] = concentration[1]
+
+    time_values = out[description_col].str.extract(
+        CHEMBL_TIME_PATTERN,
+        flags=re.IGNORECASE,
+    )
+    out["time_value"] = pd.to_numeric(time_values[0], errors="coerce")
+    out["time_unit"] = time_values[1]
+    out["time_value_min"] = _convert_time_to_minutes(
+        out["time_value"],
+        out["time_unit"],
+    )
+
+    return out
+
+
+def _convert_time_to_minutes(values: pd.Series, units: pd.Series) -> pd.Series:
+    """
+    Convert common assay time units to minutes.
+    """
+    factors = {
+        "min": 1.0,
+        "mins": 1.0,
+        "h": 60.0,
+        "hr": 60.0,
+        "hrs": 60.0,
+        "hour": 60.0,
+        "hours": 60.0,
+        "d": 1440.0,
+        "day": 1440.0,
+        "days": 1440.0,
+        "week": 10080.0,
+        "s": 1.0 / 60.0,
+        "sec": 1.0 / 60.0,
+        "second": 1.0 / 60.0,
+        "secs": 1.0 / 60.0,
+        "seconds": 1.0 / 60.0,
+    }
+    unit_factors = units.astype("string").str.lower().map(factors)
+    return values * unit_factors
+
+
+def fetch_chembl_activities_for_assays(
+    assay_ids: list,
+    fields: Optional[list] = None,
+    chunk_size: int = 100,
+    require_equal_relation: bool = True,
+    require_standard_value: bool = True,
+) -> pd.DataFrame:
+    """
+    Fetch ChEMBL activity records for a list of assay IDs.
+
+    Args:
+        assay_ids: List of ChEMBL assay IDs, e.g. ['CHEMBL3873243'].
+        fields: Activity fields to retrieve. Uses CHEMBL_ACTIVITY_FIELDS by default.
+        chunk_size: Number of assay IDs requested per ChEMBL query.
+        require_equal_relation: Keep only standard_relation == '=' when True.
+        require_standard_value: Drop missing/non-numeric standard_value rows when True.
+
+    Returns:
+        DataFrame with ChEMBL activity records.
+
+    Raises:
+        ValueError: If assay_ids is empty or chunk_size is invalid.
+        ImportError: If chembl_webresource_client is not installed.
+    """
+    if not assay_ids:
+        raise ValueError("assay_ids must not be empty")
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+
+    if fields is None:
+        fields = CHEMBL_ACTIVITY_FIELDS
+
+    clean_ids = list(
+        dict.fromkeys(str(value) for value in assay_ids if pd.notna(value))
+    )
+    if not clean_ids:
+        return pd.DataFrame(columns=fields)
+
+    new_client = _get_chembl_new_client()
+    activity_client = new_client.activity
+    records = []
+
+    for assay_chunk in _chunk_list(clean_ids, chunk_size):
+        activities = activity_client.filter(assay_chembl_id__in=assay_chunk).only(
+            fields
+        )
+        records.extend(dict(activity) for activity in activities)
+
+    if not records:
+        return pd.DataFrame(columns=fields)
+
+    df = pd.DataFrame(records)
+
+    if require_equal_relation and "standard_relation" in df.columns:
+        df = df[df["standard_relation"] == "="]
+
+    if "standard_value" in df.columns:
+        df["standard_value"] = pd.to_numeric(df["standard_value"], errors="coerce")
+        if require_standard_value:
+            df = df.dropna(subset=["standard_value"])
+
+    return df.reset_index(drop=True)
+
+
+def add_chembl_nanomolar_values(
+    df: pd.DataFrame,
+    value_col: str = "standard_value",
+    unit_col: str = "standard_units",
+    output_col: str = "value_nM",
+) -> pd.DataFrame:
+    """
+    Convert ChEMBL standard activity values to nM.
+
+    Supports nM, uM, µM, mM, and pM.
+
+    Args:
+        df: Activity DataFrame.
+        value_col: Numeric activity value column.
+        unit_col: Activity unit column.
+        output_col: Name for the converted nM column.
+
+    Returns:
+        Copy of df with output_col added.
+
+    Raises:
+        ValueError: If required columns are missing.
+    """
+    missing = [col for col in [value_col, unit_col] if col not in df.columns]
+    if missing:
+        raise ValueError(f"Missing columns in df: {missing}")
+
+    out = df.copy()
+    factors = out[unit_col].map(CHEMBL_NM_UNIT_FACTORS)
+    out[output_col] = pd.to_numeric(out[value_col], errors="coerce") * factors
+    return out
+
+
+def add_chembl_pic50(
+    df: pd.DataFrame,
+    value_nm_col: str = "value_nM",
+    output_col: str = "pIC50",
+) -> pd.DataFrame:
+    """
+    Add pIC50-like values from a nanomolar activity column.
+
+    pIC50 is calculated as -log10(value_nM * 1e-9).
+
+    Args:
+        df: DataFrame containing a nanomolar value column.
+        value_nm_col: Column with values in nM.
+        output_col: Name for the calculated pIC50 column.
+
+    Returns:
+        Copy of df with output_col added.
+
+    Raises:
+        ValueError: If value_nm_col is missing.
+    """
+    if value_nm_col not in df.columns:
+        raise ValueError(f"'{value_nm_col}' column not found in df")
+
+    out = df.copy()
+
+    def _pic50(value):
+        if pd.isna(value) or value <= 0:
+            return math.nan
+        return -math.log10(value * 1e-9)
+
+    out[output_col] = pd.to_numeric(out[value_nm_col], errors="coerce").map(_pic50)
+    return out
+
+
+def filter_chembl_standard_type(
+    df: pd.DataFrame,
+    standard_types: list,
+    standard_type_col: str = "standard_type",
+) -> pd.DataFrame:
+    """
+    Filter ChEMBL activity rows by standard_type.
+
+    Args:
+        df: Activity DataFrame.
+        standard_types: Accepted standard_type values, e.g. ['IC50'].
+        standard_type_col: Column containing standard_type.
+
+    Returns:
+        Filtered DataFrame copy.
+
+    Raises:
+        ValueError: If inputs are missing.
+    """
+    if standard_type_col not in df.columns:
+        raise ValueError(f"'{standard_type_col}' column not found in df")
+    if not standard_types:
+        raise ValueError("standard_types must not be empty")
+
+    return df[df[standard_type_col].isin(standard_types)].copy().reset_index(drop=True)
+
+
+def fetch_chembl_smiles(
+    molecule_ids: list,
+    chunk_size: int = 100,
+) -> pd.DataFrame:
+    """
+    Fetch canonical SMILES for ChEMBL molecule IDs.
+
+    Args:
+        molecule_ids: List of ChEMBL molecule IDs.
+        chunk_size: Number of molecule IDs requested per ChEMBL query.
+
+    Returns:
+        DataFrame with molecule_chembl_id and SMILES columns.
+
+    Raises:
+        ValueError: If molecule_ids is empty or chunk_size is invalid.
+        ImportError: If chembl_webresource_client is not installed.
+    """
+    if not molecule_ids:
+        raise ValueError("molecule_ids must not be empty")
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+
+    clean_ids = list(
+        dict.fromkeys(str(value) for value in molecule_ids if pd.notna(value))
+    )
+    if not clean_ids:
+        return pd.DataFrame(columns=["molecule_chembl_id", "SMILES"])
+
+    new_client = _get_chembl_new_client()
+    molecule_client = new_client.molecule
+    records = []
+
+    for molecule_chunk in _chunk_list(clean_ids, chunk_size):
+        molecules = molecule_client.filter(molecule_chembl_id__in=molecule_chunk).only(
+            ["molecule_chembl_id", "molecule_structures"]
+        )
+        for molecule in molecules:
+            structures = molecule.get("molecule_structures")
+            if structures:
+                smiles = structures.get("canonical_smiles")
+                if smiles:
+                    records.append(
+                        {
+                            "molecule_chembl_id": molecule.get("molecule_chembl_id"),
+                            "SMILES": smiles,
+                        }
+                    )
+
+    if not records:
+        return pd.DataFrame(columns=["molecule_chembl_id", "SMILES"])
+
+    return pd.DataFrame(records).drop_duplicates().reset_index(drop=True)
+
+
+def add_chembl_smiles(
+    df: pd.DataFrame,
+    molecule_id_col: str = "molecule_chembl_id",
+    smiles_col: str = "SMILES",
+    drop_missing: bool = True,
+    chunk_size: int = 100,
+) -> pd.DataFrame:
+    """
+    Add canonical SMILES to a DataFrame using ChEMBL molecule IDs.
+
+    Args:
+        df: DataFrame with a ChEMBL molecule ID column.
+        molecule_id_col: Column containing molecule_chembl_id values.
+        smiles_col: Output SMILES column name.
+        drop_missing: Drop rows where SMILES was not found when True.
+        chunk_size: Number of molecule IDs requested per ChEMBL query.
+
+    Returns:
+        Copy of df with a SMILES column.
+
+    Raises:
+        ValueError: If molecule_id_col is missing.
+        ImportError: If chembl_webresource_client is not installed.
+    """
+    if molecule_id_col not in df.columns:
+        raise ValueError(f"'{molecule_id_col}' column not found in df")
+
+    out = df.copy()
+    molecule_ids = out[molecule_id_col].dropna().unique().tolist()
+
+    if not molecule_ids:
+        out[smiles_col] = pd.NA
+        return out.iloc[0:0].copy() if drop_missing else out
+
+    smiles_df = fetch_chembl_smiles(molecule_ids, chunk_size=chunk_size)
+    smiles_map = dict(zip(smiles_df["molecule_chembl_id"], smiles_df["SMILES"]))
+    out[smiles_col] = out[molecule_id_col].map(smiles_map)
+
+    if drop_missing:
+        out = out.dropna(subset=[smiles_col])
+
+    return out.reset_index(drop=True)
+
+
+def build_chembl_pic50_dataset(
+    assays_df: pd.DataFrame,
+    standard_types: Optional[list] = None,
+    add_smiles: bool = True,
+    assay_id_col: str = "assay_chembl_id",
+) -> pd.DataFrame:
+    """
+    Build a pIC50 dataset from an assay table, following the notebook workflow.
+
+    Steps:
+        1. Fetch activities for assay_chembl_id values.
+        2. Keep selected standard_type values, IC50 by default.
+        3. Convert activity values to nM.
+        4. Calculate pIC50.
+        5. Merge activity rows back to assay metadata.
+        6. Optionally add canonical ChEMBL SMILES.
+
+    Args:
+        assays_df: DataFrame containing assay_chembl_id values.
+        standard_types: Activity types to keep. Defaults to ['IC50'].
+        add_smiles: Fetch and add canonical SMILES when True.
+        assay_id_col: Assay ID column name.
+
+    Returns:
+        DataFrame ready for QSAR work, including pIC50 and optionally SMILES.
+
+    Raises:
+        ValueError: If assay_id_col is missing.
+        ImportError: If chembl_webresource_client is not installed.
+    """
+    if assay_id_col not in assays_df.columns:
+        raise ValueError(f"'{assay_id_col}' column not found in assays_df")
+
+    if standard_types is None:
+        standard_types = ["IC50"]
+
+    assay_ids = assays_df[assay_id_col].dropna().unique().tolist()
+    activities = fetch_chembl_activities_for_assays(assay_ids)
+    activities = filter_chembl_standard_type(activities, standard_types)
+    activities = add_chembl_nanomolar_values(activities)
+    activities = add_chembl_pic50(activities)
+    activities = activities.dropna(subset=["pIC50"])
+
+    out = assays_df.merge(activities, on=assay_id_col, how="inner")
+
+    if add_smiles:
+        out = add_chembl_smiles(out)
+
+    return out.reset_index(drop=True)
 
 
 # ─── TDC (Therapeutics Data Commons) ─────────────────────────────────────────

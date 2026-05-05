@@ -13,6 +13,8 @@ import json
 import pickle
 import joblib
 import zipfile
+import platform
+import socket
 from datetime import datetime
 
 from typing import Dict, Any, Optional
@@ -35,20 +37,21 @@ def save_model(
     cv_results: Dict = None,
     ad_flags: pd.DataFrame = None,
     ad_thresholds: Dict = None,
+    metrics: Dict[str, Any] = None,
     feature_names: list = None,
     metadata: Dict[str, Any] = None,
     compress: bool = False,
+    portable_package: bool = False,
+    package_path: str = None,
     task_type: str = None,
     feature_generator: Any = None, # "morgan", "rdkit", ·rdkit2d", "xtb", "custom", None
 ) -> Dict[str, str]:
     import os
     import json
-    import socket
     import joblib
     import pickle
     import zipfile
     import sklearn
-    import platform
     import numpy as np
     import pandas as pd
     from datetime import datetime
@@ -120,6 +123,17 @@ def save_model(
         with open(os.path.join(full_path, "ad_thresholds.pkl"), "wb") as f:
             pickle.dump(ad_thresholds, f)
         saved_files["ad_thresholds"] = os.path.join(full_path, "ad_thresholds.pkl")
+
+    if metrics is not None:
+        metrics_path = os.path.join(full_path, "metrics.pkl")
+        with open(metrics_path, "wb") as f:
+            pickle.dump(metrics, f)
+        saved_files["metrics"] = metrics_path
+
+        metrics_json_path = os.path.join(full_path, "metrics.json")
+        with open(metrics_json_path, "w") as f:
+            json.dump(_json_safe(metrics), f, indent=2)
+        saved_files["metrics_json"] = metrics_json_path
     
     # --- 6. DISECCIÓN DEL PIPELINE / MODELO ---
     pipeline_info = {}
@@ -148,31 +162,45 @@ def save_model(
         except: pass
     
     # --- 7. METADATA ---
+    meta_path = os.path.join(full_path, "metadata.json")
+    saved_files["metadata"] = meta_path
+
     full_metadata = {
         "model_name": model_name,
         "task_type": task_type,
         "model_class": type(model).__name__,
+        "model_type": type(model).__name__,
         "pipeline_structure": pipeline_info, # Nueva info de la grilla interna
         "n_features": X_train_df.shape[1],
         "n_train_samples": len(X_train),
+        "n_test_samples": len(X_test),
         "feature_names": feature_names if feature_names else X_train_df.columns.tolist(),
         "timestamp": datetime.now().isoformat(),
+        "sklearn_version": sklearn.__version__,
+        "numpy_version": np.__version__,
+        "pandas_version": pd.__version__,
         "environment": {
             "python": platform.python_version(),
             "sklearn": sklearn.__version__,
+            "numpy": np.__version__,
+            "pandas": pd.__version__,
+            "platform": platform.platform(),
+            "hostname": socket.gethostname(),
             "rdkit": globals().get('rdkit', {}).get('__version__', 'not_found')
         },
         "model_params": model_params,
         "saved_files": saved_files,
+        "has_scaler": scaler is not None,
+        "has_cv_results": cv_results is not None,
+        "has_ad_info": ad_flags is not None or ad_thresholds is not None,
+        "has_metrics": metrics is not None,
     }
     
     if metadata:
         full_metadata.update(metadata)
     
-    meta_path = os.path.join(full_path, "metadata.json")
     with open(meta_path, "w") as f:
         json.dump(full_metadata, f, indent=2, default=str)
-    saved_files["metadata"] = meta_path
     
     # 8. Compresión (Igual al original)
     if compress:
@@ -184,7 +212,166 @@ def save_model(
                     zipf.write(fp, os.path.relpath(fp, full_path))
         saved_files["compressed"] = zip_path
 
+    if portable_package:
+        package_file = save_model_package(
+            model_path=full_path,
+            package_path=package_path,
+            verbose=False,
+        )
+        saved_files["portable_package"] = package_file
+
     return saved_files
+
+
+def save_model_package(
+    model_path: str,
+    package_path: str = None,
+    verbose: bool = True,
+) -> str:
+    """
+    Save a complete saved-model directory as one portable pickle package.
+
+    The package stores loaded Python objects plus the original saved files as
+    relative-path byte payloads. It is portable because metadata paths are made
+    relative to the package root instead of pointing to the original computer.
+
+    Args:
+        model_path: Directory produced by save_model().
+        package_path: Output .pkl path. Defaults to '<model_path>.pkl'.
+        verbose: If True, print package information.
+
+    Returns:
+        Path to the portable package.
+    """
+    if not os.path.isdir(model_path):
+        raise ValueError(f"model_path must be a saved model directory: {model_path}")
+
+    if package_path is None:
+        package_path = f"{model_path}.pkl"
+
+    package_dir = os.path.dirname(os.path.abspath(package_path))
+    if package_dir:
+        os.makedirs(package_dir, exist_ok=True)
+
+    loaded = load_model(
+        model_path,
+        load_data=True,
+        load_scaler=True,
+        load_cv_results=True,
+        load_ad_info=True,
+        load_metrics=True,
+        verbose=False,
+    )
+
+    metadata = _portable_metadata(loaded.get("metadata", {}), model_path)
+    loaded["metadata"] = metadata
+
+    package_files = _collect_relative_file_bytes(model_path)
+    package_files["metadata.json"] = json.dumps(metadata, indent=2, default=str).encode("utf-8")
+
+    package = {
+        "format": "pharmatoxai.model_package",
+        "format_version": 1,
+        "created_at": datetime.now().isoformat(),
+        "metadata": metadata,
+        "components": loaded,
+        "files": package_files,
+        "environment": {
+            "python": platform.python_version(),
+            "sklearn": sklearn.__version__,
+            "numpy": np.__version__,
+            "pandas": pd.__version__,
+            "platform": platform.platform(),
+            "hostname": socket.gethostname(),
+        },
+    }
+
+    with open(package_path, "wb") as f:
+        pickle.dump(package, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+    if verbose:
+        print(f"Portable model package saved at: {package_path}")
+        print(f"Included files: {len(package['files'])}")
+
+    return package_path
+
+
+def load_model_package(
+    package_path: str,
+    extract_to: str = None,
+    load_data: bool = True,
+    load_scaler: bool = True,
+    load_cv_results: bool = False,
+    load_ad_info: bool = False,
+    load_metrics: bool = True,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    """
+    Load a portable model package created with save_model_package().
+
+    Args:
+        package_path: Path to the portable .pkl package.
+        extract_to: Optional directory where original files are restored.
+        load_data: If True, include X/y and original train/test dataframes.
+        load_scaler: If True, include scaler when available.
+        load_cv_results: If True, include cross-validation results.
+        load_ad_info: If True, include AD flags and thresholds.
+        load_metrics: If True, include saved metrics.
+        verbose: If True, print loading information.
+
+    Returns:
+        Dictionary with the same shape as load_model(), plus optional metrics.
+    """
+    if not os.path.exists(package_path):
+        raise FileNotFoundError(f"Portable package not found at: {package_path}")
+
+    with open(package_path, "rb") as f:
+        package = pickle.load(f)
+
+    if not isinstance(package, dict) or package.get("format") != "pharmatoxai.model_package":
+        raise ValueError(
+            "The file is not a PharmaToxAI portable model package. "
+            "Use load_pipeline/joblib.load for standalone model.pkl files."
+        )
+
+    components = package.get("components", {})
+    loaded = {
+        "metadata": package.get("metadata", components.get("metadata", {})),
+        "model": components["model"],
+    }
+
+    if load_data:
+        for key in ("X_train", "X_test", "y_train", "y_test", "train_df", "test_df"):
+            if key in components:
+                loaded[key] = components[key]
+
+    if load_scaler and "scaler" in components:
+        loaded["scaler"] = components["scaler"]
+
+    if load_cv_results and "cv_results" in components:
+        loaded["cv_results"] = components["cv_results"]
+
+    if load_ad_info:
+        for key in ("ad_flags", "ad_thresholds"):
+            if key in components:
+                loaded[key] = components[key]
+
+    if load_metrics and "metrics" in components:
+        loaded["metrics"] = components["metrics"]
+
+    if extract_to is not None:
+        _extract_relative_file_bytes(package.get("files", {}), extract_to)
+        loaded["extracted_path"] = extract_to
+
+    if verbose:
+        metadata = loaded["metadata"]
+        print(f"Portable model package loaded: {metadata.get('model_name', 'Unknown')}")
+        print(f"Task type: {metadata.get('task_type', 'Unknown')}")
+        print(f"Model type: {metadata.get('model_class', metadata.get('model_type', 'Unknown'))}")
+        print(f"Features: {metadata.get('n_features', 'Unknown')}")
+        print(f"Loaded components: {', '.join(loaded.keys())}")
+
+    return loaded
 
 
 def load_model(
@@ -193,6 +380,7 @@ def load_model(
     load_scaler: bool = True,
     load_cv_results: bool = False,
     load_ad_info: bool = False,
+    load_metrics: bool = False,
     verbose: bool = True,
 ) -> Dict[str, Any]:
     """
@@ -220,6 +408,7 @@ def load_model(
         - 'cv_results': Cross-validation results (if load_cv_results=True and available)
         - 'ad_flags': Applicability domain flags (if load_ad_info=True and available)
         - 'ad_thresholds': AD thresholds (if load_ad_info=True and available)
+        - 'metrics': Saved metrics (if load_metrics=True and available)
         - 'metadata': Model metadata
         
     Example:
@@ -235,6 +424,17 @@ def load_model(
         ...     load_scaler=False
         ... )
     """
+    if os.path.isfile(model_path):
+        return load_model_package(
+            model_path,
+            load_data=load_data,
+            load_scaler=load_scaler,
+            load_cv_results=load_cv_results,
+            load_ad_info=load_ad_info,
+            load_metrics=load_metrics,
+            verbose=verbose,
+        )
+
     # Load metadata first
     meta_path = os.path.join(model_path, "metadata.json")
     if not os.path.exists(meta_path):
@@ -267,6 +467,13 @@ def load_model(
             loaded["y_train"] = pd.read_csv(y_train_path)["target"]
         if os.path.exists(y_test_path):
             loaded["y_test"] = pd.read_csv(y_test_path)["target"]
+
+        train_df_path = os.path.join(model_path, "train_df.csv")
+        test_df_path = os.path.join(model_path, "test_df.csv")
+        if os.path.exists(train_df_path):
+            loaded["train_df"] = pd.read_csv(train_df_path)
+        if os.path.exists(test_df_path):
+            loaded["test_df"] = pd.read_csv(test_df_path)
     
     # Load scaler if requested
     if load_scaler:
@@ -293,6 +500,12 @@ def load_model(
         if os.path.exists(ad_thresholds_path):
             with open(ad_thresholds_path, "rb") as f:
                 loaded["ad_thresholds"] = pickle.load(f)
+
+    if load_metrics:
+        metrics_path = os.path.join(model_path, "metrics.pkl")
+        if os.path.exists(metrics_path):
+            with open(metrics_path, "rb") as f:
+                loaded["metrics"] = pickle.load(f)
     
     # Print summary if verbose
     if verbose:
@@ -313,6 +526,8 @@ def load_model(
             components.append("cv_results")
         if "ad_flags" in loaded or "ad_thresholds" in loaded:
             components.append("AD_info")
+        if "metrics" in loaded:
+            components.append("metrics")
         print(f"   Loaded components: {', '.join(components)}")
     
     return loaded
@@ -552,6 +767,78 @@ def delete_model(
     print(f"Model deleted: {model_path}")
     
     return True
+
+
+def _json_safe(value: Any) -> Any:
+    """Convert common scientific Python objects to JSON-serializable values."""
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, pd.DataFrame):
+        return value.to_dict(orient="records")
+    if isinstance(value, pd.Series):
+        return value.to_list()
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (np.floating,)):
+        return float(value)
+    if isinstance(value, (np.bool_,)):
+        return bool(value)
+    try:
+        json.dumps(value)
+        return value
+    except TypeError:
+        return str(value)
+
+
+def _portable_metadata(metadata: Dict[str, Any], model_path: str) -> Dict[str, Any]:
+    portable = dict(metadata)
+    saved_files = portable.get("saved_files", {})
+    portable["saved_files"] = {
+        key: _relative_to_model_path(path, model_path)
+        for key, path in saved_files.items()
+    }
+    portable["portable_package"] = True
+    portable["portable_note"] = (
+        "saved_files are relative to the extracted package root when this "
+        "metadata is loaded from a portable package."
+    )
+    return portable
+
+
+def _relative_to_model_path(path: Any, model_path: str) -> Any:
+    if not isinstance(path, str):
+        return path
+    try:
+        return os.path.relpath(path, model_path)
+    except ValueError:
+        return path
+
+
+def _collect_relative_file_bytes(model_path: str) -> Dict[str, bytes]:
+    files = {}
+    for root, _, filenames in os.walk(model_path):
+        for filename in filenames:
+            file_path = os.path.join(root, filename)
+            rel_path = os.path.relpath(file_path, model_path)
+            with open(file_path, "rb") as f:
+                files[rel_path] = f.read()
+    return files
+
+
+def _extract_relative_file_bytes(files: Dict[str, bytes], extract_to: str) -> None:
+    os.makedirs(extract_to, exist_ok=True)
+    for rel_path, payload in files.items():
+        normalized = os.path.normpath(rel_path)
+        if normalized.startswith("..") or os.path.isabs(normalized):
+            raise ValueError(f"Unsafe path inside portable package: {rel_path}")
+        output_path = os.path.join(extract_to, normalized)
+        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        with open(output_path, "wb") as f:
+            f.write(payload)
 
 
 def _detect_task_type(model: Any, y: pd.Series) -> str:

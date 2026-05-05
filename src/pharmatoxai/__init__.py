@@ -168,6 +168,8 @@ _EXPORTS: Dict[str, str] = {
     "predict_proba_nn": "pharmatoxai.nn_training",
     "save_model": "pharmatoxai.model_persistence",
     "load_model": "pharmatoxai.model_persistence",
+    "save_model_package": "pharmatoxai.model_persistence",
+    "load_model_package": "pharmatoxai.model_persistence",
     "save_pipeline": "pharmatoxai.model_persistence",
     "load_pipeline": "pharmatoxai.model_persistence",
     "list_saved_models": "pharmatoxai.model_persistence",

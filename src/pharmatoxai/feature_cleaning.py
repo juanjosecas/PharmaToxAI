@@ -198,7 +198,8 @@ def remove_low_cardinality(
     min_frac: float = 0.01,
 ):
     """
-    Remove features with low effective cardinality.
+    Remove features with low effective cardinality. Cardinality is defined 
+    as the number of unique values (including NaN) in the training set.
 
     Criteria (OR):
     - n_unique < min_unique
@@ -366,9 +367,9 @@ def collapse_descriptor_families(
     - "signal": keep highest |Spearman| (requires y_train)
     """
 
-    from collections import defaultdict
     import numpy as np
     from scipy.stats import spearmanr
+    from collections import defaultdict
 
     groups = defaultdict(list)
     for col in train.columns:

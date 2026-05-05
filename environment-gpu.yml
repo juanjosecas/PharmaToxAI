@@ -16,6 +16,9 @@ dependencies:
   - joblib>=1.3
   - tqdm>=4.66
   - openpyxl>=3.1
+  - pyarrow>=14.0
+  - pytables>=3.9
+  - psutil>=5.9
 
   # =========================
   # GPU Stack (Sincronizado con Driver 580)
@@ -32,6 +35,7 @@ dependencies:
   - xgboost>=2.0
   - lightgbm>=4.0
   - catboost>=1.2.5
+  - imbalanced-learn>=0.12
   - shap>=0.42.1
 
   # =========================
@@ -60,6 +64,8 @@ dependencies:
   - flake8
   - isort
   - pillow
+  - graphviz
+  - ipywidgets
 
   # =========================
   # pip-only packages
@@ -73,3 +79,8 @@ dependencies:
       - torchmetrics>=1.0
       - mordredcommunity[full]>=2.0.6
       - padelpy>=0.1.16
+      - chembl_webresource_client>=0.10.9
+      - PyTDC>=1.0
+      - python-docx>=1.1
+      - smogn>=0.1.2
+      - qmdesc>=1.0.4

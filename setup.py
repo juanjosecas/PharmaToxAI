@@ -1,43 +1,48 @@
-"""
-Setup script for PharmaToxAI package.
-"""
+"""Setup script for PharmaToxAI."""
 
 from setuptools import setup, find_packages
 
-with open("README.md", "r", encoding="utf-8") as fh:
-    long_description = fh.read()
 
-with open("requirements.txt", "r", encoding="utf-8") as fh:
-    requirements = [line.strip() for line in fh if line.strip() and not line.startswith("#")]
+def read_readme():
+    with open("README.md", "r", encoding="utf-8") as fh:
+        return fh.read()
+
+
+def read_requirements():
+    requirements = []
+    with open("requirements.txt", "r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            requirements.append(line)
+    return requirements
+
 
 setup(
     name="pharmatoxai",
-    version="0.2.0",
+    version="0.3.0",
     author="PharmaToxAI Contributors",
-    description="A modular QSAR/ADMET framework for drug discovery",
-    long_description=open("README.md", encoding="utf-8").read(),
+    description="A modular QSAR, QSPR, ADMET, and toxicity modeling toolkit",
+    long_description=read_readme(),
     long_description_content_type="text/markdown",
     url="https://github.com/juanjosecas/PharmaToxAI",
-
-    # CLAVE
+    license="MIT",
     package_dir={"": "src"},
     packages=find_packages(where="src"),
-
-    python_requires=">=3.10",
-    install_requires=[
-        line.strip()
-        for line in open("requirements.txt", encoding="utf-8")
-        if line.strip() and not line.startswith("#")
-    ],
-
+    python_requires=">=3.11",
+    install_requires=read_requirements(),
     classifiers=[
         "Development Status :: 3 - Alpha",
         "Intended Audience :: Science/Research",
         "Topic :: Scientific/Engineering :: Chemistry",
         "Topic :: Scientific/Engineering :: Bio-Informatics",
-        "License :: OSI Approved :: MIT License",
-        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3",
         "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
     ],
-    keywords="qsar admet drug-discovery cheminformatics machine-learning",
+    keywords=(
+        "qsar qspr admet toxicity cheminformatics machine-learning "
+        "drug-discovery molecular-descriptors applicability-domain"
+    ),
 )

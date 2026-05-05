@@ -33,6 +33,7 @@ torch>=2.2
 umap-learn>=0.5.5
 matplotlib>=3.7
 seaborn>=0.13
+py3Dmol>=2.4
 
 # ============================================
 # Chemistry & molecular descriptors

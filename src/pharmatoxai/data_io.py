@@ -5,11 +5,13 @@ This module provides robust dataset loading functionality for common file format
 Returns pandas DataFrames without silent failures or automatic type conversions.
 """
 
+import pandas as pd
 from io import StringIO
 from pathlib import Path
 from typing import Optional
-import pandas as pd
 
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 def detect_separator(path: str, encoding: Optional[str] = None) -> str:
     """

@@ -3,9 +3,10 @@ Chemical alerts and simple rule-based flags.
 No modeling. No scoring. No magic.
 """
 
-from typing import Dict, Any
+import warnings
 import numpy as np
-
+from typing import Dict, Any
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 # -------------------------
 # Helper functions

@@ -17,6 +17,9 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
 import numpy as np
 import pandas as pd
 

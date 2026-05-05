@@ -11,21 +11,25 @@ Notes:
 
 from __future__ import annotations
 
-from typing import Any, Iterable
 import numpy as np
 import pandas as pd
+from typing import Any, Iterable
+
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
 from sklearn.mixture import GaussianMixture
 from sklearn.neighbors import NearestNeighbors
 
 from pharmatoxai.data_io import load_data
 from pharmatoxai.evaluation import (
-    evaluate_classification_model,
     evaluate_model,
-    explain_class_shap,
     explain_with_shap,
+    explain_class_shap,
+    evaluate_classification_model,
 )
-from pharmatoxai.featurization import generate_fingerprints_dataframe
 from pharmatoxai.splitting import split_dataset, stratified_split
+from pharmatoxai.featurization import generate_fingerprints_dataframe
 from pharmatoxai.training import train_qsar_classification, train_qsar_regression
 
 

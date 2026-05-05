@@ -61,6 +61,7 @@ PharmaToxAI helps researchers and model developers:
 - `inference`: single and batch prediction, saved-model prediction, ensemble prediction, uncertainty estimates, feature validation, model-info inspection, and Tanimoto search.
 - `generate_qmrf`: QMRF metadata assembly, dataset/model/descriptor summaries, AD summaries, SHAP summaries, and Word/TXT report generation.
 - `eda`: dataset inspection, target summaries, correlation analysis, PCA, t-SNE, UMAP, clustering, chemical-space plots, molecule rendering, scaffold analysis, structural outlier detection, target transformations, and Lipinski profiles.
+- `visualization`: 2D/3D molecule rendering, atom/bond coloring, py3Dmol views, SMARTS highlighting, descriptor plots, fingerprint plots, and molecule image overlays for matplotlib.
 
 ## Installation
 
@@ -113,6 +114,7 @@ python -m pip install -e .
 - XGBoost, LightGBM, CatBoost, imbalanced-learn
 - PyTorch for neural-network and selected training utilities
 - matplotlib, seaborn, UMAP-learn, SHAP
+- py3Dmol for interactive 3D molecule visualization
 - MordredCommunity, PaDELPy, PyTDC, chembl_webresource_client
 - python-docx for QMRF Word reports
 - openpyxl, pyarrow, and tables for Excel, Parquet, and HDF5 IO support
@@ -270,6 +272,7 @@ PharmaToxAI/
 |       |-- splitting.py
 |       |-- submodeling.py
 |       |-- training.py
+|       |-- visualization.py
 |       `-- workflows.py
 |-- docs/
 |-- notebooks/

@@ -17,6 +17,10 @@ import sklearn
 import subprocess
 import numpy as np
 import pandas as pd
+
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
 from scipy.stats import norm
 from datetime import datetime
 from sre_constants import ANY_ALL

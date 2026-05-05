@@ -1,11 +1,15 @@
-import pandas as pd
 import numpy as np
+import pandas as pd
+
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
+from rdkit import Chem
+from rdkit import RDLogger
+from functools import partial
 from typing import Optional, List
 from concurrent.futures import ProcessPoolExecutor
-from functools import partial
-from rdkit import Chem
 from rdkit.Chem.MolStandardize import rdMolStandardize as ST
-from rdkit import RDLogger
 
 # Silenciar warnings innecesarios de RDKit
 RDLogger.DisableLog("rdApp.*")

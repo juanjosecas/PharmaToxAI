@@ -6,9 +6,11 @@ for both regression and classification tasks using PyTorch.
 Models are designed to work with molecular descriptors (fingerprints, continuous features).
 """
 
-from typing import Tuple, Optional
 import numpy as np
+from typing import Tuple, Optional
 
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 def _check_torch():
     """Check if PyTorch is available and return the module."""

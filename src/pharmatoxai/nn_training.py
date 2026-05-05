@@ -16,10 +16,12 @@ Notes
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Tuple, Union, List
 import numpy as np
 import pandas as pd
+from typing import Any, Dict, Optional, Tuple, Union, List
 
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 # -------------------------
 # Torch import gate

@@ -8,6 +8,9 @@ import numpy as np
 import pandas as pd
 from typing import Optional, List, TYPE_CHECKING
 
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
 from psutil import NIC_DUPLEX_FULL
 
 logger = logging.getLogger(__name__)

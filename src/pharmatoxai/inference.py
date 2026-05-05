@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 from typing import Dict, Any, Optional, Union, List, Tuple
 
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 def predict(
     model_path: str,

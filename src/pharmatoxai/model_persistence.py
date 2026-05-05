@@ -12,10 +12,13 @@ import os
 import json
 import pickle
 import joblib
+import socket
 import zipfile
 import platform
-import socket
 from datetime import datetime
+
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 from typing import Dict, Any, Optional
 

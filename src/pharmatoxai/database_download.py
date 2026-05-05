@@ -16,9 +16,9 @@ Most direct network requests use Python standard-library modules (urllib, json).
 ChEMBL helpers use chembl_webresource_client when called.
 """
 
+import re
 import json
 import math
-import re
 import time
 import urllib.error
 import urllib.parse
@@ -27,6 +27,9 @@ from io import StringIO
 from typing import Optional
 
 import pandas as pd
+
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 
 # ─── PubChem ─────────────────────────────────────────────────────────────────

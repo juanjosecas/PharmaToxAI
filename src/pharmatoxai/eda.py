@@ -8,6 +8,9 @@ import pandas as pd
 from collections import Counter
 from typing import Dict, List, Optional, Any, Iterable, Tuple
 
+import warnings
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+
 import seaborn as sns
 import matplotlib.pyplot as plt
 

@@ -52,6 +52,7 @@ dependencies:
   - umap-learn>=0.5.5
   - matplotlib>=3.7
   - seaborn>=0.13
+  - py3dmol>=2.4
 
   # =========================
   # Jupyter & Utils

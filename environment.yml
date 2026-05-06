@@ -62,6 +62,7 @@ dependencies:
   - pillow
   - graphviz
   - ipywidgets
+  - streamlit>=1.38
 
   # =========================
   # pip-only packages (PharmaToxAI specific)

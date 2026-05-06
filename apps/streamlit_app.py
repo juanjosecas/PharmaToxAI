@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-import ui_helpers as uh
+from apps import ui_helpers as uh
 
 st.set_page_config(page_title="PharmaToxAI Streamlit", layout="wide")
 

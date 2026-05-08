@@ -72,6 +72,16 @@ def save_model(
     
     full_path = os.path.join(output_path, model_name)
     os.makedirs(full_path, exist_ok=True)
+
+    # for now the features generator are harcoded
+    supported = {"rdkit2d", "rdkit_full", "mordred", "padel", "morgan", "maccs"}
+
+    if feature_generator is not None:
+        if feature_generator not in supported:
+            raise ValueError(f"Unsupported feature generator: {feature_generator}. Supported: {supported}")
+        else:
+            metadata = metadata or {}
+            metadata["feature_generator"] = feature_generator
     
     saved_files = {}
     

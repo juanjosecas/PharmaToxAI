@@ -969,14 +969,18 @@ def plot_tanimoto_distribution(tanimoto_matrix, mfp_radius, mfp_bits, eda_path=N
         linewidth=0.5,
         alpha=0.8,
     )
+
+    # 97.5 percentil como umbral de diversidad
+    diversity_threshold = np.percentile(similarities, 97.5)
     
     # Líneas de referencia
     plt.axvline(mean_similarity, color="red", linestyle="--", alpha=0.4, 
-                label=f"Mean: {median_similarity:.4f}")
+                label=f"Mean: {mean_similarity:.4f}")
     plt.axvline(median_similarity, color="orange", linestyle="--", alpha=0.7,
                 label=f"Median: {median_similarity:.4f}")
     plt.axvline(diversity_threshold, color="green", linestyle=":", alpha=0.9, 
                 label=f"Diversity Threshold ({diversity_threshold})")
+    plt.axvspan(0, diversity_threshold, color="green", alpha=0.1, label="97.5% Diverse Region")
 
     plt.title(f"Pairwise Tanimoto (r={mfp_radius}, bits={mfp_bits})", 
               fontsize=14, fontweight="bold")

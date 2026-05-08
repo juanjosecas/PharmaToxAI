@@ -1,5 +1,5 @@
 import numpy as np
-import pandas as pd
+import pandas as pdimport pandas as pd
 
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -481,3 +481,12 @@ def detect_mixture(smiles: str) -> bool:
     if not isinstance(smiles, str) or not smiles:
         return False
     return "." in smiles
+
+
+# help, example usage
+# from curation import PharmaToxCurator, standard_smiles, deduplicate_smiles, remove_outliers
+
+# if df has a "SMILES" column and a "Target" column:
+# curator = PharmaToxCurator(keep_stereo=True, remove_hs=True, tautomers=True, neutral=False)
+# df_curated = standard_smiles(df, smiles_col="SMILES", n_jobs=4, deduplicate=True, target_col="Target", method="median")
+# df_clean = remove_outliers(df_curated, target_col="Target", method="iqr", threshold=1.5)

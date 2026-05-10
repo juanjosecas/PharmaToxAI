@@ -20,6 +20,7 @@ import re
 import json
 import math
 import time
+import requests
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1127,3 +1128,109 @@ def fetch_epa_dsstox(output_path: Optional[str] = None) -> pd.DataFrame:
             ) from exc
 
     return df
+
+
+# another code to retrieve SMILES from CAS number using PubChem API, in case the DTXSID-CAS mapping is not complete
+BASE_URL = "https://cactus.nci.nih.gov/chemical/structure"
+
+
+# -----------------------------
+# Validación de CAS
+# -----------------------------
+def is_valid_cas(cas: str) -> bool:
+    """
+    Verifica formato y checksum del CAS.
+    """
+
+    if not re.fullmatch(r"\d{2,7}-\d{2}-\d", cas):
+        return False
+
+    digits = cas.replace("-", "")
+    check_digit = int(digits[-1])
+
+    body = digits[:-1][::-1]
+
+    total = sum((i + 1) * int(n) for i, n in enumerate(body))
+
+    return total % 10 == check_digit
+
+# -----------------------------
+# Request simple con rate limit
+# -----------------------------
+def cir_request(identifier: str, representation: str, delay=0.25):
+    """
+    delay=0.25 -> ~4 requests/seg
+    """
+
+    time.sleep(delay)
+
+    url = f"{BASE_URL}/{identifier}/{representation}"
+
+    try:
+        r = requests.get(url, timeout=15)
+
+        if r.status_code != 200:
+            return None
+
+        text = r.text.strip()
+
+        if not text:
+            return None
+
+        # NIH devuelve HTML/error raro a veces
+        if "Page not found" in text:
+            return None
+
+        return text
+
+    except requests.RequestException:
+        return None
+
+
+# -----------------------------
+# CAS -> info química
+# -----------------------------
+def cas_to_info(cas: str, delay=0.25):
+    result = {
+        "cas": cas,
+        "valid_cas": is_valid_cas(cas),
+        "smiles": None,
+        "iupac_name": None,
+        "found": False,
+    }
+
+    if not result["valid_cas"]:
+        return result
+
+    smiles = cir_request(cas, "smiles", delay)
+    iupac = cir_request(cas, "iupac_name", delay)
+
+    result["smiles"] = smiles
+    result["iupac_name"] = iupac
+    result["found"] = smiles is not None or iupac is not None
+
+    return result
+
+
+# -----------------------------
+# Batch simple
+# -----------------------------
+def batch_cas_to_info(cas_list, delay=0.25):
+    results = []
+
+    for cas in cas_list:
+        results.append(cas_to_info(cas, delay))
+
+    return pd.DataFrame(results)
+
+"""
+cas_numbers = [
+    "50-00-0",
+    "64-17-5",
+    "123-45-6",   # falso
+]
+
+df = batch_cas_to_info(cas_numbers)
+
+print(df)
+"""

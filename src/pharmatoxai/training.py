@@ -117,6 +117,17 @@ def _get_classification_param_grid(model_type: str) -> Dict[str, list]:
             "n_estimators": [50, 100, 200],
             "max_depth": [5, 10, 15],
         }
+    if mt == "extra_trees":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [5, 10, 15],
+        }
+    if mt == "gradient_boosting":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [3, 5, 7],
+            "learning_rate": [0.01, 0.1],
+        }
     if mt == "logistic":
         return {
             "C": [0.1, 1, 10],
@@ -377,6 +388,12 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int):
     elif mt == "random_forest":
         from sklearn.ensemble import RandomForestClassifier
         return RandomForestClassifier(
+            n_estimators=800,
+            max_depth=8,
+            min_samples_leaf=15,
+            min_samples_split=20,
+            max_features=0.5,
+            bootstrap=True,
             random_state=random_state,
             n_jobs=n_jobs,
         )
@@ -384,6 +401,12 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int):
     elif mt == "extra_trees":
         from sklearn.ensemble import ExtraTreesClassifier
         return ExtraTreesClassifier(
+            n_estimators=800,
+            max_depth=8,
+            min_samples_leaf=15,
+            min_samples_split=20,
+            max_features=0.5,
+            bootstrap=False,
             random_state=random_state,
             n_jobs=n_jobs,
         )
@@ -391,12 +414,21 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int):
     elif mt == "gradient_boosting":
         from sklearn.ensemble import GradientBoostingClassifier
         return GradientBoostingClassifier(
+            n_estimators=800,
+            learning_rate=0.02,
+            max_depth=3,
+            min_samples_leaf=40,
+            subsample=0.7,
+            max_features=0.6,
             random_state=random_state,
         )
 
     elif mt == "decision_tree":
         from sklearn.tree import DecisionTreeClassifier
         return DecisionTreeClassifier(
+            max_depth=8,
+            min_samples_leaf=15,
+            min_samples_split=20,
             random_state=random_state,
         )
 
@@ -801,17 +833,73 @@ def _apply_classification_rfe(
     *,
     estimator: Any,
     rfe_step: float,
-) -> tuple[pd.DataFrame, list[str]]:
+    rfe_min_features: int | None = None,
+    max_features_cap: int | None = None,
+    random_state: int = 42,
+    use_stability: bool = False,
+    manage_nan: str = "median",
+) -> tuple[pd.DataFrame, list[str], int, int, int]:
     """
-    Apply external RFE for classification using the provided estimator.
+    Apply external RFE for classification with optional stability and bounds.
+    Returns: (Xc_selected, feature_names, min_features, max_features, target_n)
     """
     from sklearn.feature_selection import RFE
+    from sklearn.utils import resample
+    import numpy as np
 
-    selector = RFE(estimator=estimator, step=rfe_step)
-    selector.fit(Xc, y_fit)
-    Xc = pd.DataFrame(selector.transform(Xc), columns=np.array(Xc.columns)[selector.support_], index=Xc.index)
+    # --- NaN handling ---
+    if manage_nan == "median":
+        Xc = Xc.fillna(Xc.median())
+    elif manage_nan == "mean":
+        Xc = Xc.fillna(Xc.mean())
+    else:
+        Xc = Xc.dropna()
 
-    return Xc, list(Xc.columns)
+    n_total = Xc.shape[1]
+
+    # --- bounds ---
+    min_features = rfe_min_features if rfe_min_features is not None else 10
+    max_features = max_features_cap if max_features_cap is not None else n_total
+
+    if min_features > max_features:
+        raise ValueError("min_features > max_features")
+
+    target_n = int(n_total * 0.3)
+    target_n = max(min_features, min(max_features, target_n))
+
+    def _run_rfe(X, y):
+        selector = RFE(estimator=estimator, step=rfe_step, n_features_to_select=target_n)
+        selector.fit(X, y)
+        return selector.support_
+
+    # --- stability: optional bootstrap ---
+    if not use_stability:
+        support = _run_rfe(Xc, y_fit)
+    else:
+        n_boot = 30
+        counts = np.zeros(n_total, dtype=float)
+        for i in range(n_boot):
+            Xb, yb = resample(Xc, y_fit, replace=True, random_state=random_state + i)
+            counts += _run_rfe(Xb, yb).astype(float)
+        freq = counts / n_boot
+        support = freq >= 0.6
+        if support.sum() < min_features:
+            idx = np.argsort(freq)[::-1][:target_n]
+            support = np.zeros_like(freq, dtype=bool)
+            support[idx] = True
+
+    n_selected = support.sum()
+
+    if n_selected < min_features or n_selected > max_features:
+        raise RuntimeError(
+            f"RFE selected {n_selected} features "
+            f"(outside [{min_features}, {max_features}])"
+        )
+
+    selected_features = Xc.columns[support].tolist()
+    Xc = Xc[selected_features]
+
+    return Xc, selected_features, min_features, max_features, target_n
 
 def train_qsar_regression(
     X: pd.DataFrame,
@@ -2146,13 +2234,17 @@ def train_qsar_classification(
     *,
     tune: bool = True,
     cv: int = 5,
+    cv_repeats: int = 1,
     run_rfe: bool = False,
+    rfe_min_features: int | None = None,
+    rfe_use_stability: bool = False,
     scoring: str | None = None,
     n_jobs: int = -1,
     random_state: int = 42,
     balance_classes: bool = True,
     use_smote: bool = False,
     class_weight: str | dict | None = "balanced",
+    impute_nan: str | None = None,
     early_stopping_rounds: int | None = None,
     verbose: bool = True,
 ):
@@ -2183,6 +2275,19 @@ def train_qsar_classification(
     if yc.nunique() < 2:
         raise ValueError("Need at least two classes for classification.")
 
+    # --- Clean features (NaN handling) ---
+    if impute_nan is not None:
+        if impute_nan == "median":
+            Xc = Xc.fillna(Xc.median())
+        elif impute_nan == "mean":
+            Xc = Xc.fillna(Xc.mean())
+        elif impute_nan == "drop":
+            mask_feat = Xc.notna().all(axis=1)
+            Xc = Xc.loc[mask_feat]
+            yc = yc.loc[mask_feat]
+        else:
+            raise ValueError(f"impute_nan must be 'median', 'mean', 'drop', or None, got {impute_nan}")
+
     # --- Label encoding ---
     le = LabelEncoder()
     y_fit = le.fit_transform(yc.values)
@@ -2197,14 +2302,26 @@ def train_qsar_classification(
         estimator.set_params(class_weight=class_weight)
 
     # --- Optional RFE outside pipeline ---
+    rfe_metadata = {}
     if run_rfe:
         print("⚙Running RFE feature selection before pipeline training...")
-        Xc, selected_features = _apply_classification_rfe(
+        Xc, selected_features, rfe_min_feat, rfe_max_feat, rfe_target_n = _apply_classification_rfe(
             Xc,
             y_fit,
             estimator=estimator,
             rfe_step=0.1,
+            rfe_min_features=rfe_min_features,
+            max_features_cap=None,
+            random_state=random_state,
+            use_stability=rfe_use_stability,
+            manage_nan=impute_nan or "median",
         )
+        rfe_metadata = {
+            "min_features": rfe_min_feat,
+            "max_features": rfe_max_feat,
+            "target_n": rfe_target_n,
+            "n_selected": len(selected_features),
+        }
         print(f"RFE selected {Xc.shape[1]} features.")
 
     # --- Build pipeline ---
@@ -2224,7 +2341,11 @@ def train_qsar_classification(
 
     # --- Grid search or direct fit ---
     grid = _get_classification_param_grid(model_type)
-    cv_obj = StratifiedKFold(n_splits=cv, shuffle=True, random_state=random_state)
+    if cv_repeats > 1:
+        from sklearn.model_selection import RepeatedStratifiedKFold
+        cv_obj = RepeatedStratifiedKFold(n_splits=cv, n_repeats=cv_repeats, random_state=random_state)
+    else:
+        cv_obj = StratifiedKFold(n_splits=cv, shuffle=True, random_state=random_state)
 
     if tune and grid:
         param_grid = {f"classifier__{k}": v for k, v in grid.items()}
@@ -2355,19 +2476,22 @@ def train_qsar_classification(
             "method": "RFE" if run_rfe else None,
             "estimator": None,
             "step": 0.1 if run_rfe else None,
-            "min_features": None,
-            "max_features": None,
-            "target_n": None,
+            "min_features": rfe_metadata.get("min_features") if run_rfe else None,
+            "max_features": rfe_metadata.get("max_features") if run_rfe else None,
+            "target_n": rfe_metadata.get("target_n") if run_rfe else None,
+            "stability_bootstrap": bool(rfe_use_stability) if run_rfe else None,
         },
         "preprocessing": {
             "variance_threshold": variance_threshold,
             "scaler": None if scaler is None else type(scaler).__name__,
             "target_transform": None,
             "use_smote": bool(use_smote),
+            "impute_nan": impute_nan,
         },
         "training": {
             "cv_type": type(cv_obj).__name__,
             "cv_params": cv_obj.get_params(),
+            "cv_repeats": cv_repeats,
             "scoring": scoring,
             "random_state": random_state,
             "n_samples": int(Xc.shape[0]),

@@ -1720,7 +1720,7 @@ def explain_with_shap(
     except (AttributeError, TypeError, ValueError, IndexError) as e:
         error_msg = (
             f"\n{'='*60}\n"
-            f"⚠ Error en normalización de SHAP values:\n"
+            f" Error en normalización de SHAP values:\n"
             f"{'='*60}\n"
             f"  Tipo de error: {type(e).__name__}\n"
             f"  Detalles: {str(e)}\n"

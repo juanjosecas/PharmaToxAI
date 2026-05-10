@@ -1685,21 +1685,53 @@ def explain_with_shap(
         explainer = shap.KernelExplainer(predict_fn, background_sample)
         shap_values = explainer.shap_values(X_test_t[:sample_size])
 
-    # --- Normalize SHAP output shape ---
-    if isinstance(shap_values, list):
-        sv = shap_values[1] if len(shap_values) > 1 else shap_values[0]
-        ev = explainer.expected_value[1] if isinstance(explainer.expected_value, (list, np.ndarray)) else explainer.expected_value
-    else:
-        sv = shap_values
-        ev = explainer.expected_value
+    # --- Normalize SHAP output shape con FAILSAFES ---
+    try:
+        # Extraer SHAP values y expected values del formato de salida
+        if isinstance(shap_values, list):
+            sv = shap_values[1] if len(shap_values) > 1 else shap_values[0]
+            ev = explainer.expected_value[1] if isinstance(explainer.expected_value, (list, np.ndarray)) else explainer.expected_value
+        else:
+            sv = shap_values
+            ev = explainer.expected_value
 
-    # Crear objeto centralizado para todos los plots
-    exp = shap.Explanation(
-        values=sv,
-        base_values=ev,
-        data=X_test_t[:len(sv)], # Sincronizar tamaño por si usaste sample_size
-        feature_names=feature_names
-    )
+        # Validar que sv sea un array válido
+        sv = np.asarray(sv, dtype=np.float64)
+        if sv.size == 0:
+            raise ValueError("SHAP values array está vacío")
+
+        # FAILSAFE: Convertir ev a array si es escalar
+        if np.isscalar(ev):
+            ev = np.full(len(sv), float(ev), dtype=np.float64)
+        else:
+            ev = np.asarray(ev, dtype=np.float64)
+            # Si ev es 1D y no coincide con la cantidad de muestras, replicarlo
+            if ev.ndim == 1 and len(ev) == 1:
+                ev = np.full(len(sv), float(ev[0]), dtype=np.float64)
+
+        # Crear objeto centralizado para todos los plots
+        exp = shap.Explanation(
+            values=sv,
+            base_values=ev,
+            data=X_test_t[:len(sv)], # Sincronizar tamaño por si usaste sample_size
+            feature_names=feature_names
+        )
+
+    except (AttributeError, TypeError, ValueError, IndexError) as e:
+        error_msg = (
+            f"\n{'='*60}\n"
+            f"⚠ Error en normalización de SHAP values:\n"
+            f"{'='*60}\n"
+            f"  Tipo de error: {type(e).__name__}\n"
+            f"  Detalles: {str(e)}\n"
+            f"  - SHAP values: {type(sv).__name__} shape={getattr(sv, 'shape', '?')}\n"
+            f"  - Expected value: {type(ev).__name__} value={ev if np.isscalar(ev) else (ev.shape if hasattr(ev, 'shape') else 'N/A')}\n"
+            f"{'='*60}\n"
+            f"  Sugerencia: Verifica que el modelo sea compatible con SHAP\n"
+            f"  y que los datos de entrada sean válidos.\n"
+            f"{'='*60}"
+        )
+        raise ValueError(error_msg) from e
 
     # ==========================================================
     # STEP 4. Visualization (Optimized)

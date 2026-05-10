@@ -141,6 +141,56 @@ def _load_hdf(path: str, **kwargs) -> pd.DataFrame:
         return pd.read_hdf(path, **kwargs)
     except Exception as e:
         raise ValueError(f"Failed to load HDF5 file {path}: {e}")
+    
+def _load_json(path: str, **kwargs) -> pd.DataFrame:
+    """
+    Load JSON file.
+
+    Example:
+        df = _load_json("data.json")
+    """
+    try:
+        return pd.read_json(path, **kwargs)
+    except Exception as e:
+        raise ValueError(f"Failed to load JSON file {path}: {e}")
+    
+def _load_sql(path: str, **kwargs) -> pd.DataFrame:
+    """
+    Load SQL database.
+
+    Example:
+        df = _load_sql("data.db", query="SELECT * FROM table")
+    """
+    try:
+        import sqlalchemy
+        engine = sqlalchemy.create_engine(path)
+        query = kwargs.get("query")
+        if query is None:
+            raise ValueError("SQL loading requires a 'query' argument")
+        return pd.read_sql_query(query, engine)
+    except Exception as e:
+        raise ValueError(f"Failed to load SQL database {path}: {e}")
+    
+def load_data_from_url(url: str, sep: Optional[str] = None, encoding: Optional[str] = None, **kwargs) -> pd.DataFrame:
+    """
+    Load data from a URL.
+
+    Args:
+        url: URL to the data file. Should be a direct link to a supported file format (e.g., .csv, .tsv, .parquet, .xlsx, .xls, .pkl, .h5, .hdf5, .json).
+        sep: Separator for CSV/TSV (auto-detected if None)
+        encoding: File encoding for CSV/TSV
+        **kwargs: Additional arguments passed to pandas reader
+    Returns:
+        Loaded DataFrame
+    Raises:
+        ValueError: If loading fails or URL is invalid
+    Example:
+        df = load_data_from_url("https://example.com/data.csv")
+    """
+    try:
+        return load_data(url, sep=sep, encoding=encoding, **kwargs)
+    except Exception as e:
+        raise ValueError(f"Failed to load data from URL {url}: {e}")
 
 
 def validate_dataframe(df: pd.DataFrame) -> None:
@@ -172,7 +222,7 @@ def load_data(
 ) -> pd.DataFrame:
     """
     Load a dataset from various file formats into a pandas DataFrame.
-    Supported: .csv, .tsv, .parquet, .xlsx, .xls, .pkl, .h5, .hdf5
+    Supported: .csv, .tsv, .parquet, .xlsx, .xls, .pkl, .h5, .hdf5, .json, .db, URL
 
     Args:
         path: Path to the data file
@@ -188,7 +238,7 @@ def load_data(
 
     Example:
         df = load_data("data.csv")
-    """
+    """  
     file_path = Path(path)
     if not file_path.exists():
         raise ValueError(f"File does not exist: {path}")
@@ -204,6 +254,10 @@ def load_data(
         df = _load_pickle(path, **kwargs)
     elif suffix in [".h5", ".hdf5"]:
         df = _load_hdf(path, **kwargs)
+    elif suffix == ".json":
+        df = _load_json(path, **kwargs)
+    elif suffix == ".db":
+        df = _load_sql(path, **kwargs)
     else:
         raise ValueError(f"Unsupported file format: {suffix}")
 
@@ -252,6 +306,9 @@ def save_data(
             return
         if suffix in [".h5", ".hdf5"]:
             df.to_hdf(path, key='data', index=False, **kwargs)
+            return
+        if suffix == ".json":
+            df.to_json(path, orient='records', lines=True, **kwargs)
             return
 
         raise ValueError(f"Unsupported file format: {suffix}")

@@ -3,6 +3,10 @@ __pycache__/            # bytecode cache
 *.py[codz]              # compiled python
 *$py.class              # Jython artifacts
 *.pyc                  # compiled python
+*.py[cod]
+src/pharmatoxai/*.pyc  # compiled python in src
+src/pharmatoxai/__pycache__/*.pyc  # compiled python in src subdirs
+
 
 # === Build/packaging outputs (generated) ===
 build/                  # build artifacts

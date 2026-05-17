@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ketcher Streamlit Component</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #ffffff;
+        color: #1f2933;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      .shell {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        min-height: 420px;
+      }
+
+      .toolbar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px;
+        border-bottom: 1px solid #d7dde5;
+        background: #f7f9fb;
+      }
+
+      button {
+        border: 1px solid #b8c2cc;
+        border-radius: 4px;
+        background: #ffffff;
+        color: #1f2933;
+        cursor: pointer;
+        font-size: 13px;
+        line-height: 1;
+        padding: 7px 10px;
+      }
+
+      button:hover {
+        background: #eef3f8;
+      }
+
+      .status {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12px;
+        color: #52606d;
+      }
+
+      iframe {
+        flex: 1;
+        width: 100%;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <div class="toolbar">
+        <button id="refresh" type="button">Get SMILES</button>
+        <button id="load" type="button">Load input</button>
+        <div id="status" class="status">Loading Ketcher...</div>
+      </div>
+      <iframe id="ketcher-frame" src="./standalone/index.html" title="Ketcher molecular editor"></iframe>
+    </div>
+
+    <script>
+      const Streamlit = {
+        sendMessage(type, data) {
+          window.parent.postMessage(
+            {
+              isStreamlitMessage: true,
+              type,
+              ...data,
+            },
+            "*",
+          );
+        },
+        setComponentReady() {
+          this.sendMessage("streamlit:componentReady", { apiVersion: 1 });
+        },
+        setFrameHeight(height) {
+          this.sendMessage("streamlit:setFrameHeight", { height });
+        },
+        setComponentValue(value) {
+          this.sendMessage("streamlit:setComponentValue", { value });
+        },
+      };
+
+      const frame = document.getElementById("ketcher-frame");
+      const statusEl = document.getElementById("status");
+      const refreshButton = document.getElementById("refresh");
+      const loadButton = document.getElementById("load");
+
+      let ketcher = null;
+      let initialMolecule = "";
+      let loadedInitialMolecule = null;
+      let revision = 0;
+      let changeTimer = null;
+
+      function setStatus(message) {
+        statusEl.textContent = message;
+      }
+
+      function emitValue(payload) {
+        Streamlit.setComponentValue({
+          smiles: payload.smiles || "",
+          molfile: payload.molfile || "",
+          error: payload.error || "",
+          revision,
+        });
+      }
+
+      async function readStructure() {
+        if (!ketcher) {
+          emitValue({ error: "Ketcher is not initialized yet." });
+          return;
+        }
+
+        try {
+          const smiles = await ketcher.getSmiles();
+          const molfile = await ketcher.getMolfile();
+          revision += 1;
+          setStatus(smiles ? `SMILES: ${smiles}` : "Editor is empty.");
+          emitValue({ smiles, molfile });
+        } catch (error) {
+          const message = error && error.message ? error.message : String(error);
+          setStatus(message);
+          emitValue({ error: message });
+        }
+      }
+
+      function scheduleReadStructure() {
+        window.clearTimeout(changeTimer);
+        changeTimer = window.setTimeout(readStructure, 350);
+      }
+
+      async function loadInitialMolecule(force = false) {
+        if (!ketcher) {
+          return;
+        }
+        if (!force && initialMolecule === loadedInitialMolecule) {
+          return;
+        }
+        if (!initialMolecule) {
+          loadedInitialMolecule = initialMolecule;
+          return;
+        }
+        try {
+          await ketcher.setMolecule(initialMolecule, { needZoom: true });
+          loadedInitialMolecule = initialMolecule;
+          await readStructure();
+        } catch (error) {
+          const message = error && error.message ? error.message : String(error);
+          setStatus(`Could not load molecule: ${message}`);
+          emitValue({ error: message });
+        }
+      }
+
+      function waitForKetcher() {
+        const startedAt = Date.now();
+        const timer = window.setInterval(async () => {
+          const candidate = frame.contentWindow && frame.contentWindow.ketcher;
+          if (candidate) {
+            window.clearInterval(timer);
+            ketcher = candidate;
+            setStatus("Ketcher ready.");
+            try {
+              if (ketcher.editor && typeof ketcher.editor.subscribe === "function") {
+                ketcher.editor.subscribe("change", scheduleReadStructure);
+              }
+            } catch (error) {
+              setStatus("Ketcher ready. Change subscription unavailable.");
+            }
+            await loadInitialMolecule(false);
+            await readStructure();
+          } else if (Date.now() - startedAt > 30000) {
+            window.clearInterval(timer);
+            setStatus("Ketcher did not initialize within 30 seconds.");
+            emitValue({ error: "Ketcher did not initialize within 30 seconds." });
+          }
+        }, 150);
+      }
+
+      refreshButton.addEventListener("click", readStructure);
+      loadButton.addEventListener("click", () => loadInitialMolecule(true));
+
+      window.addEventListener("message", (event) => {
+        if (!event.data || event.data.type !== "streamlit:render") {
+          return;
+        }
+        const args = event.data.args || {};
+        initialMolecule = args.initial_molecule || "";
+        Streamlit.setFrameHeight(args.height || 620);
+        loadInitialMolecule(false);
+      });
+
+      frame.addEventListener("load", waitForKetcher);
+      Streamlit.setComponentReady();
+      Streamlit.setFrameHeight(620);
+    </script>
+  </body>
+</html>

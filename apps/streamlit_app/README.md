@@ -21,9 +21,20 @@ domain output is available when the saved model includes `X_train.csv`.
 
 ## Pages
 
+- `Molecular Editor`: draw or edit a molecule in local Ketcher, extract SMILES/Molfile, and run single-molecule inference.
 - `Single Prediction`: enter one SMILES and run prediction.
 - `Batch Prediction`: upload CSV, Excel, SMI, or TXT input and export predictions.
 - `Model Inspection`: inspect saved model metadata, features, metrics, and AD artifacts.
+
+## Ketcher
+
+Ketcher is embedded locally under `assets/ketcher` using the official
+`ketcher-standalone-3.12.0.zip` release bundle from EPAM Ketcher. The Streamlit
+component wraps the local `standalone/index.html` in a same-origin iframe and
+uses the documented Promise-based Ketcher API methods `getSmiles()`,
+`getMolfile()`, `setMolecule()`, and `ketcher.editor.subscribe("change", ...)`.
+This keeps structure conversion local and avoids the remote `/v2` Indigo
+service used by the non-standalone bundle.
 
 ## Decoupling
 

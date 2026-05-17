@@ -30,6 +30,7 @@ st.info(
 )
 
 st.subheader("Available Pages")
+st.page_link("pages/molecular_editor.py", label="Molecular Editor")
 st.page_link("pages/single_prediction.py", label="Single Prediction")
 st.page_link("pages/batch_prediction.py", label="Batch Prediction")
 st.page_link("pages/model_inspection.py", label="Model Inspection")

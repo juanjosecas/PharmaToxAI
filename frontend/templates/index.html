@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PharmaToxAI Inference</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main>
+    <h1>PharmaToxAI</h1>
+    <textarea id="smiles" rows="6" placeholder="Una SMILES por línea"></textarea>
+    <div class="actions">
+      <button id="predictBtn">Predecir</button>
+      <button id="drawBtn">Dibujar 1ª molécula</button>
+    </div>
+    <input id="csvFile" type="file" accept=".csv" />
+    <button id="batchBtn">Batch predict CSV</button>
+    <pre id="output"></pre>
+    <img id="mol" alt="Molécula" />
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

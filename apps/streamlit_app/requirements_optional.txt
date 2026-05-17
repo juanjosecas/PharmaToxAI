@@ -1,0 +1,3 @@
+# Optional frontend-only dependency list.
+# The main project requirements already include Streamlit.
+streamlit>=1.38

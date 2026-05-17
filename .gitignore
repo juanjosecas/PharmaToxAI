@@ -67,12 +67,32 @@ runs/                   # generic run outputs
 .DS_Store               # macOS metadata
 Thumbs.db               # Windows metadata
 .Rhistory               # R console history
+*.DS_Store               # macOS metadata
+Thumbs.db               # Windows metadata
+*.log                   # log files
+*.tmp                   # temp files
+*.bak                   # editor backups
+*.swp                   # vim swap files
+.Rhistory               # R console history
+*.aux                   # LaTeX auxiliary files
+*.out                   # LaTeX output files
+*.toc                   # LaTeX table of contents
+*.lof                   # LaTeX list of figures
+*.lot                   # LaTeX list of tables
+*.fls                   # LaTeX file list
+*.fdb_latexmk           # LaTeX mk files
+*.synctex.gz            # LaTeX synctex files
 
 # === IDE/editor state (local only) ===
 .vscode/                # VS Code settings
 .idea/                  # JetBrains settings
 .virtual_documents/     # editor virtual docs
 .vdocs/                 # editor virtual docs
+.spyproject/            # Spyder settings
+.ropeproject/           # Rope settings
+*.sublime-project      # Sublime Text project files
+*.sublime-workspace      # Sublime Text workspace files
+*.code-workspace        # VS Code workspace files
 
 # === GPU/HPC artifacts (generated) ===
 *.cuda                  # cuda intermediate artifacts

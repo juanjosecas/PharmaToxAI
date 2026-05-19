@@ -24,6 +24,7 @@ import requests
 import urllib.error
 import urllib.parse
 import urllib.request
+from calendar import c
 from io import StringIO
 from typing import Optional
 
@@ -1222,6 +1223,22 @@ def batch_cas_to_info(cas_list, delay=0.25):
         results.append(cas_to_info(cas, delay))
 
     return pd.DataFrame(results)
+
+
+def cas_column_to_smiles(df, cas_col="cas", smiles_col="smiles", delay=0.25):
+    import tqdm
+    df = df.copy()
+    # Usar tqdm para mostrar progreso en caso de listas largas
+    cas_values = df[cas_col].dropna().unique().tolist()
+    smiles_map = {}
+    for cas in tqdm.tqdm(cas_values, desc="Fetching SMILES from CAS"):
+        info = cas_to_info(cas, delay)
+        smiles_map[cas] = info["smiles"]
+
+    df[smiles_col] = df[cas_col].apply(lambda cas: smiles_map.get(cas))
+    return df
+
+
 
 """
 cas_numbers = [

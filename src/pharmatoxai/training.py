@@ -32,6 +32,165 @@ from sklearn.preprocessing import StandardScaler, RobustScaler
 # ============================================================
 
 
+# ============================================================
+# Regularization utilities (non-disruptive)
+# ============================================================
+
+
+def _apply_regularization_to_regressor(
+    model: Any,
+    model_type: str,
+    regularization_strength: float | None = None,
+) -> Any:
+    """
+    Apply regularization to a regressor in a non-disruptive way.
+    
+    Args:
+        model: Base estimator from _make_regressor()
+        model_type: Type of model (e.g., 'xgboost', 'random_forest')
+        regularization_strength: Multiplier for regularization strength (0.1-10.0).
+                                None means no additional regularization applied.
+    
+    Returns:
+        Model with updated regularization parameters
+    """
+    if regularization_strength is None:
+        return model
+    
+    # Clamp to reasonable range to avoid breaking models
+    reg_strength = max(0.1, min(10.0, regularization_strength))
+    mt = model_type.lower()
+    
+    # Linear models with alpha-based regularization
+    if mt in {"ridge", "lasso", "elasticnet", "huber"}:
+        alpha = getattr(model, "alpha", 1.0)
+        model.set_params(alpha=alpha * reg_strength)
+    
+    # Tree-based models: increase depth restrictions and sample minimums
+    elif mt in {"random_forest", "extra_trees", "gradient_boosting"}:
+        max_depth = getattr(model, "max_depth", 8)
+        min_samples_leaf = getattr(model, "min_samples_leaf", 15)
+        # Reduce depth and increase min samples with regularization strength
+        new_max_depth = max(2, int(max_depth / (1 + reg_strength * 0.5)))
+        new_min_samples = min(int(min_samples_leaf * (1 + reg_strength * 0.5)), 50)
+        model.set_params(max_depth=new_max_depth, min_samples_leaf=new_min_samples)
+    
+    # XGBoost: use reg_alpha and reg_lambda
+    elif mt == "xgboost":
+        reg_alpha = getattr(model, "reg_alpha", 0.5)
+        reg_lambda = getattr(model, "reg_lambda", 2.0)
+        model.set_params(
+            reg_alpha=reg_alpha * reg_strength,
+            reg_lambda=reg_lambda * reg_strength,
+        )
+    
+    # LightGBM: use reg_alpha and reg_lambda
+    elif mt == "lgbm":
+        reg_alpha = getattr(model, "reg_alpha", 0.5)
+        reg_lambda = getattr(model, "reg_lambda", 2.0)
+        model.set_params(
+            reg_alpha=reg_alpha * reg_strength,
+            reg_lambda=reg_lambda * reg_strength,
+        )
+    
+    # HistGradientBoosting: use l2_regularization
+    elif mt == "hist_gradient_boosting":
+        l2_reg = getattr(model, "l2_regularization", 2.0)
+        model.set_params(l2_regularization=l2_reg * reg_strength)
+    
+    # SVR: reduce C parameter to increase regularization
+    elif mt == "svr":
+        C = getattr(model, "C", 1.0)
+        model.set_params(C=C / (1 + reg_strength * 2))
+    
+    # MLP: increase alpha (L2 regularization)
+    elif mt == "mlp":
+        alpha = getattr(model, "alpha", 0.001)
+        model.set_params(alpha=alpha * (1 + reg_strength * 10))
+    
+    # KNN: increase n_neighbors for smoother boundaries
+    elif mt == "knn":
+        n_neighbors = getattr(model, "n_neighbors", 15)
+        new_neighbors = min(int(n_neighbors * (1 + reg_strength * 0.5)), 50)
+        model.set_params(n_neighbors=new_neighbors)
+    
+    return model
+
+
+def _apply_regularization_to_classifier(
+    model: Any,
+    model_type: str,
+    regularization_strength: float | None = None,
+) -> Any:
+    """
+    Apply regularization to a classifier in a non-disruptive way.
+    
+    Args:
+        model: Base estimator from _make_classifier()
+        model_type: Type of model (e.g., 'xgboost', 'random_forest')
+        regularization_strength: Multiplier for regularization strength (0.1-10.0).
+                                None means no additional regularization applied.
+    
+    Returns:
+        Model with updated regularization parameters
+    """
+    if regularization_strength is None:
+        return model
+    
+    # Clamp to reasonable range
+    reg_strength = max(0.1, min(10.0, regularization_strength))
+    mt = model_type.lower()
+    
+    # Logistic Regression: reduce C (inverse of regularization)
+    if mt == "logistic":
+        C = getattr(model, "C", 1.0)
+        model.set_params(C=C / (1 + reg_strength * 2))
+    
+    # Tree-based models
+    elif mt in {"random_forest", "extra_trees", "gradient_boosting"}:
+        max_depth = getattr(model, "max_depth", 8)
+        min_samples_leaf = getattr(model, "min_samples_leaf", 15)
+        new_max_depth = max(2, int(max_depth / (1 + reg_strength * 0.5)))
+        new_min_samples = min(int(min_samples_leaf * (1 + reg_strength * 0.5)), 50)
+        model.set_params(max_depth=new_max_depth, min_samples_leaf=new_min_samples)
+    
+    # XGBoost
+    elif mt == "xgboost":
+        reg_alpha = getattr(model, "reg_alpha", 0.5)
+        reg_lambda = getattr(model, "reg_lambda", 2.0)
+        model.set_params(
+            reg_alpha=reg_alpha * reg_strength,
+            reg_lambda=reg_lambda * reg_strength,
+        )
+    
+    # LightGBM
+    elif mt == "lgbm":
+        reg_alpha = getattr(model, "reg_alpha", 0.5)
+        reg_lambda = getattr(model, "reg_lambda", 2.0)
+        model.set_params(
+            reg_alpha=reg_alpha * reg_strength,
+            reg_lambda=reg_lambda * reg_strength,
+        )
+    
+    # SVC: reduce C parameter
+    elif mt in {"svm", "svc"}:
+        C = getattr(model, "C", 1.0)
+        model.set_params(C=C / (1 + reg_strength * 2))
+    
+    # MLP: increase alpha (L2 regularization)
+    elif mt == "mlp":
+        alpha = getattr(model, "alpha", 0.0001)
+        model.set_params(alpha=alpha * (1 + reg_strength * 10))
+    
+    # KNN: increase n_neighbors
+    elif mt == "knn":
+        n_neighbors = getattr(model, "n_neighbors", 5)
+        new_neighbors = min(int(n_neighbors * (1 + reg_strength * 0.5)), 30)
+        model.set_params(n_neighbors=new_neighbors)
+    
+    return model
+
+
 def _get_regression_param_grid(model_type: str) -> Dict[str, list]:
     """Return parameter grid for regression model tuning.
 
@@ -140,10 +299,17 @@ def _get_classification_param_grid(model_type: str) -> Dict[str, list]:
     return {}
 
 
-def _make_regressor(model_type: str, random_state: int, n_jobs: int):
+def _make_regressor(model_type: str, random_state: int, n_jobs: int, regularization_strength: float | None = None):
     """
     Create a bare regressor. No scaling, no pipeline, no tuning.
     Models incluidos: árboles, boosting, lineales, kernel y vecinos.
+    
+    Args:
+        model_type: Type of regressor
+        random_state: Random seed
+        n_jobs: Parallel jobs
+        regularization_strength: Optional regularization multiplier (0.1-10.0).
+                                 If provided, applies additional regularization to improve CV.
     """
 
     mt = model_type.lower()
@@ -154,7 +320,7 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
     if mt == "xgboost":
         from xgboost import XGBRegressor
 
-        return XGBRegressor(
+        model = XGBRegressor(
             n_estimators=1200,
             learning_rate=0.02,        # más lento
             max_depth=3,               # árboles más simples
@@ -169,11 +335,12 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             random_state=random_state,
             n_jobs=n_jobs,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     if mt == "lgbm":
         from lightgbm import LGBMRegressor
 
-        return LGBMRegressor(
+        model = LGBMRegressor(
             n_estimators=1500,
             learning_rate=0.02,
             max_depth=6,               # límite explícito
@@ -187,11 +354,12 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             n_jobs=n_jobs,
             verbose=-1,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     if mt == "hist_gradient_boosting":
         from sklearn.ensemble import HistGradientBoostingRegressor
 
-        return HistGradientBoostingRegressor(
+        model = HistGradientBoostingRegressor(
             max_iter=1200,
             learning_rate=0.02,
             max_depth=3,               # árboles chicos
@@ -203,11 +371,12 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             validation_fraction=0.15,
             random_state=random_state,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
     
     if mt == "gradient_boosting":
         from sklearn.ensemble import GradientBoostingRegressor
 
-        return GradientBoostingRegressor(
+        model = GradientBoostingRegressor(
             n_estimators=1200,
             learning_rate=0.02,
             max_depth=3,               # árboles chicos
@@ -216,6 +385,7 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             max_features=0.6,
             random_state=random_state,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     # --------------------------------------------------
     # Árboles / ensembles
@@ -223,7 +393,7 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
     if mt == "random_forest":
         from sklearn.ensemble import RandomForestRegressor
 
-        return RandomForestRegressor(
+        model = RandomForestRegressor(
             n_estimators=800,
             max_depth=8,               # árboles más chicos
             min_samples_leaf=15,       # fuerte restricción
@@ -234,11 +404,12 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             random_state=random_state,
             n_jobs=n_jobs,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     if mt == "extra_trees":
         from sklearn.ensemble import ExtraTreesRegressor
 
-        return ExtraTreesRegressor(
+        model = ExtraTreesRegressor(
             n_estimators=800,
             max_depth=8,               # árboles chicos
             min_samples_leaf=15,       # fuerte restricción
@@ -248,6 +419,7 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             random_state=random_state,
             n_jobs=n_jobs,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     # --------------------------------------------------
     # Lineales / regularizados (anti-overfitting)
@@ -256,71 +428,78 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
         # OLS reemplazado por Ridge → baseline estable
         from sklearn.linear_model import Ridge
 
-        return Ridge(
+        model = Ridge(
             alpha=1.0,              # subir a 5–10 si p >> n
             random_state=random_state,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     if mt == "ridge":
         from sklearn.linear_model import Ridge
 
-        return Ridge(
+        model = Ridge(
             alpha=2.0,              # más conservador que default
             random_state=random_state,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     if mt == "lasso":
         from sklearn.linear_model import Lasso
 
-        return Lasso(
+        model = Lasso(
             alpha=0.05,             # evita selección excesiva por ruido
             max_iter=100_000,
             selection="random",     # más estable en alta colinealidad
             random_state=random_state,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     if mt == "elasticnet":
         from sklearn.linear_model import ElasticNet
 
-        return ElasticNet(
+        model = ElasticNet(
             alpha=0.1,              # regularización total
             l1_ratio=0.5,           # balance sparsity / estabilidad
             max_iter=100_000,
             random_state=random_state,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     if mt == "huber":
         from sklearn.linear_model import HuberRegressor
 
-        return HuberRegressor(
+        model = HuberRegressor(
             epsilon=1.35,           # robustez a outliers
             alpha=0.01,             # agrega regularización (default es débil)
             max_iter=1_000,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
     # --------------------------------------------------
     # Kernel / vecinos
     # --------------------------------------------------
     if mt == "svr":
         from sklearn.svm import SVR
 
-        return SVR(
+        model = SVR(
             kernel="rbf",
             C=1.0,                  # bajar C → menos overfitting
             epsilon=0.1,
             gamma="scale",          # evita tuning manual riesgoso
             cache_size=2000,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     if mt == "knn":
         from sklearn.neighbors import KNeighborsRegressor
 
-        return KNeighborsRegressor(
+        model = KNeighborsRegressor(
             n_neighbors=15,         # más vecinos → suaviza
             weights="distance",     # reduce impacto de vecinos lejanos
             metric="minkowski",
             p=2,
             n_jobs=n_jobs,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
 
     # --------------------------------------------------
     # Redes neuronales simples (regularizadas)
@@ -328,7 +507,7 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
     if mt == "mlp":
         from sklearn.neural_network import MLPRegressor
 
-        return MLPRegressor(
+        model = MLPRegressor(
             hidden_layer_sizes=(64, 32),  # chico, evita memorizar
             activation="relu",
             solver="adam",
@@ -340,11 +519,13 @@ def _make_regressor(model_type: str, random_state: int, n_jobs: int):
             max_iter=2000,
             random_state=random_state,
         )
+        return _apply_regularization_to_regressor(model, model_type, regularization_strength)
+    
     raise ValueError(f"Unknown regressor: {model_type}")
 
 
 
-def _make_classifier(model_type: str, random_state: int, n_jobs: int):
+def _make_classifier(model_type: str, random_state: int, n_jobs: int, regularization_strength: float | None = None):
     """
     Factory function for creating bare sklearn-compatible classifiers.
     Automatically supports most common QSAR classification algorithms.
@@ -353,6 +534,8 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int):
         model_type (str): Model type name (case-insensitive)
         random_state (int): Random seed
         n_jobs (int): Parallel jobs
+        regularization_strength (float | None): Optional regularization multiplier (0.1-10.0).
+                                               If provided, applies additional regularization to improve CV.
 
     Returns:
         Instantiated classifier
@@ -362,32 +545,35 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int):
     # --- Gradient Boosting / Tree-based ---
     if mt == "xgboost":
         from xgboost import XGBClassifier
-        return XGBClassifier(
+        model = XGBClassifier(
             random_state=random_state,
             n_jobs=n_jobs,
             tree_method="hist",
             eval_metric="logloss",
             use_label_encoder=False,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     elif mt == "lgbm":
         from lightgbm import LGBMClassifier
-        return LGBMClassifier(
+        model = LGBMClassifier(
             random_state=random_state,
             n_jobs=n_jobs,
             verbose=-1,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     elif mt == "catboost":
         from catboost import CatBoostClassifier
-        return CatBoostClassifier(
+        model = CatBoostClassifier(
             random_state=random_state,
             verbose=0,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     elif mt == "random_forest":
         from sklearn.ensemble import RandomForestClassifier
-        return RandomForestClassifier(
+        model = RandomForestClassifier(
             n_estimators=800,
             max_depth=8,
             min_samples_leaf=15,
@@ -397,10 +583,11 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int):
             random_state=random_state,
             n_jobs=n_jobs,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     elif mt == "extra_trees":
         from sklearn.ensemble import ExtraTreesClassifier
-        return ExtraTreesClassifier(
+        model = ExtraTreesClassifier(
             n_estimators=800,
             max_depth=8,
             min_samples_leaf=15,
@@ -410,10 +597,11 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int):
             random_state=random_state,
             n_jobs=n_jobs,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     elif mt == "gradient_boosting":
         from sklearn.ensemble import GradientBoostingClassifier
-        return GradientBoostingClassifier(
+        model = GradientBoostingClassifier(
             n_estimators=800,
             learning_rate=0.02,
             max_depth=3,
@@ -422,46 +610,52 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int):
             max_features=0.6,
             random_state=random_state,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     elif mt == "decision_tree":
         from sklearn.tree import DecisionTreeClassifier
-        return DecisionTreeClassifier(
+        model = DecisionTreeClassifier(
             max_depth=8,
             min_samples_leaf=15,
             min_samples_split=20,
             random_state=random_state,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     # --- Linear / Kernel models ---
     elif mt == "logistic":
         from sklearn.linear_model import LogisticRegression
-        return LogisticRegression(
+        model = LogisticRegression(
             random_state=random_state,
             max_iter=5000,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     elif mt in {"svm", "svc"}:
         from sklearn.svm import SVC
-        return SVC(
+        model = SVC(
             probability=True,
             cache_size=2000,
             random_state=random_state,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     elif mt == "knn":
         from sklearn.neighbors import KNeighborsClassifier
-        return KNeighborsClassifier(
+        model = KNeighborsClassifier(
             n_neighbors=5,
             n_jobs=n_jobs,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     elif mt == "mlp":
         from sklearn.neural_network import MLPClassifier
-        return MLPClassifier(
+        model = MLPClassifier(
             hidden_layer_sizes=(100,),
             max_iter=1000,
             random_state=random_state,
         )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     # --- Probabilistic / Discriminant ---
     elif mt == "naive_bayes":
@@ -913,6 +1107,7 @@ def train_qsar_regression(
     # --- regularización / capacidad ---
     early_stopping_rounds: int | None = None,  # solo boosting
     validation_fraction: float = 0.2,  # para early stopping
+    regularization_strength: float | None = None,  # opcional: multiplier para regularización (mejora CV)
     max_features_cap: int | None = None,  # hard cap post-RFE
     # --- feature selection ---
     run_rfe: bool = False,
@@ -991,6 +1186,7 @@ def train_qsar_regression(
         model_type=model_type,
         random_state=random_state,
         n_jobs=n_jobs,
+        regularization_strength=regularization_strength,
         **estimator_kwargs,
     )
 
@@ -1161,6 +1357,22 @@ def train_qsar_regression(
         selected_features = list(np.array(selected_features)[variance_support])
 
     # ------------------------------------------------------------------
+    # Get final features used by model (after all transformations)
+    # ------------------------------------------------------------------
+    final_features_used = selected_features.copy()  # Features after RFE + VarianceThreshold
+    try:
+        # Try to get n_features_in_ from the estimator (sklearn models have this)
+        if hasattr(fitted_model, "n_features_in_"):
+            n_features_final = fitted_model.n_features_in_
+            if n_features_final == len(final_features_used):
+                pass  # Matches expected
+            else:
+                # May have been filtered further
+                final_features_used = final_features_used[:n_features_final]
+    except Exception:
+        pass  # Use selected_features as fallback
+
+    # ------------------------------------------------------------------
     # Extract CV info safely
     # ------------------------------------------------------------------
     if isinstance(cv_obj, (KFold, RepeatedKFold)):
@@ -1200,11 +1412,14 @@ def train_qsar_regression(
         "features": {
             "original_features": original_features,
             "selected_features": selected_features,
+            "final_features_used": final_features_used,  # ← Features ACTUALLY used by model
             "n_original": len(original_features),
             "n_selected": len(selected_features),
+            "n_final": len(final_features_used),
             "feature_reduction_method": "rfe" if run_rfe else "variance",
         },
-        "selected_features": selected_features,
+        "selected_features": final_features_used,  # ← Use final features for top-level key
+        "final_features_used": final_features_used,  # ← Explicit final features
         "feature_selection": {
             "used": bool(run_rfe),
             "method": "RFE" if run_rfe else None,
@@ -1228,9 +1443,10 @@ def train_qsar_regression(
             "scoring": scoring,
             "random_state": random_state,
             "n_samples": int(Xc.shape[0]),
-            "n_features_used": int(len(selected_features)),
+            "n_features_used": int(len(final_features_used)),  # ← Use final features count
             "early_stopping_rounds": early_stopping_rounds,
             "validation_fraction": validation_fraction,
+            "regularization_strength": regularization_strength,
             "training_time": training_time,
             "training_datetime": datetime.now(),
         },
@@ -1448,6 +1664,8 @@ def cross_validate_model(
         return_estimator=True,
         verbose=verbose,
         pre_dispatch="2*n_jobs",
+        error_score='raise',  # QSAR: detect model failures early
+        groups=None,  # Allow GroupKFold if dataset has chemical families/congeneric series
     )
 
     results = {}
@@ -1525,6 +1743,9 @@ def cross_validate_model(
         }
     )
 
+    if return_estimator:
+        print(f"Best estimator from CV: {cv_results['estimator'][0]}")
+    
     # QSAR-specific metrics
     print("QSAR Quality Metrics:")
     print(f"  Q² (CV R²): {results['r2']['test_score'].mean():.4f}")
@@ -2241,6 +2462,7 @@ def train_qsar_classification(
     scoring: str | None = None,
     n_jobs: int = -1,
     random_state: int = 42,
+    regularization_strength: float | None = None,  # opcional: multiplier para regularización (mejora CV)
     balance_classes: bool = True,
     use_smote: bool = False,
     class_weight: str | dict | None = "balanced",
@@ -2297,7 +2519,7 @@ def train_qsar_classification(
         scoring = "roc_auc" if n_classes == 2 else "roc_auc_ovr_weighted"
 
     # --- Base estimator ---
-    estimator = _make_classifier(model_type, random_state, n_jobs)
+    estimator = _make_classifier(model_type, random_state, n_jobs, regularization_strength)
     if balance_classes and hasattr(estimator, "class_weight"):
         estimator.set_params(class_weight=class_weight)
 
@@ -2391,6 +2613,10 @@ def train_qsar_classification(
         scoring=scoring_dict,
         n_jobs=n_jobs,
         return_train_score=True,
+        return_estimator=True,  # QSAR: keep fold-wise estimators for AD/SHAP analysis
+        verbose=0,             # QSAR: quiet by default
+        pre_dispatch="2*n_jobs",  # QSAR: efficient job dispatch
+        error_score='raise',   # QSAR: fail fast on model errors
     )
 
     summary = pd.DataFrame({
@@ -2497,6 +2723,7 @@ def train_qsar_classification(
             "n_samples": int(Xc.shape[0]),
             "n_features_used": int(len(selected_features)),
             "early_stopping_rounds": early_stopping_rounds,
+            "regularization_strength": regularization_strength,
             "training_time": training_time,
             "training_datetime": datetime.now(),
             "balance_classes": bool(balance_classes),

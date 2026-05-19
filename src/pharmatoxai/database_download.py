@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 from calendar import c
 from io import StringIO
-from typing import Optional
+from typing import Optional Optional
 
 import pandas as pd
 
@@ -1225,17 +1225,328 @@ def batch_cas_to_info(cas_list, delay=0.25):
     return pd.DataFrame(results)
 
 
-def cas_column_to_smiles(df, cas_col="cas", smiles_col="smiles", delay=0.25):
-    import tqdm
-    df = df.copy()
-    # Usar tqdm para mostrar progreso en caso de listas largas
-    cas_values = df[cas_col].dropna().unique().tolist()
-    smiles_map = {}
-    for cas in tqdm.tqdm(cas_values, desc="Fetching SMILES from CAS"):
-        info = cas_to_info(cas, delay)
-        smiles_map[cas] = info["smiles"]
+# ─────────────────────────────────────────────────────────────────────────────
+# Chemical name ↔ SMILES ↔ CAS conversions
+# ─────────────────────────────────────────────────────────────────────────────
 
-    df[smiles_col] = df[cas_col].apply(lambda cas: smiles_map.get(cas))
+def name_to_info(name: str, delay=0.25):
+    """
+    Convert chemical name to SMILES, CAS, and IUPAC name using NIH CIR.
+    
+    Args:
+        name: Chemical name or synonym.
+        delay: Delay between requests in seconds (default 0.25 = ~4 req/sec).
+    
+    Returns:
+        Dictionary with keys: name, smiles, cas, iupac_name, found.
+    """
+    result = {
+        "name": name,
+        "smiles": None,
+        "cas": None,
+        "iupac_name": None,
+        "found": False,
+    }
+    
+    if not name or not str(name).strip():
+        return result
+    
+    name_str = str(name).strip()
+    
+    smiles = cir_request(name_str, "smiles", delay)
+    cas = cir_request(name_str, "cas", delay)
+    iupac = cir_request(name_str, "iupac_name", delay)
+    
+    result["smiles"] = smiles
+    result["cas"] = cas
+    result["iupac_name"] = iupac
+    result["found"] = any([smiles, cas, iupac])
+    
+    return result
+
+
+def smiles_to_info(smiles: str, delay=0.25):
+    """
+    Convert SMILES to chemical name (IUPAC), CAS number using NIH CIR.
+    
+    Args:
+        smiles: SMILES string representation.
+        delay: Delay between requests in seconds (default 0.25 = ~4 req/sec).
+    
+    Returns:
+        Dictionary with keys: smiles, iupac_name, cas, name, found.
+    """
+    result = {
+        "smiles": smiles,
+        "iupac_name": None,
+        "cas": None,
+        "name": None,
+        "found": False,
+    }
+    
+    if not smiles or not str(smiles).strip():
+        return result
+    
+    smiles_str = str(smiles).strip()
+    
+    iupac = cir_request(smiles_str, "iupac_name", delay)
+    cas = cir_request(smiles_str, "cas", delay)
+    
+    result["iupac_name"] = iupac
+    result["cas"] = cas
+    result["name"] = iupac  # Use IUPAC as canonical name
+    result["found"] = any([iupac, cas])
+    
+    return result
+
+
+def batch_name_to_info(name_list, delay=0.25):
+    """
+    Batch convert chemical names to info dictionaries.
+    
+    Args:
+        name_list: List of chemical names.
+        delay: Delay between requests in seconds.
+    
+    Returns:
+        DataFrame with columns: name, smiles, cas, iupac_name, found.
+    """
+    results = []
+    for name in name_list:
+        results.append(name_to_info(name, delay))
+    return pd.DataFrame(results)
+
+
+def batch_smiles_to_info(smiles_list, delay=0.25):
+    """
+    Batch convert SMILES to info dictionaries.
+    
+    Args:
+        smiles_list: List of SMILES strings.
+        delay: Delay between requests in seconds.
+    
+    Returns:
+        DataFrame with columns: smiles, iupac_name, cas, name, found.
+    """
+    results = []
+    for smiles in smiles_list:
+        results.append(smiles_to_info(smiles, delay))
+    return pd.DataFrame(results)
+
+
+def name_column_to_smiles(df, name_col="name", smiles_col="smiles", delay=0.25):
+    """
+    Add SMILES column to a DataFrame using chemical names.
+    
+    Detects and processes only unique names, avoiding redundant API calls.
+    NaN, N/A, and empty values are skipped.
+    
+    Args:
+        df: Input DataFrame.
+        name_col: Column name containing chemical names.
+        smiles_col: Output column name for SMILES strings.
+        delay: Delay between requests in seconds (default 0.25 = ~4 req/sec).
+    
+    Returns:
+        Copy of df with smiles_col added. Rows without SMILES will have None.
+    """
+    import tqdm
+    
+    df = df.copy()
+    
+    # Get unique names, removing NaN/None and converting to string
+    name_values = df[name_col].dropna().unique().tolist()
+    name_values = [str(name).strip() for name in name_values if str(name).strip()]
+    
+    # Fetch SMILES for unique names
+    smiles_map = {}
+    for name in tqdm.tqdm(name_values, desc="Fetching SMILES from names"):
+        info = name_to_info(name, delay)
+        # Only store SMILES if the request was successful
+        if info.get("found") and info.get("smiles"):
+            smiles_map[name] = info["smiles"]
+    
+    # Add SMILES column to dataframe
+    df[smiles_col] = df[name_col].apply(
+        lambda name: smiles_map.get(str(name).strip()) 
+                     if pd.notna(name) and str(name).strip()
+                     else None
+    )
+    
+    return df
+
+
+def name_column_to_cas(df, name_col="name", cas_col="cas", delay=0.25):
+    """
+    Add CAS column to a DataFrame using chemical names.
+    
+    Detects and processes only unique names, avoiding redundant API calls.
+    NaN, N/A, and empty values are skipped.
+    
+    Args:
+        df: Input DataFrame.
+        name_col: Column name containing chemical names.
+        cas_col: Output column name for CAS numbers.
+        delay: Delay between requests in seconds (default 0.25 = ~4 req/sec).
+    
+    Returns:
+        Copy of df with cas_col added. Rows without CAS will have None.
+    """
+    import tqdm
+    
+    df = df.copy()
+    
+    # Get unique names, removing NaN/None and converting to string
+    name_values = df[name_col].dropna().unique().tolist()
+    name_values = [str(name).strip() for name in name_values if str(name).strip()]
+    
+    # Fetch CAS for unique names
+    cas_map = {}
+    for name in tqdm.tqdm(name_values, desc="Fetching CAS from names"):
+        info = name_to_info(name, delay)
+        # Only store CAS if the request was successful
+        if info.get("found") and info.get("cas"):
+            cas_map[name] = info["cas"]
+    
+    # Add CAS column to dataframe
+    df[cas_col] = df[name_col].apply(
+        lambda name: cas_map.get(str(name).strip()) 
+                     if pd.notna(name) and str(name).strip()
+                     else None
+    )
+    
+    return df
+
+
+def smiles_column_to_name(df, smiles_col="smiles", name_col="iupac_name", delay=0.25):
+    """
+    Add chemical name (IUPAC) column to a DataFrame using SMILES strings.
+    
+    Detects and processes only unique SMILES, avoiding redundant API calls.
+    NaN, N/A, and empty values are skipped.
+    
+    Args:
+        df: Input DataFrame.
+        smiles_col: Column name containing SMILES strings.
+        name_col: Output column name for IUPAC names.
+        delay: Delay between requests in seconds (default 0.25 = ~4 req/sec).
+    
+    Returns:
+        Copy of df with name_col added. Rows without names will have None.
+    """
+    import tqdm
+    
+    df = df.copy()
+    
+    # Get unique SMILES, removing NaN/None and converting to string
+    smiles_values = df[smiles_col].dropna().unique().tolist()
+    smiles_values = [str(smiles).strip() for smiles in smiles_values if str(smiles).strip()]
+    
+    # Fetch IUPAC names for unique SMILES
+    name_map = {}
+    for smiles in tqdm.tqdm(smiles_values, desc="Fetching names from SMILES"):
+        info = smiles_to_info(smiles, delay)
+        # Only store name if the request was successful
+        if info.get("found") and info.get("iupac_name"):
+            name_map[smiles] = info["iupac_name"]
+    
+    # Add name column to dataframe
+    df[name_col] = df[smiles_col].apply(
+        lambda smiles: name_map.get(str(smiles).strip()) 
+                       if pd.notna(smiles) and str(smiles).strip()
+                       else None
+    )
+    
+    return df
+
+
+def smiles_column_to_cas(df, smiles_col="smiles", cas_col="cas", delay=0.25):
+    """
+    Add CAS column to a DataFrame using SMILES strings.
+    
+    Detects and processes only unique SMILES, avoiding redundant API calls.
+    NaN, N/A, and empty values are skipped.
+    
+    Args:
+        df: Input DataFrame.
+        smiles_col: Column name containing SMILES strings.
+        cas_col: Output column name for CAS numbers.
+        delay: Delay between requests in seconds (default 0.25 = ~4 req/sec).
+    
+    Returns:
+        Copy of df with cas_col added. Rows without CAS will have None.
+    """
+    import tqdm
+    
+    df = df.copy()
+    
+    # Get unique SMILES, removing NaN/None and converting to string
+    smiles_values = df[smiles_col].dropna().unique().tolist()
+    smiles_values = [str(smiles).strip() for smiles in smiles_values if str(smiles).strip()]
+    
+    # Fetch CAS for unique SMILES
+    cas_map = {}
+    for smiles in tqdm.tqdm(smiles_values, desc="Fetching CAS from SMILES"):
+        info = smiles_to_info(smiles, delay)
+        # Only store CAS if the request was successful
+        if info.get("found") and info.get("cas"):
+            cas_map[smiles] = info["cas"]
+    
+    # Add CAS column to dataframe
+    df[cas_col] = df[smiles_col].apply(
+        lambda smiles: cas_map.get(str(smiles).strip()) 
+                       if pd.notna(smiles) and str(smiles).strip()
+                       else None
+    )
+    
+    return df
+
+
+def cas_column_to_smiles(df, cas_col="cas", smiles_col="smiles", delay=0.25):
+    """
+    Add SMILES column to a DataFrame using CAS numbers.
+    
+    Only valid CAS numbers (verified with is_valid_cas) are used to fetch SMILES.
+    Duplicate CAS numbers are detected and reused to avoid redundant API calls.
+    NaN, N/A, and invalid CAS formats are skipped.
+    
+    Args:
+        df: Input DataFrame.
+        cas_col: Column name containing CAS numbers.
+        smiles_col: Output column name for SMILES strings.
+        delay: Delay between requests in seconds (default 0.25 = ~4 req/sec).
+    
+    Returns:
+        Copy of df with smiles_col added. Rows with invalid CAS values will have
+        None in the smiles_col.
+    """
+    import tqdm
+    
+    df = df.copy()
+    
+    # Get unique CAS values, removing NaN/None and converting to string
+    cas_values = df[cas_col].dropna().unique().tolist()
+    cas_values = [str(cas).strip() for cas in cas_values]
+    
+    # Filter only valid CAS numbers
+    valid_cas_values = [cas for cas in cas_values if is_valid_cas(cas)]
+    
+    # Fetch SMILES only for valid, unique CAS numbers
+    smiles_map = {}
+    for cas in tqdm.tqdm(valid_cas_values, desc="Fetching SMILES from CAS"):
+        info = cas_to_info(cas, delay)
+        # Only store SMILES if the request was successful
+        if info.get("found") and info.get("smiles"):
+            smiles_map[cas] = info["smiles"]
+    
+    # Add SMILES column to dataframe
+    # Only populate SMILES if the CAS is valid and was found
+    df[smiles_col] = df[cas_col].apply(
+        lambda cas: smiles_map.get(str(cas).strip()) 
+                    if pd.notna(cas) and is_valid_cas(str(cas).strip()) 
+                    else None
+    )
+    
     return df
 
 

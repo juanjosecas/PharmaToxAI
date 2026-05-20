@@ -313,7 +313,14 @@ def _reduce_on_plateau(optimizer, factor=0.5, patience=5, min_lr=1e-6):
         kwargs["verbose"] = False
     return cls(**kwargs)
 
+def nn_scaler(X_train, X_test, manage_nan="median"):
+    from sklearn.preprocessing import StandardScaler
+    scaler = StandardScaler()
 
+    X_train_scaled = scaler.fit_transform(X_train)
+    X_test_scaled = scaler.transform(X_test)
+
+    return X_train_scaled, X_test_scaled, scaler
 # -------------------------
 # AMP helpers (new + legacy)
 # -------------------------

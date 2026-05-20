@@ -63,6 +63,8 @@ def save_nn_model(
     y_test: pd.Series,
     train_df: pd.DataFrame = None,
     test_df: pd.DataFrame = None,
+    X_train_rfe: pd.DataFrame = None,
+    X_test_rfe: pd.DataFrame = None,
     output_path: str = "saved_nn_models",
     model_name: str = None,
     scaler: Any = None,
@@ -97,7 +99,9 @@ def save_nn_model(
         metadata: Additional metadata to save (optional)
         compress: If True, create a compressed .zip archive
         task_type: Task type ('regression' or 'classification', auto-detected if not provided)
-        
+        X_train_rfe: Training features after RFE (optional)
+        X_test_rfe: Test features after RFE (optional)
+
     Returns:
         Dictionary with paths to all saved files
         
@@ -151,6 +155,13 @@ def save_nn_model(
     X_test_df.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
     pd.DataFrame({"target": y_train}).to_csv(os.path.join(full_path, "y_train.csv"), index=False)
     pd.DataFrame({"target": y_test}).to_csv(os.path.join(full_path, "y_test.csv"), index=False)
+
+    if X_train_rfe is not None:
+        X_train_rfe.to_csv(os.path.join(full_path, "X_train_rfe.csv"), index=False)
+        saved_files["X_train_rfe"] = os.path.join(full_path, "X_train_rfe.csv")
+    if X_test_rfe is not None:
+        X_test_rfe.to_csv(os.path.join(full_path, "X_test_rfe.csv"), index=False)
+        saved_files["X_test_rfe"] = os.path.join(full_path, "X_test_rfe.csv")
     
     if train_df is not None:
         train_df.to_csv(os.path.join(full_path, "train_df.csv"), index=False)
@@ -159,12 +170,23 @@ def save_nn_model(
     if test_df is not None:
         test_df.to_csv(os.path.join(full_path, "test_df.csv"), index=False)
         saved_files["test_df"] = os.path.join(full_path, "test_df.csv")
-    
+
+    # also save scaled data if available (for reproducibility and AD analysis)
+    if scaler is not None and hasattr(scaler, "transform"):
+        X_train_scaled = scaler.transform(X_train_df)
+        X_test_scaled = scaler.transform(X_test_df)
+        pd.DataFrame(X_train_scaled, columns=feature_names).to_csv(os.path.join(full_path, "X_train_scaled.csv"), index=False)
+        pd.DataFrame(X_test_scaled, columns=feature_names).to_csv(os.path.join(full_path, "X_test_scaled.csv"), index=False)
+        saved_files.update({
+            "X_train_scaled": f"{full_path}/X_train_scaled.csv",
+            "X_test_scaled": f"{full_path}/X_test_scaled.csv",
+        })
+        
     saved_files.update({
         "X_train": f"{full_path}/X_train.csv",
         "X_test": f"{full_path}/X_test.csv",
         "y_train": f"{full_path}/y_train.csv",
-        "y_test": f"{full_path}/y_test.csv"
+        "y_test": f"{full_path}/y_test.csv",
     })
     
     # 3. Save scaler
@@ -206,6 +228,11 @@ def save_nn_model(
         "n_train_samples": len(X_train),
         "n_test_samples": len(X_test),
         "feature_names": feature_names if feature_names else X_train_df.columns.tolist(),
+        "model_state_dict_keys": list(model.state_dict().keys()),
+        "model_architecture": {
+            "class_name": model.__class__.__name__,
+            "module_name": model.__class__.__module__,
+        },
         "timestamp": datetime.now().isoformat(),
         "pytorch_version": torch.__version__,
         "numpy_version": np.__version__,
@@ -250,6 +277,23 @@ def save_nn_model(
                     zipf.write(fp, os.path.relpath(fp, full_path))
         saved_files["compressed"] = zip_path
     
+    # package all as pkl for easy loading (optional)
+    package_path = os.path.join(full_path, f"{model_name}_package.pkl")
+
+    with open(package_path, "wb") as f:
+        pickle.dump({
+            "model_state_dict": model.state_dict(),
+            "model_architecture": {
+                "class_name": model.__class__.__name__,
+                "module_name": model.__class__.__module__,
+            },
+            "scaler": scaler,
+            "metrics": metrics,
+            "metadata": full_metadata,
+        }, f)
+
+    saved_files["package"] = package_path
+
     return saved_files
 
 

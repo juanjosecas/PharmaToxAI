@@ -427,6 +427,18 @@ def rmsle(y_true: np.ndarray, y_pred: np.ndarray) -> float:
         np.mean((np.log1p(y_pred) - np.log1p(y_true)) ** 2)
     )
 
+def cv_q2(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """
+    Compute Q² (cross-validated R²) for regression.
+
+    Example:
+        q2 = cv_q2(y_true, y_pred)
+    """
+    ss_res = np.sum((y_true - y_pred) ** 2)
+    ss_tot = np.sum((y_true - np.mean(y_true)) ** 2)
+    if ss_tot == 0:
+        return 0.0
+    return 1 - ss_res / ss_tot
 
 def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict:
     """
@@ -448,6 +460,7 @@ def calculate_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> Dict:
         "RMSLE": rmsle(y_true, y_pred),
         "Pearson_R": pearson_r,
         "Spearman_R": spearman_r,
+        "Q2": cv_q2(y_true, y_pred),  # Q² is often just R² on test set
     }
 
 
@@ -478,7 +491,6 @@ def evaluate_model(
         return calculate_metrics(y.values, y_pred)
     else:
         raise ValueError("Model does not have a predict method.")
-
 
 
 def evaluate_regression_with_train(
@@ -530,7 +542,9 @@ def evaluate_regression_with_train(
         "train": train_metrics,
         "test": test_metrics,
     })
-    
+
+    # lets return the calculated values to plot later
+       
     return {
         "train": train_metrics,
         "test": test_metrics,
@@ -549,7 +563,7 @@ def evaluate_regression_with_train(
             "Overfitting": overfitting_flag,
         },
         "metrics_df": metrics_df,
-    }
+    } 
 
 
 # ============================================================
@@ -993,6 +1007,61 @@ def _coerce_predictions(
     return y_pred
 
 
+# all_test_results a dataframe para verlo lindo
+def test_results_to_df(all_test_results):
+    rows = []
+
+    for model_name, metrics in all_test_results.items():
+        row = {"Model": model_name}
+        row.update(metrics)
+        rows.append(row)
+
+    return pd.DataFrame(rows).set_index("Model")
+
+
+def multiple_model_evaluation(trained_models: Dict[str, Dict[str, Any]], 
+                              X_test: pd.DataFrame, y_test: pd.Series) -> Dict[str, Dict[str, float]]:
+
+
+    all_test_results = {}
+
+    for model_name, model_info in trained_models.items():
+
+        print(f"Running test evaluation for: {model_name.upper()}")
+
+        try:
+            model = model_info["model"]
+            features_rfe = model_info.get("selected_features", None)
+
+            # --- asegurar consistencia de features ---
+            if features_rfe is not None:
+                X_eval = X_test[features_rfe]
+            else:
+                X_eval = X_test
+
+            # --- ejecutar evaluación en test ---
+            test_result = evaluate_model(
+                model=model,
+                X=X_eval,
+                y=y_test,
+                manage_nan="median",
+            )
+
+            all_test_results[model_name] = test_result
+
+            print(f" Test completed for {model_name.upper()}")
+
+        except Exception as e:
+            print(f" Error during test for {model_name.upper()}: {e}")
+
+    df_test_results = test_results_to_df(all_test_results)        
+
+    return df_test_results
+
+
+
+
+
 def _extract_predicted_probabilities(
     model: Any,
     X_test: pd.DataFrame,
@@ -1024,7 +1093,6 @@ def _classification_summary_frames(
         )
 
     return cm_df, class_acc_df
-
 
 
 def evaluate_classification_model(
@@ -1746,8 +1814,6 @@ def detect_model_type(model) -> str:
         return "wrapped"
     else:
         return "standalone"
-    
-
 
 
 def importances_from_model(
@@ -1935,9 +2001,9 @@ def explain_nn_shap(
     except ImportError as exc:
         raise ImportError("SHAP is required for explain_nn_shap(). Install with: pip install shap") from exc
     from pharmatoxai.nn_training import (
-        handle_nn_feature_nans,
         predict_nn,
         predict_proba_nn,
+        handle_nn_feature_nans,
     )
 
     if task not in {"regression", "classification"}:
@@ -2113,7 +2179,7 @@ def explain_with_shap(
     font_size: int = 12,
     title_size: int = 14,
     label_size: int = 12,
-    colormap: str = "viridis", # "magma", "plasma", "coolwarm", "RdBu", 'YlGn', "viridis", 'BuPu', 'RdPu',etc. depending on plot type
+    colormap: str = 'BuPu', # "magma", "plasma", "coolwarm", "RdBu", 'YlGn', "viridis", 'BuPu', 'RdPu',etc. depending on plot type
     save_path: str | None = None,
 ):
     """
@@ -2583,7 +2649,7 @@ def plot_model_importance(importance_df, model_name, top_n=20, colormap="viridis
     thresholds = {p: get_threshold_idx(p) for p in [50, 80, 90, 95]}
 
     # 2. Configuración de la figura
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=figsize, gridspec_kw={'width_ratios': [1, 1.2]})
 
     # --- Plot 1: Bar Chart ---
     top_features = df.head(top_n).iloc[::-1]
@@ -2616,10 +2682,10 @@ def plot_model_importance(importance_df, model_name, top_n=20, colormap="viridis
     ax2.plot(range(1, len(df) + 1), df["Cumulative_Pct"].values, 
              color="steelblue", linewidth=1.5, alpha=0.7)
     
-    colors_lines = {80: "red", 90: "orange"}
+    colors_lines = {50: "red", 80: "orange", 90: "yellow" }
     for pct, color in colors_lines.items():
         idx = thresholds[pct]
-        ax2.axhline(y=pct, color=color, linestyle="--", linewidth=0.8)
+        ax2.axhline(y=pct, color=color, linestyle="--", linewidth=0.8, alpha=0.6)
         ax2.scatter([idx + 1], [df.loc[idx, "Cumulative_Pct"]], color=color, s=40, zorder=5)
         ax2.annotate(f"{idx + 1} feats ({pct}%)", 
                      xy=(idx + 1, pct), xytext=(5, -15), 
@@ -2986,6 +3052,51 @@ def plot_residuals_histogram(
         plt.show()
 
     return fig
+
+
+# ------------------------------------------------------------
+# 3. Q² = R²_test promedio (definición clásica QSAR)
+# ------------------------------------------------------------
+def compute_q2(all_cv_results):
+    rows = []
+
+    for model_name, res in all_cv_results.items():
+        r2_df = res["detailed"]["r2"]
+        rows.append(
+            {
+                "Model": model_name,
+                "Q2_mean": r2_df["test_score"].mean(),
+                "Q2_std": r2_df["test_score"].std(),
+            }
+        )
+
+    return pd.DataFrame(rows)
+
+
+# ------------------------------------------------------------
+# 1. Extraer métricas promedio y desvío desde all_cv_results
+# ------------------------------------------------------------
+def collect_cv_metrics(all_cv_results, metrics):
+    rows = []
+
+    for model_name, res in all_cv_results.items():
+        summary = res["summary"]
+
+        for m in metrics:
+            row = summary.loc[summary["Metric"] == m]
+            if row.empty:
+                continue
+
+            rows.append(
+                {
+                    "Model": model_name,
+                    "Metric": m,
+                    "Mean": row["Test_Mean"].values[0],
+                    "Std": row["Test_Std"].values[0],
+                }
+            )
+
+    return pd.DataFrame(rows)
 
 
 def plot_cross_validation_results(r2_train, r2_test, rmse_train, rmse_test, 

@@ -1554,11 +1554,14 @@ def should_run_rfe(
 
     # --------------------------------------------------
     if plot:
-        fig, ax = plt.subplots(figsize=(6, 4))
+        import matplotlib.pyplot as plt
+        import seaborn as sns
 
-        ax.plot(cum_var, marker="o", linewidth=1)
-        ax.axhline(0.90, linestyle="--")
-        ax.axvline(n_comp_90 - 1, linestyle="--")
+        fig, ax = plt.subplots(figsize=(6, 4))
+        sns.lineplot(x=range(1, len(cum_var) + 1), y=cum_var, marker="o", ax=ax)
+
+        ax.axhline(0.90, linestyle="--", color="red", alpha=0.5)
+        ax.axvline(n_comp_90 - 1, linestyle="--", color="red")
 
         ax.set_xlabel("Component")
         ax.set_ylabel("Cumulative variance")
@@ -1630,6 +1633,7 @@ def cross_validate_model(
         "neg_mae": "neg_mean_absolute_error",
         "neg_mape": "neg_mean_absolute_percentage_error",
         "explained_variance": "explained_variance",
+        "q2": "r2",  # Q² is often just R² on test set
     }
 
     start_time = time.time()
@@ -1710,13 +1714,14 @@ def cross_validate_model(
 
     summary = pd.DataFrame(
         {
-            "Metric": ["R²", "RMSE", "MAE", "MAPE(%)", "Expl.Var"],
+            "Metric": ["R²", "RMSE", "MAE", "MAPE(%)", "Expl.Var", "Q²"],
             "Test_Mean": [
                 results["r2"]["test_score"].mean(),
                 results["rmse"]["test_score"].mean(),
                 results["mae"]["test_score"].mean(),
                 results["mape"]["test_score"].mean() * 100,
                 results["explained_variance"]["test_score"].mean(),
+                results["q2"]["test_score"].mean(),
             ],
             "Test_Std": [
                 results["r2"]["test_score"].std(),
@@ -1724,6 +1729,7 @@ def cross_validate_model(
                 results["mae"]["test_score"].std(),
                 results["mape"]["test_score"].std() * 100,
                 results["explained_variance"]["test_score"].std(),
+                results["q2"]["test_score"].std(),
             ],
             "Train_Mean": [
                 results["r2"]["train_score"].mean(),
@@ -1731,10 +1737,12 @@ def cross_validate_model(
                 results["mae"]["train_score"].mean(),
                 results["mape"]["train_score"].mean() * 100,
                 results["explained_variance"]["train_score"].mean(),
+                results["q2"]["train_score"].mean(),
             ],
             "Overfitting(Gap)": [
                 results["r2"]["train_score"].mean()
                 - results["r2"]["test_score"].mean(),
+                "-",
                 "-",
                 "-",
                 "-",
@@ -2068,6 +2076,8 @@ def cross_validate_classification(
         return results, summary, fitted_models
 
     return results, summary
+
+
 
 
 def save_experiment(

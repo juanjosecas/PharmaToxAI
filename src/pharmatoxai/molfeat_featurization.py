@@ -237,3 +237,24 @@ def available_molfeat_featurizers() -> dict[str, list[str]]:
         )
 
     return out
+
+# global universal featurification function
+def run_featurization(
+    smiles_list: Iterable[str] | pd.Series,
+    featurizer: str,
+    **kwargs,
+) -> pd.DataFrame:
+    """Run a specified featurizer by name with given parameters."""
+    featurizer_map = {
+        "ecfp": featurize_ecfp_molfeat,
+        "fcfp": featurize_fcfp_molfeat,
+        "maccs": featurize_maccs_molfeat,
+        "rdkit_2d": featurize_rdkit_2d_molfeat,
+        "pharm2d": featurize_pharmacophore_2d,
+        "chemberta": featurize_chemberta,
+        "graphormer": featurize_graphormer,
+    }
+    func = featurizer_map.get(featurizer.lower())
+    if func is None:
+        raise ValueError(f"Featurizer '{featurizer}' is not recognized. Available: {list(featurizer_map.keys())}")
+    return func(smiles_list, **kwargs)

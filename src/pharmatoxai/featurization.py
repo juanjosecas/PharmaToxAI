@@ -831,7 +831,203 @@ def generate_fingerprints_dataframe(
     logger.info(f"Fingerprints generated for {len(result)} molecules")
     return result
 
+# ==== Molfeat ====
+def molfeatures(smiles, feature_type: List[str] = ["ecfp", "fcfp", "maccs", "pharmacophore_2d", "chemberta", "graphormer"], radius: int = 2, n_bits: int = 2048):
+    """
+    Calculate molfeat features for a single SMILES string.
+    
+    Supports multiple feature types: ecfp, fcfp, maccs, pharmacophore_2d, chemberta, graphormer
+    
+    Args:
+        smiles: SMILES string
+        feature_type: List of feature types to calculate
+        radius: Fingerprint radius parameter
+        n_bits: Fingerprint bit length
+        
+    Returns:
+        dict of features or empty dict if calculation fails
+        
+    Raises:
+        Exception if molfeat_featurization module is not available
+    """
+    try:
+        from pharmatoxai.molfeat_featurization import (
+            featurize_ecfp_molfeat, 
+            featurize_fcfp_molfeat, 
+            featurize_maccs_molfeat, 
+            featurize_pharmacophore_2d, 
+            featurize_chemberta, 
+            featurize_graphormer, 
+            available_molfeat_featurizers
+        )
+    except ImportError as exc:
+        logger.error(f"Cannot import molfeat_featurization module: {exc}")
+        raise RuntimeError(f"Molfeat featurization module not available: {str(exc)[:100]}")
 
+    features = {}
+    
+    # Validate SMILES
+    if not smiles or not isinstance(smiles, str) or smiles.strip() == "":
+        logger.debug(f"Invalid SMILES: '{smiles}'")
+        return {}
+    
+    smiles_str = smiles.strip()
+    
+    for ft in feature_type:
+        if ft not in available_molfeat_featurizers:
+            logger.debug(f"Feature type '{ft}' is not in available_molfeat_featurizers")
+            continue
+        
+        try:
+            if ft == "ecfp":
+                feat_dict = featurize_ecfp_molfeat(smiles_str, radius, n_bits)
+            elif ft == "fcfp":
+                feat_dict = featurize_fcfp_molfeat(smiles_str, radius, n_bits)
+            elif ft == "maccs":
+                feat_dict = featurize_maccs_molfeat(smiles_str)
+            elif ft == "pharmacophore_2d":
+                feat_dict = featurize_pharmacophore_2d(smiles_str)
+            elif ft == "chemberta":
+                feat_dict = featurize_chemberta(smiles_str)
+            elif ft == "graphormer":
+                feat_dict = featurize_graphormer(smiles_str)
+            else:
+                logger.debug(f"Feature type '{ft}' not implemented in molfeatures")
+                continue
+            
+            if isinstance(feat_dict, dict):
+                features.update(feat_dict)
+            else:
+                logger.debug(f"Feature type '{ft}' returned non-dict: {type(feat_dict)}")
+                
+        except Exception as exc:
+            logger.debug(f"Failed to calculate {ft} for SMILES '{smiles_str[:30]}': {str(exc)[:60]}")
+    
+    return features
+
+def calculate_molfeat_dataframe(
+    df: pd.DataFrame,
+    smiles_col: str = "SMILES",
+    feature_type: List[str] = ["ecfp", "fcfp", "maccs", "pharmacophore_2d", "chemberta", "graphormer"],
+    radius: int = 2,
+    n_bits: int = 2048,
+) -> pd.DataFrame:
+    """
+    Calculate molfeat features (embeddings, fingerprints, pharmacophore) for all SMILES.
+    
+    Robust calculation with detailed logging, error handling, and feature validation.
+    
+    Args:
+        df: DataFrame containing SMILES strings
+        smiles_col: Name of SMILES column
+        feature_type: List of molfeat feature types to calculate
+        radius: Radius parameter for fingerprint-based features
+        n_bits: Bit length for fingerprint-based features
+        
+    Returns:
+        DataFrame with original columns plus calculated molfeat features
+    """
+    import time
+    
+    start_time = time.time()
+    rows, idxs = [], []
+    featurization_log = []
+    
+    total_smiles = len(df)
+    valid_count = 0
+    failed_count = 0
+    null_count = 0
+    
+    # =========================================================================
+    # STEP 1: Validate input data
+    # =========================================================================
+    if smiles_col not in df.columns:
+        raise ValueError(f"Column '{smiles_col}' not found in DataFrame")
+    
+    if not feature_type:
+        raise ValueError("feature_type list cannot be empty")
+    
+    logger.info(f"Starting molfeat calculation with feature types: {feature_type}")
+    print("\n" + "="*80)
+    print("STEP: Calculate Molfeat Features")
+    print("="*80)
+    print(f"  Total molecules: {total_smiles}")
+    print(f"  Feature types: {feature_type}")
+    print(f"  Fingerprint params: radius={radius}, n_bits={n_bits}")
+    
+    # =========================================================================
+    # STEP 2: Calculate features for each molecule
+    # =========================================================================
+    for idx, smi in df[smiles_col].items():
+        # Handle null values
+        if pd.isna(smi) or str(smi).strip() == "" or str(smi) == smiles_col:
+            null_count += 1
+            continue
+        
+        smi_str = str(smi).strip()
+        
+        try:
+            feat = molfeatures(smi_str, feature_type, radius, n_bits)
+            
+            if isinstance(feat, dict) and feat:
+                rows.append(feat)
+                idxs.append(idx)
+                valid_count += 1
+            else:
+                failed_count += 1
+                
+        except Exception as exc:
+            failed_count += 1
+            error_msg = str(exc)[:60] if str(exc) else "Unknown error"
+            logger.debug(f"Featurization failed for index {idx} ('{smi_str[:30]}'): {error_msg}")
+    
+    # =========================================================================
+    # STEP 3: Check if any features were calculated
+    # =========================================================================
+    if not rows:
+        msg = f"No molfeat features calculated for any molecule (null: {null_count}, failed: {failed_count})"
+        logger.warning(msg)
+        print(f"\n  {msg}")
+        featurization_log.append("  No valid features generated")
+        return df.copy()
+    
+    # =========================================================================
+    # STEP 4: Create feature DataFrame and merge
+    # =========================================================================
+    feat_df = pd.DataFrame(rows, index=idxs)
+    n_features = len(feat_df.columns)
+    
+    # Validate feature columns
+    n_unique_features = len(set(feat_df.columns))
+    if n_unique_features < len(feat_df.columns):
+        logger.warning("Duplicate feature columns detected in molfeat output")
+    
+    result = _merge_features(df.iloc[idxs].copy(), feat_df)
+    
+    # =========================================================================
+    # STEP 5: Validate result and log summary
+    # =========================================================================
+    elapsed = time.time() - start_time
+    time_per_mol = elapsed / valid_count if valid_count > 0 else 0
+    
+    print("\n  Processing Summary:")
+    print(f"    Successfully calculated: {valid_count} / {total_smiles}")
+    print(f"    Failed or null: {failed_count + null_count} / {total_smiles}")
+    print(f"    - Null/invalid SMILES: {null_count}")
+    print(f"    - Calculation errors: {failed_count}")
+    print("\n  Feature Information:")
+    print(f"    Total features: {n_features}")
+    print(f"    Final shape: {result.shape}")
+    print(f"    Time elapsed: {elapsed:.2f}s ({time_per_mol:.3f}s/mol)")
+    
+    featurization_log.append(f"  Molfeat: {n_features} features from {valid_count} molecules")
+    
+    logger.info(
+        f"Molfeat features calculated for {valid_count}/{total_smiles} molecules "
+        f"({n_features} features) in {elapsed:.2f}s"
+    )
+    
+    return result
 # ==========================================================
 # Metrics
 # ==========================================================

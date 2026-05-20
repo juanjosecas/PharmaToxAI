@@ -8,18 +8,21 @@ topological descriptor visualization (VSA, EState), and integration with
 matplotlib plots.
 """
 
+import math
+import warnings
 import numpy as np
 import pandas as pd
+from rdkit import Chem
+from rdkit.Chem import Crippen
 import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 import matplotlib.patches as mpatches
 from matplotlib.colors import Normalize
-from matplotlib.offsetbox import AnnotationBbox, OffsetImage
-from typing import Optional, List, Tuple, Dict, Any, Union
-from rdkit import Chem
-from rdkit.Chem import AllChem, Draw, Descriptors
-from rdkit.Chem import Crippen
 from rdkit.Chem.Draw import rdMolDraw2D
-import warnings
+from rdkit.Chem import AllChem, Draw, Descriptors
+from typing import Optional, List, Tuple, Dict, Any, Union
+from matplotlib.offsetbox import AnnotationBbox, OffsetImage
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
@@ -1251,3 +1254,865 @@ def smarts_occurrence_heatmap(
     plt.tight_layout()
     
     return fig, ax
+
+
+# ==========================================================
+# Global Configuration and Defaults
+# ==========================================================
+
+PLOT_DEFAULTS = {
+    "figsize": {
+        "small": (8, 5),
+        "medium": (12, 6),
+        "large": (15, 8),
+        "wide": (16, 5),
+        "molecules": (14, 10),
+        "residuals": (15, 5),
+        "training": (10, 4),
+        "comparison": (12, 6),
+    },
+    "dpi": {
+        "display": 100,
+        "save": 300,
+    },
+    "colors": {
+        "train": "gray",
+        "test": "darkblue",
+        "inside_ad": "steelblue",
+        "outside_ad": "red",
+        "before": "#2E86AB",
+        "after": "#54A24B",
+    },
+    "alphas": {
+        "train": 0.5,
+        "test": 0.7,
+        "background": 0.3,
+        "line": 0.8,
+    },
+    "marker_sizes": {
+        "train": 20,
+        "test": 50,
+        "default": 30,
+    },
+    "palettes": {
+        "importance": "viridis",
+        "heatmap": "RdYlBu_r",
+        "patterns": "YlOrRd",
+        "confusion": "cividis",
+    },
+}
+
+
+# ==========================================================
+# Training and Model Evaluation Visualization
+# ==========================================================
+
+
+def plot_training_history(
+    history: Dict[str, List[float]],
+    metrics: Optional[List[str]] = None,
+    figsize: Optional[Tuple[int, int]] = None,
+    save_path: Optional[str] = None,
+) -> Tuple[Figure, np.ndarray]:
+    """
+    Plot training history with train/validation curves.
+    
+    Automates visualization of training metrics across epochs,
+    typically used for deep learning models.
+    
+    Args:
+        history: Dictionary with keys like 'train_loss', 'val_loss', 'train_acc', 'val_acc'.
+                 Values should be lists of floats (one per epoch).
+        metrics: List of metric names to plot (defaults to all keys in history).
+                 For each metric, both 'train_metric' and 'val_metric' should exist.
+        figsize: Figure size. Defaults to (12, 4) for 2 metrics, (12, 6) for more.
+        save_path: Optional path to save the figure.
+    
+    Returns:
+        Tuple of (figure, axes array).
+    """
+    if metrics is None:
+        train_keys = [k for k in history.keys() if "train" in k.lower()]
+        metrics = [k.replace("train_", "").replace("train", "") for k in train_keys]
+        metrics = [m.strip("_") for m in metrics if m]
+        if not metrics:
+            metrics = ["loss"]
+    
+    n_metrics = len(metrics)
+    if figsize is None:
+        figsize = (12, 4) if n_metrics <= 2 else (12, 6)
+    
+    fig, axes = plt.subplots(1, n_metrics, figsize=figsize, dpi=100)
+    if n_metrics == 1:
+        axes = np.array([axes])
+    
+    for idx, metric in enumerate(metrics):
+        ax = axes[idx]
+        
+        train_key = f"train_{metric}"
+        val_key = f"val_{metric}"
+        
+        if train_key in history:
+            ax.plot(
+                history[train_key],
+                label="Train",
+                linewidth=2,
+                alpha=PLOT_DEFAULTS["alphas"]["line"],
+                color=PLOT_DEFAULTS["colors"]["train"],
+            )
+        
+        if val_key in history:
+            ax.plot(
+                history[val_key],
+                label="Validation",
+                linewidth=2,
+                alpha=PLOT_DEFAULTS["alphas"]["line"],
+                color=PLOT_DEFAULTS["colors"]["test"],
+            )
+        
+        ax.set_xlabel("Epoch", fontweight="bold")
+        ax.set_ylabel(metric.capitalize(), fontweight="bold")
+        ax.set_title(f"Training History - {metric.capitalize()}", fontweight="bold")
+        ax.legend()
+        ax.grid(True, alpha=0.3)
+    
+    plt.tight_layout()
+    
+    if save_path:
+        plt.savefig(save_path, dpi=PLOT_DEFAULTS["dpi"]["save"])
+    
+    return fig, axes
+
+
+def plot_residuals_analysis(
+    y_actual_train: np.ndarray,
+    y_pred_train: np.ndarray,
+    y_actual_test: np.ndarray,
+    y_pred_test: np.ndarray,
+    figsize: Optional[Tuple[int, int]] = None,
+    save_path: Optional[str] = None,
+) -> Tuple[Figure, np.ndarray]:
+    """
+    Create a comprehensive residuals analysis with three subplots.
+    
+    Visualizes predicted vs actual, residuals vs predicted, and
+    residuals distribution for both train and test sets.
+    
+    Args:
+        y_actual_train: Training set actual values.
+        y_pred_train: Training set predicted values.
+        y_actual_test: Test set actual values.
+        y_pred_test: Test set predicted values.
+        figsize: Figure size. Defaults to (15, 5).
+        save_path: Optional path to save the figure.
+    
+    Returns:
+        Tuple of (figure, axes array).
+    """
+    if figsize is None:
+        figsize = PLOT_DEFAULTS["figsize"]["residuals"]
+
+    fig, axes = plt.subplots(1, 3, figsize=figsize, dpi=100)
+
+    residuals_train = y_actual_train - y_pred_train
+    residuals_test = y_actual_test - y_pred_test
+
+    # [0] Predicted vs Actual
+    y_min = min(y_actual_train.min(), y_actual_test.min())
+    y_max = max(y_actual_train.max(), y_actual_test.max())
+
+    axes[0].scatter(
+        y_actual_train, y_pred_train,
+        alpha=PLOT_DEFAULTS["alphas"]["train"],
+        s=PLOT_DEFAULTS["marker_sizes"]["train"],
+        c=PLOT_DEFAULTS["colors"]["train"],
+        label="Train",
+    )
+    axes[0].scatter(
+        y_actual_test, y_pred_test,
+        alpha=PLOT_DEFAULTS["alphas"]["test"],
+        s=PLOT_DEFAULTS["marker_sizes"]["test"],
+        c=PLOT_DEFAULTS["colors"]["test"],
+        edgecolors="black",
+        linewidth=0.5,
+        label="Test",
+    )
+    axes[0].plot([y_min, y_max], [y_min, y_max], "k--", lw=2, label="Perfect Prediction")
+    axes[0].set_xlabel("Actual", fontweight="bold")
+    axes[0].set_ylabel("Predicted", fontweight="bold")
+    axes[0].set_title("Predicted vs Actual", fontweight="bold")
+    axes[0].legend()
+    axes[0].grid(True, alpha=0.3)
+
+    # [1] Residuals vs Predicted
+    axes[1].scatter(
+        y_pred_train, residuals_train,
+        alpha=PLOT_DEFAULTS["alphas"]["train"],
+        s=PLOT_DEFAULTS["marker_sizes"]["train"],
+        c=PLOT_DEFAULTS["colors"]["train"],
+        label="Train",
+    )
+    axes[1].scatter(
+        y_pred_test, residuals_test,
+        alpha=PLOT_DEFAULTS["alphas"]["test"],
+        s=PLOT_DEFAULTS["marker_sizes"]["test"],
+        c=PLOT_DEFAULTS["colors"]["test"],
+        edgecolors="black",
+        linewidth=0.5,
+        label="Test",
+    )
+    axes[1].axhline(y=0, color="red", linestyle="--", lw=2, label="Zero Error")
+    axes[1].set_xlabel("Predicted", fontweight="bold")
+    axes[1].set_ylabel("Residuals", fontweight="bold")
+    axes[1].set_title("Residuals vs Predicted", fontweight="bold")
+    axes[1].legend()
+    axes[1].grid(True, alpha=0.3)
+
+    # [2] Residuals Distribution
+    axes[2].hist(
+        residuals_test,
+        bins=30,
+        alpha=0.7,
+        color=PLOT_DEFAULTS["colors"]["test"],
+        edgecolor="black",
+        label="Test Residuals",
+    )
+
+    residuals_mean = residuals_test.mean()
+    residuals_std = residuals_test.std()
+
+    axes[2].axvline(residuals_mean, color="green", linestyle="--", lw=2, label="Mean")
+    axes[2].axvline(
+        residuals_mean + residuals_std, color="orange", linestyle="--", lw=2, label="+1 Std"
+    )
+    axes[2].axvline(
+        residuals_mean - residuals_std, color="orange", linestyle="--", lw=2, label="-1 Std"
+    )
+
+    axes[2].set_xlabel("Residuals", fontweight="bold")
+    axes[2].set_ylabel("Frequency", fontweight="bold")
+    axes[2].set_title("Residuals Distribution", fontweight="bold")
+    axes[2].legend()
+    axes[2].grid(True, alpha=0.3, axis="y")
+
+    plt.tight_layout()
+
+    if save_path:
+        plt.savefig(save_path, dpi=PLOT_DEFAULTS["dpi"]["save"])
+
+    return fig, axes
+
+
+# ------------------------------------------------------------
+# Grilla NxM de Predicted vs Experimental (Test set)
+# ------------------------------------------------------------
+def plot_predicted_vs_experimental_grid(trained_models: Dict[str, Dict[str, Any]], X_test: pd.DataFrame, y_test: pd.Series, figsize: Tuple[int, int] = None, save_path: str = None) -> None:
+    models = list(trained_models.keys())
+    n_models = len(models)
+
+    import math
+    import matplotlib.pyplot as plt
+    from sklearn.metrics import r2_score
+    
+    # check if color palette is available, else use default
+    try:        cmap = plt.get_cmap(PLOT_DEFAULTS["palettes"]["importance"])
+    except ValueError:
+        cmap = plt.get_cmap("viridis")
+
+    dot_color = lambda alpha: (0.2, 0.4, 0.6, alpha)  # RGBA with adjustable alpha
+
+    # tamaño de grilla
+    n_cols = 3  # ajustable
+    n_rows = math.ceil(n_models / n_cols)
+
+    fig, axes = plt.subplots(
+        n_rows,
+        n_cols,
+        figsize=(3 * n_cols, 3 * n_rows),
+        squeeze=False,
+        sharex=True,
+        sharey=True,
+        dpi=120,
+    )
+
+    axes = axes.flatten()
+
+    for ax, model_name in zip(axes, models):
+
+        model_info = trained_models[model_name]
+        model = model_info["model"]
+        features = model_info.get("selected_features", None)
+
+        # manage NaN in test set (if any) - using median imputation
+        if features is not None:
+            X_test = X_test[features].fillna(X_test[features].median())
+        else:
+            X_test = X_test.fillna(X_test.median())
+
+        # asegurar consistencia de features
+        if features is not None:
+            X_plot = X_test[features]
+        else:
+            X_plot = X_test
+
+        # predicción
+        y_pred = model.predict(X_plot)
+        y_true = y_test.values if hasattr(y_test, "values") else y_test
+
+        # métrica
+        r2 = r2_score(y_true, y_pred)
+
+        # límites comunes
+        lim_min = min(y_true.min(), y_pred.min())
+        lim_max = max(y_true.max(), y_pred.max())
+
+        # scatter
+        ax.scatter(
+            y_true,
+            y_pred,
+            color=dot_color(0.9),
+            alpha=0.75,
+            edgecolor="white",
+            s=15,
+            cmap=cmap,  # "viridis", "plasma", "inferno", "magma", "cividis", 'YlGnBu', 'RdBu'
+        )
+
+        # línea identidad
+        ax.plot(
+            [lim_min, lim_max],
+            [lim_min, lim_max],
+            "r--",
+            lw=2,
+        )
+
+        ax.set_title(f"{model_name.upper()}\nTest R² = {r2:.3f}")
+        ax.set_xlabel("Experimental")
+        ax.set_ylabel("Predicted")
+        ax.set_aspect("equal", adjustable="box")
+        ax.grid(alpha=0.3)
+
+    # apagar ejes vacíos
+    for ax in axes[n_models:]:
+        ax.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+
+    # ------------------------------------------------------------
+    # Grilla NxM de Residuals vs Predicted (Test set)
+    # ------------------------------------------------------------
+    models = list(trained_models.keys())
+    n_models = len(models)
+
+    n_cols = 3  # ajustable
+    n_rows = math.ceil(n_models / n_cols)
+
+    fig, axes = plt.subplots(
+        n_rows,
+        n_cols,
+        figsize=(3 * n_cols, 2 * n_rows),
+        squeeze=False,
+        sharex=True,
+        sharey=True,
+        dpi=120,
+    )
+
+    axes = axes.flatten()
+
+    for ax, model_name in zip(axes, models):
+
+        model_info = trained_models[model_name]
+        model = model_info["model"]
+        features = model_info.get("selected_features", None)
+
+        # asegurar consistencia de features
+        if features is not None:
+            X_plot = X_test[features]
+        else:
+            X_plot = X_test
+
+        # predicción y residuos
+        y_pred = model.predict(X_plot)
+        y_true = y_test.values if hasattr(y_test, "values") else y_test
+        residuals = y_true - y_pred
+
+        # scatter residuos vs predicho
+        ax.scatter(
+            y_pred,
+            residuals,
+            color=dot_color(0.9),
+            alpha=0.75,
+            edgecolor="white",
+            s=15,
+        )
+
+        # línea de error cero
+        ax.axhline(0.0, color="red", linestyle="--", lw=2)
+
+        ax.set_title(model_name.upper())
+        ax.set_xlabel("Predicted")
+        ax.set_ylabel("Residuals")
+        ax.grid(alpha=0.3)
+
+    # apagar ejes vacíos
+    for ax in axes[n_models:]:
+        ax.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+
+    # ------------------------------------------------------------
+    # Grilla NxM de Histogramas de residuos (Test set)
+    # ------------------------------------------------------------
+    models = list(trained_models.keys())
+    n_models = len(models)
+
+    n_cols = 3  # ajustable
+    n_rows = math.ceil(n_models / n_cols)
+
+    fig, axes = plt.subplots(
+        n_rows,
+        n_cols,
+        figsize=(3 * n_cols, 2 * n_rows),
+        squeeze=False,
+        sharex=True,
+        sharey=True,
+    )
+
+    axes = axes.flatten()
+
+    for ax, model_name in zip(axes, models):
+
+        model_info = trained_models[model_name]
+        model = model_info["model"]
+        features = model_info.get("selected_features", None)
+
+        # asegurar consistencia de features
+        if features is not None:
+            X_plot = X_test[features]
+        else:
+            X_plot = X_test
+
+        # predicción y residuos
+        y_pred = model.predict(X_plot)
+        y_true = y_test.values if hasattr(y_test, "values") else y_test
+        residuals = y_true - y_pred
+
+        # estadísticos
+        mean_r = residuals.mean()
+        std_r = residuals.std()
+
+        # histograma
+        ax.hist(
+            residuals,
+            bins=15,
+            color=dot_color(0.9),
+            alpha=0.75,
+            edgecolor=dot_color(0.7),
+        )
+
+        # líneas de referencia
+        ax.axvline(0.0, color="red", linestyle="--", lw=2)
+        ax.axvline(mean_r, color=dot_color(0.9), linestyle="--", lw=2)
+        ax.axvline(mean_r + std_r, color=dot_color(0.7), linestyle="--", lw=2)
+        ax.axvline(mean_r - std_r, color=dot_color(0.7), linestyle="--", lw=2)
+
+        ax.set_title(model_name.upper())
+        ax.set_xlabel("Residuals")
+        ax.set_ylabel("Frequency")
+        ax.grid(alpha=0.3)
+
+    # apagar ejes vacíos
+    for ax in axes[n_models:]:
+        ax.axis("off")
+
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_model_comparison_heatmap(
+    metrics_df: pd.DataFrame,
+    model_col: str = "model",
+    metric_cols: Optional[List[str]] = None,
+    metrics_to_invert: Optional[List[str]] = None,
+    figsize: Optional[Tuple[int, int]] = None,
+    cmap: str = "RdYlBu_r",
+    save_path: Optional[str] = None,
+) -> Tuple[Figure, Axes]:
+    """
+    Create a heatmap comparing multiple models across metrics.
+    
+    Normalizes metrics for fair comparison (higher is better).
+    Metrics like RMSE and MAE are inverted so red indicates better performance.
+    
+    Args:
+        metrics_df: DataFrame with one row per model and metric columns.
+        model_col: Name of the column with model names (used as row labels).
+        metric_cols: Columns to include. If None, uses all numeric columns except model_col.
+        metrics_to_invert: Metric names where lower values are better (e.g., 'RMSE', 'MAE').
+                          These are inverted (1 - normalized_value) for visualization.
+        figsize: Figure size. Defaults to (12, 6).
+        cmap: Colormap. Defaults to 'RdYlBu_r' (red=good).
+        save_path: Optional path to save the figure.
+    
+    Returns:
+        Tuple of (figure, axes).
+    """
+    if figsize is None:
+        figsize = PLOT_DEFAULTS["figsize"]["comparison"]
+    
+    if metrics_to_invert is None:
+        metrics_to_invert = ["rmse", "mae", "mape", "loss", "error"]
+    
+    metrics_to_invert_lower = [m.lower() for m in metrics_to_invert]
+    
+    df_prep = metrics_df.copy()
+    if model_col in df_prep.columns:
+        df_prep = df_prep.set_index(model_col)
+    
+    if metric_cols is None:
+        metric_cols = df_prep.select_dtypes(include=[np.number]).columns.tolist()
+    
+    df_prep = df_prep[metric_cols]
+    
+    heatmap_data = df_prep.copy()
+    for col in heatmap_data.columns:
+        col_min = heatmap_data[col].min()
+        col_max = heatmap_data[col].max()
+        col_range = col_max - col_min if col_max != col_min else 1.0
+        
+        normalized = (heatmap_data[col] - col_min) / col_range
+        
+        if col.lower() in metrics_to_invert_lower:
+            normalized = 1 - normalized
+        
+        heatmap_data[col] = normalized
+    
+    fig, ax = plt.subplots(figsize=figsize, dpi=100)
+    
+    import seaborn as sns
+    sns.heatmap(
+        heatmap_data,
+        annot=True,
+        fmt=".2f",
+        cmap=cmap,
+        cbar_kws={"label": "Normalized Score (1.0=best)"},
+        ax=ax,
+        linewidths=0.5,
+    )
+    
+    ax.set_title("Model Performance Comparison (Normalized)", fontweight="bold", fontsize=14)
+    ax.set_ylabel("Model", fontweight="bold")
+    ax.set_xlabel("Metric", fontweight="bold")
+    
+    plt.tight_layout()
+    
+    if save_path:
+        plt.savefig(save_path, dpi=PLOT_DEFAULTS["dpi"]["save"])
+    
+    return fig, ax
+
+
+def plot_feature_importance(
+    feature_names: np.ndarray,
+    importances: np.ndarray,
+    top_n: int = 15,
+    figsize: Optional[Tuple[int, int]] = None,
+    palette: str = "viridis",
+    show_cumulative: bool = False,
+    save_path: Optional[str] = None,
+) -> Union[Tuple[Figure, Axes], Tuple[Figure, np.ndarray]]:
+    """
+    Plot feature importance as a horizontal barplot.
+    
+    Optionally shows cumulative importance curve to identify
+    how many features explain a certain percentage of importance.
+    
+    Args:
+        feature_names: Array of feature names.
+        importances: Array of importance values.
+        top_n: Number of top features to display.
+        figsize: Figure size. Defaults to (12, 6) for single plot,
+                (14, 6) for cumulative.
+        palette: Colormap for bars. Defaults to 'viridis'.
+        show_cumulative: If True, create 2-panel plot with cumulative curve.
+        save_path: Optional path to save the figure.
+    
+    Returns:
+        If show_cumulative=False: (fig, ax)
+        If show_cumulative=True: (fig, axes)
+    """
+    importance_df = pd.DataFrame({
+        "feature": feature_names,
+        "importance": importances,
+    }).sort_values("importance", ascending=True).tail(top_n)
+    
+    if show_cumulative:
+        if figsize is None:
+            figsize = (14, 6)
+        fig, axes = plt.subplots(1, 2, figsize=figsize, dpi=100)
+        
+        # Left: Barplot
+        import seaborn as sns
+        sns.barplot(
+            data=importance_df,
+            y="feature",
+            x="importance",
+            palette=palette,
+            ax=axes[0],
+        )
+        axes[0].set_title(f"Feature Importance (Top {top_n})", fontweight="bold")
+        axes[0].set_xlabel("Importance", fontweight="bold")
+        axes[0].set_ylabel("Feature", fontweight="bold")
+        axes[0].grid(True, alpha=0.3, axis="x")
+        
+        # Right: Cumulative
+        all_importance = pd.DataFrame({
+            "feature": feature_names,
+            "importance": importances,
+        }).sort_values("importance", ascending=False)
+        
+        cumsum = all_importance["importance"].cumsum() / all_importance["importance"].sum()
+        
+        axes[1].plot(range(len(cumsum)), cumsum, marker="o", linewidth=2, color="steelblue")
+        
+        idx_80 = (cumsum >= 0.80).argmax()
+        idx_90 = (cumsum >= 0.90).argmax()
+        
+        axes[1].scatter([idx_80], [cumsum.iloc[idx_80]], s=100, c="green", zorder=5, label=f"80% @ {idx_80}")
+        axes[1].scatter([idx_90], [cumsum.iloc[idx_90]], s=100, c="red", zorder=5, label=f"90% @ {idx_90}")
+        
+        axes[1].axhline(0.80, color="green", linestyle="--", alpha=0.5)
+        axes[1].axhline(0.90, color="red", linestyle="--", alpha=0.5)
+        
+        axes[1].set_ylabel("Cumulative Importance", fontweight="bold")
+        axes[1].set_xlabel("Feature Index", fontweight="bold")
+        axes[1].set_title("Pareto Analysis", fontweight="bold")
+        axes[1].legend()
+        axes[1].grid(True, alpha=0.3)
+        
+        plt.tight_layout()
+        
+        if save_path:
+            plt.savefig(save_path, dpi=PLOT_DEFAULTS["dpi"]["save"])
+        
+        return fig, axes
+    else:
+        if figsize is None:
+            figsize = (12, 6)
+        fig, ax = plt.subplots(figsize=figsize, dpi=100)
+        
+        import seaborn as sns
+        sns.barplot(
+            data=importance_df,
+            y="feature",
+            x="importance",
+            palette=palette,
+            ax=ax,
+        )
+        ax.set_title(f"Feature Importance (Top {top_n})", fontweight="bold")
+        ax.set_xlabel("Importance", fontweight="bold")
+        ax.set_ylabel("Feature", fontweight="bold")
+        ax.grid(True, alpha=0.3, axis="x")
+        
+        plt.tight_layout()
+        
+        if save_path:
+            plt.savefig(save_path, dpi=PLOT_DEFAULTS["dpi"]["save"])
+        
+        return fig, ax
+
+
+def plot_applicability_domain(
+    leverage: np.ndarray,
+    residuals_std: np.ndarray,
+    in_ad: np.ndarray,
+    leverage_threshold: Optional[float] = None,
+    figsize: Optional[Tuple[int, int]] = None,
+    save_path: Optional[str] = None,
+) -> Tuple[Figure, Axes]:
+    """
+    Create Williams plot for applicability domain visualization.
+    
+    Plots leverage (hat values) vs standardized residuals to identify
+    samples outside the applicability domain.
+    
+    Args:
+        leverage: Hat/leverage values (X coordinates).
+        residuals_std: Standardized residuals (Y coordinates).
+        in_ad: Boolean array indicating if samples are inside AD.
+        leverage_threshold: Critical leverage value. If None, calculated as 3*mean.
+        figsize: Figure size. Defaults to (10, 6).
+        save_path: Optional path to save the figure.
+    
+    Returns:
+        Tuple of (figure, axes).
+    """
+    if figsize is None:
+        figsize = PLOT_DEFAULTS["figsize"]["medium"]
+
+    if leverage_threshold is None:
+        leverage_threshold = float(3 * np.mean(leverage))
+
+    fig, ax = plt.subplots(figsize=figsize, dpi=100)
+
+    inside_ad = in_ad == True
+    outside_ad = in_ad == False
+
+    ax.scatter(
+        leverage[inside_ad],
+        residuals_std[inside_ad],
+        c=PLOT_DEFAULTS["colors"]["inside_ad"],
+        s=PLOT_DEFAULTS["marker_sizes"]["default"],
+        alpha=PLOT_DEFAULTS["alphas"]["test"],
+        label="Inside AD",
+        edgecolors="black",
+        linewidth=0.5,
+    )
+
+    ax.scatter(
+        leverage[outside_ad],
+        residuals_std[outside_ad],
+        c=PLOT_DEFAULTS["colors"]["outside_ad"],
+        s=PLOT_DEFAULTS["marker_sizes"]["default"],
+        alpha=PLOT_DEFAULTS["alphas"]["test"],
+        label="Outside AD",
+        edgecolors="black",
+        linewidth=0.5,
+    )
+
+    # Reference lines
+    ax.axhline(y=3.0, color="orange", linestyle=":", linewidth=1.5, label="±3σ")
+    ax.axhline(y=-3.0, color="orange", linestyle=":", linewidth=1.5)
+    ax.axvline(x=leverage_threshold, color="gray", linestyle="--", linewidth=1.5, label=f"h* threshold")
+
+    ax.set_xlabel("Leverage (Hat)", fontweight="bold")
+    ax.set_ylabel("Standardized Residuals", fontweight="bold")
+    ax.set_title("Williams Plot (Applicability Domain Validation)", fontweight="bold")
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+
+    plt.tight_layout()
+
+    if save_path:
+        plt.savefig(save_path, dpi=PLOT_DEFAULTS["dpi"]["save"])
+
+    return fig, ax
+
+
+# ------------------------------------------------------------
+# 2. Barplot Mean ± Std por métrica
+# ------------------------------------------------------------
+def plot_metric_bar(df, metric, higher_is_better=True, cmap="viridis", figsize=(6, 2)):
+    d = df[df["Metric"] == metric].sort_values("Mean", ascending=not higher_is_better)
+
+    # check if cmap exists
+    if cmap not in plt.colormaps():
+        cmap = "viridis" # fallbnack a default colormap if the specified one is not found
+
+    colors = plt.cm.get_cmap(cmap)(np.linspace(0, 1, len(d)))
+
+    plt.figure(figsize=figsize)
+    plt.bar(
+        d["Model"],
+        d["Mean"],
+        yerr=d["Std"],
+        capsize=4,
+        color=colors,
+        alpha=0.85,
+    )
+
+    plt.ylabel(metric)
+    plt.title(f"{metric} (CV mean ± std)")
+    plt.xticks(rotation=45, ha="right")
+    plt.grid(axis="y", alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_distribution_comparison(
+    data_before: np.ndarray,
+    data_after: np.ndarray,
+    title: str = "Distribution Comparison",
+    xlabel: str = "Value",
+    ylabel: str = "Frequency",
+    labels: Tuple[str, str] = ("Before", "After"),
+    bins: int = 30,
+    figsize: Optional[Tuple[int, int]] = None,
+    save_path: Optional[str] = None,
+) -> Tuple[Figure, np.ndarray]:
+    """
+    Compare distributions before and after a transformation or cleaning step.
+    
+    Creates a side-by-side histogram comparison to visualize how data distributions change.
+    
+    Args:
+        data_before: Array of values before transformation.
+        data_after: Array of values after transformation.
+        title: Overall plot title.
+        xlabel: Label for x-axis.
+        ylabel: Label for y-axis.
+        labels: Tuple of labels for the two distributions (before, after).
+        bins: Number of bins for histograms.
+        figsize: Figure size. Defaults to (12, 4).
+        save_path: Optional path to save the figure.
+    
+    Returns:
+        Tuple of (figure, axes array).
+    """
+    if figsize is None:
+        figsize = PLOT_DEFAULTS["figsize"]["training"]
+
+    if len(data_before) == 0 or len(data_after) == 0:
+        print("One of the distributions is empty. Cannot plot comparison.")
+        return None, None
+
+    if labels[0] == labels[1]:
+        print("Warning: Both distributions have the same label. Consider using different labels for clarity.")
+    
+    # si no hay labels puestos asignamos un fallback tipo: Before y After
+    if not labels[0]:
+        labels = ("Before", labels[1])
+    if not labels[1]:
+        labels = (labels[0], "After")
+
+    # we need to make xlim and bins consistent across both histograms for a fair comparison
+    combined_data = np.concatenate([data_before, data_after])
+    x_min, x_max = combined_data.min(), combined_data.max()
+    bins = np.linspace(x_min, x_max, bins + 1)
+   
+    fig, axes = plt.subplots(1, 2, figsize=figsize, dpi=100)
+    
+    axes[0].hist(
+        data_before,
+        bins=bins,
+        alpha=0.7,
+        color=PLOT_DEFAULTS["colors"]["before"],
+        edgecolor="black",
+    )
+    axes[0].set_title(labels[0], fontweight="bold")
+    axes[0].set_xlabel(xlabel, fontweight="bold")
+    axes[0].set_ylabel(ylabel, fontweight="bold")
+    axes[0].grid(True, alpha=0.3, axis="y")
+    
+    axes[1].hist(
+        data_after,
+        bins=bins,
+        alpha=0.7,
+        color=PLOT_DEFAULTS["colors"]["after"],
+        edgecolor="black",
+    )
+    axes[1].set_title(labels[1], fontweight="bold")
+    axes[1].set_xlabel(xlabel, fontweight="bold")
+    axes[1].set_ylabel(ylabel, fontweight="bold")
+    axes[1].grid(True, alpha=0.3, axis="y")
+    
+    fig.suptitle(title, fontsize=14, fontweight="bold", y=1.02)
+    plt.tight_layout()
+    
+    if save_path:
+        plt.savefig(save_path, dpi=PLOT_DEFAULTS["dpi"]["save"], bbox_inches="tight")
+    
+    return fig, axes

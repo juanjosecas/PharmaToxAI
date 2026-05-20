@@ -10,7 +10,7 @@ from scipy import stats
 from scipy.stats import chi2
 import matplotlib.pyplot as plt
 from sklearn.metrics import r2_score
-from typing import Dict, Tuple, Any, Optional
+from typing import Dict, Tuple, Any, Optional, Callable
 
 from sklearn.metrics import (
     r2_score,
@@ -33,8 +33,318 @@ from sklearn.metrics import (
 from sklearn.covariance import MinCovDet
 from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import StandardScaler
+from sklearn.base import BaseEstimator, RegressorMixin, ClassifierMixin
 
 logger = logging.getLogger(__name__)
+
+
+def _finite_regression_arrays(y_true, y_pred) -> Tuple[np.ndarray, np.ndarray, int]:
+    y_true_arr = pd.to_numeric(pd.Series(np.asarray(y_true).ravel()), errors="coerce").to_numpy(dtype=float)
+    y_pred_arr = pd.to_numeric(pd.Series(np.asarray(y_pred).ravel()), errors="coerce").to_numpy(dtype=float)
+    mask = np.isfinite(y_true_arr) & np.isfinite(y_pred_arr)
+    return y_true_arr[mask], y_pred_arr[mask], int((~mask).sum())
+
+
+def _safe_r2_scorer(estimator, X, y):
+    y_pred = estimator.predict(X)
+    y_true_clean, y_pred_clean, n_dropped = _finite_regression_arrays(y, y_pred)
+    if n_dropped:
+        logger.debug("Dropped %s rows with NaN/inf predictions or targets while scoring permutation importance.", n_dropped)
+    if len(y_true_clean) < 2:
+        return -1e12
+    return float(r2_score(y_true_clean, y_pred_clean, force_finite=True))
+
+
+def _safe_neg_mean_squared_error_scorer(estimator, X, y):
+    y_pred = estimator.predict(X)
+    y_true_clean, y_pred_clean, _ = _finite_regression_arrays(y, y_pred)
+    if len(y_true_clean) == 0:
+        return -1e12
+    return -float(mean_squared_error(y_true_clean, y_pred_clean))
+
+
+def _safe_neg_root_mean_squared_error_scorer(estimator, X, y):
+    score = _safe_neg_mean_squared_error_scorer(estimator, X, y)
+    if score <= -1e11:
+        return score
+    return -float(np.sqrt(-score))
+
+
+def _safe_neg_mean_absolute_error_scorer(estimator, X, y):
+    y_pred = estimator.predict(X)
+    y_true_clean, y_pred_clean, _ = _finite_regression_arrays(y, y_pred)
+    if len(y_true_clean) == 0:
+        return -1e12
+    return -float(mean_absolute_error(y_true_clean, y_pred_clean))
+
+
+def _safe_accuracy_scorer(estimator, X, y):
+    y_pred = pd.Series(np.asarray(estimator.predict(X)).ravel())
+    y_true = pd.Series(np.asarray(y).ravel())
+    mask = y_true.notna() & y_pred.notna()
+    if not mask.any():
+        return 0.0
+    return float(accuracy_score(y_true.loc[mask], y_pred.loc[mask]))
+
+
+def _resolve_permutation_scoring(scoring, task: str):
+    if callable(scoring):
+        return scoring
+    if scoring is None:
+        return _safe_r2_scorer if task == "regression" else _safe_accuracy_scorer
+    if task == "regression" and scoring == "r2":
+        return _safe_r2_scorer
+    if task == "regression" and scoring == "neg_mean_squared_error":
+        return _safe_neg_mean_squared_error_scorer
+    if task == "regression" and scoring == "neg_root_mean_squared_error":
+        return _safe_neg_root_mean_squared_error_scorer
+    if task == "regression" and scoring == "neg_mean_absolute_error":
+        return _safe_neg_mean_absolute_error_scorer
+    if task == "classification" and scoring == "accuracy":
+        return _safe_accuracy_scorer
+    return scoring
+
+
+class _PredictFunctionBase(BaseEstimator):
+    """
+    Minimal sklearn-compatible wrapper for already-fitted prediction functions.
+
+    Useful with sklearn.inspection.permutation_importance(), which expects an
+    estimator object with fit/predict/score methods rather than a bare function.
+    """
+
+    def __init__(
+        self,
+        predict_fn: Callable,
+        task: str = "regression",
+        predict_proba_fn: Optional[Callable] = None,
+    ):
+        self.predict_fn = predict_fn
+        self.task = task
+        self.predict_proba_fn = predict_proba_fn
+
+    def fit(self, X, y=None):
+        self.n_features_in_ = np.asarray(X).shape[1]
+        return self
+
+    def predict(self, X):
+        return np.asarray(self.predict_fn(X))
+
+    def predict_proba(self, X):
+        if self.predict_proba_fn is None:
+            raise AttributeError("predict_proba_fn was not provided.")
+        return np.asarray(self.predict_proba_fn(X))
+
+    def score(self, X, y):
+        if self.task == "regression":
+            return _safe_r2_scorer(self, X, y)
+        if self.task == "classification":
+            return _safe_accuracy_scorer(self, X, y)
+        raise ValueError("task must be 'regression' or 'classification'")
+
+
+class PredictFunctionRegressor(RegressorMixin, _PredictFunctionBase):
+    """Sklearn-compatible regressor backed by an already-fitted predict function."""
+
+    def score(self, X, y):
+        return _safe_r2_scorer(self, X, y)
+
+
+class PredictFunctionClassifier(ClassifierMixin, _PredictFunctionBase):
+    """Sklearn-compatible classifier backed by an already-fitted predict function."""
+
+    def score(self, X, y):
+        return _safe_accuracy_scorer(self, X, y)
+
+
+PredictFunctionEstimator = PredictFunctionRegressor
+
+
+def make_sklearn_predictor(
+    predict_fn: Callable,
+    task: str = "regression",
+    predict_proba_fn: Optional[Callable] = None,
+) -> _PredictFunctionBase:
+    """
+    Wrap a prediction function as a sklearn-compatible fitted estimator.
+
+    Example:
+        estimator = make_sklearn_predictor(lambda X: predict_nn(model, X))
+        perm = permutation_importance(estimator, X_test, y_test, scoring="r2")
+    """
+    if task == "regression":
+        cls = PredictFunctionRegressor
+    elif task == "classification":
+        cls = PredictFunctionClassifier
+    else:
+        raise ValueError("task must be 'regression' or 'classification'")
+
+    return cls(
+        predict_fn=predict_fn,
+        task=task,
+        predict_proba_fn=predict_proba_fn,
+    )
+
+
+def _default_feature_names(X, feature_names: Optional[list] = None) -> list:
+    if feature_names is not None:
+        return list(feature_names)
+    if isinstance(X, pd.DataFrame):
+        return list(X.columns)
+    return [f"Feature_{i}" for i in range(np.asarray(X).shape[1])]
+
+
+def _drop_missing_permutation_targets(X, y, task: str):
+    if isinstance(X, pd.DataFrame):
+        y_series = pd.Series(np.asarray(y), index=X.index)
+    else:
+        y_series = pd.Series(np.asarray(y))
+
+    if task == "regression":
+        y_clean = pd.to_numeric(y_series, errors="coerce")
+        mask = y_clean.notna() & np.isfinite(y_clean.to_numpy(dtype=float))
+    elif task == "classification":
+        y_clean = y_series
+        mask = y_clean.notna()
+    else:
+        raise ValueError("task must be 'regression' or 'classification'")
+
+    if isinstance(X, pd.DataFrame):
+        X_out = X.loc[mask].copy()
+    else:
+        X_out = np.asarray(X)[mask.to_numpy()]
+
+    y_out = y_clean.loc[mask].to_numpy()
+    if len(y_out) == 0:
+        raise ValueError("No valid target values remain after dropping NaN/inf targets.")
+
+    return X_out, y_out, int((~mask).sum())
+
+
+def permutation_importance_from_predict_fn(
+    predict_fn: Callable,
+    X: pd.DataFrame,
+    y,
+    feature_names: Optional[list] = None,
+    task: str = "regression",
+    scoring: Optional[str] = None, # if None, defaults to "r2" for regression and "accuracy" for classification
+    n_repeats: int = 10,
+    random_state: int = 42,
+    n_jobs: int = 1,
+    drop_nan_y: bool = True,
+    **kwargs,
+) -> pd.DataFrame:
+    """
+    Compute permutation importance from a prediction function.
+
+    n_jobs defaults to 1 because PyTorch/CUDA models are often not safely
+    pickled across sklearn joblib workers.
+    """
+    from sklearn.inspection import permutation_importance
+
+    feature_names = _default_feature_names(X, feature_names)
+
+    if drop_nan_y:
+        X, y, _ = _drop_missing_permutation_targets(X, y, task=task)
+
+    estimator = make_sklearn_predictor(predict_fn, task=task)
+    estimator.fit(X, y)
+    scoring = _resolve_permutation_scoring(scoring, task=task)
+
+    perm = permutation_importance(
+        estimator,
+        X,
+        y,
+        n_repeats=n_repeats,
+        random_state=random_state,
+        n_jobs=n_jobs,
+        scoring=scoring,
+        **kwargs,
+    )
+
+    return (
+        pd.DataFrame(
+            {
+                "feature": feature_names,
+                "importance": perm.importances_mean,
+                "importance_std": perm.importances_std,
+            }
+        )
+        .sort_values("importance", ascending=False)
+        .reset_index(drop=True)
+    )
+
+
+def permutation_importance_nn(
+    model: Any,
+    X: pd.DataFrame,
+    y,
+    feature_names: Optional[list] = None,
+    task: str = "regression",
+    scoring: Optional[str] = None,
+    n_repeats: int = 10,
+    random_state: int = 42,
+    n_jobs: int = 1,
+    device: Optional[str] = None,
+    use_amp: bool = True,
+    manage_nan: Optional[str] = "median",
+    nan_fill_values: Optional[np.ndarray] = None,
+    drop_nan_y: bool = True,
+    **kwargs,
+) -> pd.DataFrame:
+    """
+    Permutation importance for a trained PyTorch NN model using predict_nn().
+    """
+    from pharmatoxai.nn_training import handle_nn_feature_nans, predict_nn
+
+    feature_names = _default_feature_names(X, feature_names)
+
+    if drop_nan_y:
+        X, y, n_dropped_y = _drop_missing_permutation_targets(X, y, task=task)
+        if n_dropped_y:
+            logger.warning("Dropped %s rows with NaN/inf target values before permutation importance.", n_dropped_y)
+
+    X_clean, nan_info = handle_nn_feature_nans(
+        X,
+        manage_nan=manage_nan,
+        fill_values=nan_fill_values,
+        allow_drop=True,
+        return_info=True,
+    )
+
+    row_mask = nan_info.get("row_mask")
+    if manage_nan == "drop" and row_mask is not None:
+        row_mask = nan_info["row_mask"]
+        y = np.asarray(y)[row_mask]
+
+    if isinstance(X, pd.DataFrame):
+        index = X.index[row_mask] if row_mask is not None else X.index
+        X_for_perm = pd.DataFrame(X_clean, columns=X.columns, index=index)
+    else:
+        X_for_perm = X_clean
+
+    def predict_fn(X_new):
+        return predict_nn(
+            model,
+            X_new,
+            device=device,
+            use_amp=use_amp,
+            manage_nan=None,
+        )
+
+    return permutation_importance_from_predict_fn(
+        predict_fn=predict_fn,
+        X=X_for_perm,
+        y=y,
+        feature_names=feature_names,
+        task=task,
+        scoring=scoring,
+        n_repeats=n_repeats,
+        random_state=random_state,
+        n_jobs=n_jobs,
+        drop_nan_y=False,
+        **kwargs,
+    )
 
 """
 Z_tr, Z_te, scaler = scale_train_test(X_train, X_test)
@@ -1537,6 +1847,256 @@ def importances_from_model(
 
     print("[importances] dataframe built")
     return df
+
+
+def _sample_rows_for_explanation(X: pd.DataFrame, n_rows: Optional[int], random_state: int) -> pd.DataFrame:
+    if n_rows is None or n_rows >= len(X):
+        return X.copy()
+    return X.sample(n=int(n_rows), random_state=int(random_state)).copy()
+
+
+def _finite_prediction_vector(values) -> np.ndarray:
+    arr = np.asarray(values, dtype=float).reshape(-1)
+    finite = np.isfinite(arr)
+    if finite.all():
+        return arr
+    fill_value = float(np.nanmedian(arr[finite])) if finite.any() else 0.0
+    arr[~finite] = fill_value
+    return arr
+
+
+def _select_shap_matrix(shap_values, output_index: int = 1) -> np.ndarray:
+    if isinstance(shap_values, list):
+        idx = output_index if len(shap_values) > output_index else 0
+        values = np.asarray(shap_values[idx], dtype=float)
+    else:
+        values = np.asarray(shap_values, dtype=float)
+
+    if values.ndim == 3:
+        idx = output_index if values.shape[2] > output_index else 0
+        values = values[:, :, idx]
+    elif values.ndim == 1:
+        values = values.reshape(-1, 1)
+
+    return np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
+
+
+def _select_shap_expected_value(expected_value, output_index: int, n_rows: int) -> np.ndarray:
+    if isinstance(expected_value, list):
+        idx = output_index if len(expected_value) > output_index else 0
+        value = expected_value[idx]
+    else:
+        value = expected_value
+
+    arr = np.asarray(value, dtype=float)
+    if arr.ndim > 0 and arr.size > 1:
+        idx = output_index if arr.size > output_index else 0
+        value = float(arr.reshape(-1)[idx])
+    else:
+        value = float(arr.reshape(-1)[0])
+
+    if not np.isfinite(value):
+        value = 0.0
+    return np.full(n_rows, value, dtype=float)
+
+
+def explain_nn_shap(
+    model: Any,
+    X_train: pd.DataFrame,
+    X_test: pd.DataFrame,
+    feature_names: Optional[list] = None,
+    task: str = "regression",
+    class_index: int = 1,
+    background_size: int = 50,
+    explain_size: int = 100,
+    nsamples: str | int = "auto",
+    manage_nan: Optional[str] = "median",
+    nan_fill_values: Optional[np.ndarray] = None,
+    device: Optional[str] = None,
+    use_amp: bool = True,
+    batch_size: int = 256,
+    random_state: int = 42,
+    max_display: int = 20,
+    plot_types: tuple = ("bar", "summary"),
+    figsize: tuple = (12, 6),
+    save_path: Optional[str] = None,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    """
+    SHAP explanation helper for trained PyTorch neural-network QSAR models.
+
+    Uses KernelExplainer with predict_nn()/predict_proba_nn(), cleans NaN/inf
+    feature values before explaining, and returns a feature-importance table.
+    For classification, SHAP explains the probability of class_index.
+    """
+    import os
+    try:
+        import shap
+    except ImportError as exc:
+        raise ImportError("SHAP is required for explain_nn_shap(). Install with: pip install shap") from exc
+    from pharmatoxai.nn_training import (
+        handle_nn_feature_nans,
+        predict_nn,
+        predict_proba_nn,
+    )
+
+    if task not in {"regression", "classification"}:
+        raise ValueError("task must be 'regression' or 'classification'")
+
+    feature_names = _default_feature_names(X_train, feature_names)
+    if len(feature_names) != np.asarray(X_train).shape[1]:
+        raise ValueError(
+            f"feature_names has {len(feature_names)} entries but X_train has {np.asarray(X_train).shape[1]} columns."
+        )
+
+    X_train_clean, train_nan_info = handle_nn_feature_nans(
+        X_train,
+        manage_nan=manage_nan,
+        fill_values=nan_fill_values,
+        allow_drop=True,
+        return_info=True,
+    )
+    fill_values = nan_fill_values if nan_fill_values is not None else train_nan_info.get("fill_values")
+
+    X_test_clean, test_nan_info = handle_nn_feature_nans(
+        X_test,
+        manage_nan=manage_nan,
+        fill_values=fill_values,
+        allow_drop=True,
+        return_info=True,
+    )
+
+    train_cols = list(X_train.columns) if isinstance(X_train, pd.DataFrame) else feature_names
+    test_cols = list(X_test.columns) if isinstance(X_test, pd.DataFrame) else feature_names
+    X_train_df = pd.DataFrame(X_train_clean, columns=train_cols)
+    X_test_df = pd.DataFrame(X_test_clean, columns=test_cols)
+
+    background = _sample_rows_for_explanation(X_train_df, background_size, random_state)
+    X_explain = _sample_rows_for_explanation(X_test_df, explain_size, random_state)
+
+    if verbose:
+        print(f"[explain_nn_shap] Background samples: {len(background)}")
+        print(f"[explain_nn_shap] Explained samples: {len(X_explain)}")
+        print(f"[explain_nn_shap] Features: {len(feature_names)}")
+        if train_nan_info.get("n_missing_values", 0) or test_nan_info.get("n_missing_values", 0):
+            print(
+                "[explain_nn_shap] NaN/inf handled: "
+                f"train={train_nan_info.get('n_missing_values', 0)}, "
+                f"test={test_nan_info.get('n_missing_values', 0)}"
+            )
+
+    def predict_fn(X_new):
+        if task == "classification":
+            proba = predict_proba_nn(
+                model,
+                X_new,
+                batch_size=batch_size,
+                device=device,
+                use_amp=use_amp,
+                manage_nan=manage_nan,
+                nan_fill_values=fill_values,
+            )
+            proba = np.nan_to_num(np.asarray(proba, dtype=float), nan=0.0, posinf=1.0, neginf=0.0)
+            idx = class_index if proba.ndim == 2 and proba.shape[1] > class_index else 0
+            return _finite_prediction_vector(proba[:, idx])
+
+        pred = predict_nn(
+            model,
+            X_new,
+            batch_size=batch_size,
+            device=device,
+            use_amp=use_amp,
+            manage_nan=manage_nan,
+            nan_fill_values=fill_values,
+        )
+        return _finite_prediction_vector(pred)
+
+    explainer = shap.KernelExplainer(predict_fn, background)
+    shap_values_raw = explainer.shap_values(X_explain, nsamples=nsamples)
+    shap_values = _select_shap_matrix(shap_values_raw, output_index=class_index)
+    base_values = _select_shap_expected_value(explainer.expected_value, class_index, len(X_explain))
+
+    explanation = shap.Explanation(
+        values=shap_values,
+        base_values=base_values,
+        data=X_explain.to_numpy(dtype=float),
+        feature_names=feature_names,
+    )
+
+    mean_abs = np.abs(shap_values).mean(axis=0)
+    feature_importance = (
+        pd.DataFrame(
+            {
+                "feature": feature_names,
+                "MeanAbsSHAP": mean_abs,
+            }
+        )
+        .sort_values("MeanAbsSHAP", ascending=False)
+        .reset_index(drop=True)
+    )
+    feature_importance["rank"] = np.arange(1, len(feature_importance) + 1)
+
+    if verbose:
+        print("\n=== Top Features by Mean |SHAP| ===")
+        print(feature_importance.head(max_display).to_string(index=False))
+
+    def _plot_path(kind: str) -> Optional[str]:
+        if save_path is None:
+            return None
+        root, ext = os.path.splitext(str(save_path))
+        if ext:
+            return f"{root}_{kind}{ext}"
+        return f"{save_path}_{kind}.png"
+
+    for plot_type in plot_types:
+        plt.figure(figsize=figsize)
+        if plot_type in {"summary", "beeswarm"}:
+            shap.summary_plot(
+                shap_values,
+                X_explain,
+                feature_names=feature_names,
+                max_display=max_display,
+                show=False,
+            )
+        elif plot_type == "bar":
+            shap.plots.bar(explanation, max_display=max_display, show=False)
+        elif plot_type == "violin":
+            shap.summary_plot(
+                shap_values,
+                X_explain,
+                feature_names=feature_names,
+                plot_type="violin",
+                max_display=max_display,
+                show=False,
+            )
+        else:
+            plt.close()
+            raise ValueError("plot_types entries must be 'bar', 'summary', 'beeswarm', or 'violin'")
+
+        plt.tight_layout()
+        path = _plot_path(plot_type)
+        if path:
+            plt.savefig(path, dpi=300, bbox_inches="tight")
+        plt.show()
+        plt.close()
+
+    return {
+        "explainer": explainer,
+        "shap_values": shap_values,
+        "raw_shap_values": shap_values_raw,
+        "explanation": explanation,
+        "feature_importance": feature_importance,
+        "X_background": background,
+        "X_explained": X_explain,
+        "preprocessing": {
+            "manage_nan": manage_nan,
+            "nan_fill_values": fill_values,
+            "train_nan_info": train_nan_info,
+            "test_nan_info": test_nan_info,
+        },
+        "task": task,
+        "class_index": class_index if task == "classification" else None,
+    }
 
 
 def explain_with_shap(

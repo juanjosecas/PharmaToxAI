@@ -83,6 +83,108 @@ def _ensure_numpy_Xy(X: ArrayLike, y: ArrayLike) -> Tuple[np.ndarray, np.ndarray
     return X_arr, y_arr
 
 
+def _as_numeric_feature_array(X: ArrayLike) -> np.ndarray:
+    """Return a 2D float feature matrix, coercing invalid values to NaN."""
+    X_arr = _to_numpy(X)
+    if X_arr.ndim != 2:
+        raise ValueError("X must be 2D (shape (n_samples, n_features))")
+
+    try:
+        X_num = X_arr.astype(float, copy=True)
+    except (TypeError, ValueError):
+        X_num = pd.DataFrame(X_arr).apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
+
+    X_num[~np.isfinite(X_num)] = np.nan
+    return X_num
+
+
+def _nan_fill_values(X_arr: np.ndarray, manage_nan: str) -> np.ndarray:
+    if manage_nan == "median":
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            values = np.nanmedian(X_arr, axis=0)
+    elif manage_nan == "mean":
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            values = np.nanmean(X_arr, axis=0)
+    elif manage_nan == "zero":
+        values = np.zeros(X_arr.shape[1], dtype=float)
+    else:
+        raise ValueError("manage_nan must be 'median', 'mean', 'zero', 'drop', or None")
+
+    values = np.asarray(values, dtype=float)
+    values[np.isnan(values)] = 0.0
+    return values
+
+
+def handle_nn_feature_nans(
+    X: ArrayLike,
+    manage_nan: Optional[str] = "median",
+    fill_values: Optional[Union[np.ndarray, List[float]]] = None,
+    allow_drop: bool = True,
+    return_info: bool = False,
+) -> Union[np.ndarray, Tuple[np.ndarray, Dict[str, Any]]]:
+    """
+    Simple NaN/inf handling for neural-network feature matrices.
+
+    Strategies:
+        - 'median'/'mean': impute with training/batch values.
+        - 'zero': replace missing values with 0.
+        - 'drop': drop rows containing missing values.
+        - None: leave values untouched, but raise if NaN/inf are present.
+
+    If fill_values is provided, those values are used for imputation. This is
+    the inference-safe path because values learned from training can be reused.
+    """
+    X_arr = _as_numeric_feature_array(X)
+    nan_mask = np.isnan(X_arr)
+    n_missing = int(nan_mask.sum())
+
+    info: Dict[str, Any] = {
+        "manage_nan": manage_nan,
+        "n_missing_values": n_missing,
+        "n_rows_before": int(X_arr.shape[0]),
+        "n_features": int(X_arr.shape[1]),
+        "n_rows_dropped": 0,
+        "fill_values": None,
+    }
+
+    if n_missing == 0:
+        return (X_arr, info) if return_info else X_arr
+
+    if manage_nan is None:
+        raise ValueError("Feature matrix contains NaN/inf values and manage_nan=None")
+
+    if manage_nan == "drop":
+        if not allow_drop:
+            raise ValueError("Feature matrix contains NaN/inf values and manage_nan='drop' is not allowed here")
+        row_mask = ~nan_mask.any(axis=1)
+        X_arr = X_arr[row_mask]
+        info["n_rows_dropped"] = int((~row_mask).sum())
+        info["row_mask"] = row_mask
+        if X_arr.shape[0] == 0:
+            raise ValueError("All rows were dropped while handling NaN/inf values.")
+        return (X_arr, info) if return_info else X_arr
+
+    if manage_nan not in {"median", "mean", "zero"}:
+        raise ValueError("manage_nan must be 'median', 'mean', 'zero', 'drop', or None")
+
+    if fill_values is None:
+        values = _nan_fill_values(X_arr, manage_nan)
+    else:
+        values = np.asarray(fill_values, dtype=float)
+        if values.shape[0] != X_arr.shape[1]:
+            raise ValueError(
+                f"fill_values length mismatch: expected {X_arr.shape[1]}, got {values.shape[0]}"
+            )
+        values[np.isnan(values)] = 0.0
+
+    rows, cols = np.where(nan_mask)
+    X_arr[rows, cols] = values[cols]
+    info["fill_values"] = values
+    return (X_arr, info) if return_info else X_arr
+
+
 def _is_classification_target(y: np.ndarray) -> bool:
     # int targets -> classification, float -> regression
     return np.issubdtype(y.dtype, np.integer)
@@ -102,6 +204,7 @@ def prepare_data_loaders(
     stratify: Optional[bool] = None,
     num_workers: int = 0,
     pin_memory: Optional[bool] = None,
+    manage_nan: Optional[str] = None,
 ) -> Tuple[Any, Optional[Any]]:
     """
     If X_val/y_val is None, splits from training set.
@@ -112,9 +215,19 @@ def prepare_data_loaders(
     torch, _, _, TensorDataset, DataLoader = _check_torch()
 
     X_arr, y_arr = _ensure_numpy_Xy(X_train, y_train)
+    X_arr, nan_info = handle_nn_feature_nans(
+        X_arr, manage_nan=manage_nan, allow_drop=True, return_info=True
+    )
+    if manage_nan == "drop" and "row_mask" in nan_info:
+        y_arr = y_arr[nan_info["row_mask"]]
 
     if X_val is not None and y_val is not None:
         Xv, yv = _ensure_numpy_Xy(X_val, y_val)
+        Xv, val_nan_info = handle_nn_feature_nans(
+            Xv, manage_nan=manage_nan, allow_drop=True, return_info=True
+        )
+        if manage_nan == "drop" and "row_mask" in val_nan_info:
+            yv = yv[val_nan_info["row_mask"]]
     else:
         Xv, yv = None, None
 
@@ -212,10 +325,393 @@ def _amp_tools():
     return torch.cuda.amp.autocast, torch.cuda.amp.GradScaler
 
 
-# -------------------------
-# Core training loops
-# -------------------------
-def train_nn_regressor(
+# =====================================================================
+# High-level training functions (analogous to training.py)
+# =====================================================================
+# These are the main entry points for neural network training.
+# Replicate structure and logic from training.train_qsar_regression()
+# and training.train_qsar_classification() for consistency.
+
+
+def train_nn_regression(
+    X: Union[np.ndarray, pd.DataFrame],
+    y: Union[np.ndarray, pd.Series],
+    model: Optional[Any] = None,
+    hidden_layers: Tuple[int, ...] = (256, 128),
+    dropout: float = 0.3,
+    use_batch_norm: bool = True,
+    epochs: int = 100,
+    learning_rate: float = 1e-3,
+    weight_decay: float = 1e-4,
+    batch_size: int = 64,
+    val_split: float = 0.2,
+    early_stopping_patience: int = 20,
+    min_delta: float = 1e-4,
+    device: Optional[str] = None,
+    use_amp: bool = True,
+    clip_grad_norm: Optional[float] = None,
+    manage_nan: str = "median",
+    random_state: int = 42,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    """
+    High-level neural network regression trainer.
+    
+    Replicates structure and logic of training.train_qsar_regression()
+    for PyTorch neural networks. Handles data prep, model creation,
+    training with early stopping, and comprehensive artifact tracking.
+    
+    Args:
+        X: Feature matrix (numpy array or DataFrame)
+        y: Target values (numpy array or Series)
+        model: Pre-built PyTorch model or None to auto-create MLP
+        hidden_layers: Tuple of hidden layer sizes for auto-created MLP
+        dropout: Dropout probability for regularization
+        use_batch_norm: Whether to use batch normalization
+        epochs: Maximum number of training epochs
+        learning_rate: Learning rate for AdamW optimizer
+        weight_decay: L2 regularization strength
+        batch_size: Batch size for DataLoader
+        val_split: Validation split ratio (0-1)
+        early_stopping_patience: Patience for early stopping (epochs)
+        min_delta: Minimum validation loss change to reset patience
+        device: Device to train on ('cuda', 'cpu', or None for auto)
+        use_amp: Whether to use automatic mixed precision (AMP)
+        clip_grad_norm: Gradient clipping norm (None to disable)
+        manage_nan: How to handle NaNs ('median', 'mean', 'drop', or None)
+        random_state: Random seed for reproducibility
+        verbose: Whether to print training progress
+        
+    Returns:
+        Dictionary with model, history, metrics, and metadata (artifact).
+    """
+    import time
+    from datetime import datetime
+    from sklearn.preprocessing import StandardScaler
+    import sklearn.metrics
+    
+    set_seed(random_state)
+    start_timer = time.time()
+    
+    # Convert to numpy arrays
+    X_arr, y_arr = _ensure_numpy_Xy(X, y)
+    original_features = list(X.columns) if isinstance(X, pd.DataFrame) else [f"feature_{i}" for i in range(X_arr.shape[1])]
+    y_arr = pd.to_numeric(pd.Series(y_arr), errors="coerce").to_numpy(dtype=float)
+    
+    # Handle NaNs in y
+    mask = ~pd.isna(y_arr)
+    if not np.any(mask):
+        raise ValueError("All target values are NaN.")
+    X_arr = X_arr[mask]
+    y_arr = y_arr[mask]
+    
+    # Handle NaNs in X
+    X_arr, nan_info = handle_nn_feature_nans(
+        X_arr, manage_nan=manage_nan, allow_drop=True, return_info=True
+    )
+    if manage_nan == "drop" and "row_mask" in nan_info:
+        y_arr = y_arr[nan_info["row_mask"]]
+    
+    n_samples, n_features = X_arr.shape
+    
+    # Scale features
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X_arr)
+    
+    # Create model if not provided
+    if model is None:
+        from pharmatoxai.nn_models import create_mlp_regressor
+        model = create_mlp_regressor(
+            input_dim=n_features,
+            hidden_layers=hidden_layers,
+            dropout=dropout,
+            use_batch_norm=use_batch_norm,
+        )
+    
+    # Prepare data loaders
+    train_loader, val_loader = prepare_data_loaders(
+        X_scaled, y_arr, batch_size=batch_size, val_split=val_split,
+        random_state=random_state, stratify=False,
+    )
+    
+    # Train model
+    trained_model, history = _train_nn_regressor_loop(
+        model=model, train_loader=train_loader, val_loader=val_loader,
+        epochs=epochs, learning_rate=learning_rate, weight_decay=weight_decay,
+        early_stopping_patience=early_stopping_patience, min_delta=min_delta,
+        device=device, use_amp=use_amp, clip_grad_norm=clip_grad_norm, verbose=verbose,
+    )
+    
+    training_time = time.time() - start_timer
+    
+    # Calculate metrics
+    y_pred = predict_nn(trained_model, X_scaled, device=device, use_amp=use_amp)
+    
+    performance = {
+        "r2": float(sklearn.metrics.r2_score(y_arr, y_pred)),
+        "rmse": float(np.sqrt(sklearn.metrics.mean_squared_error(y_arr, y_pred))),
+        "mae": float(sklearn.metrics.mean_absolute_error(y_arr, y_pred)),
+        "mape": float(sklearn.metrics.mean_absolute_percentage_error(y_arr, y_pred)),
+    }
+    
+    device_used = device or ("cuda" if _check_torch()[0].cuda.is_available() else "cpu")
+    
+    # Build artifact
+    artifact = {
+        "model": trained_model,
+        "model_type": "mlp_regressor",
+        "task": "regression",
+        "features": {
+            "original_features": original_features,
+            "selected_features": original_features,
+            "final_features_used": original_features,
+            "n_original": len(original_features),
+            "n_selected": len(original_features),
+            "n_final": len(original_features),
+        },
+        "preprocessing": {
+            "scaler": type(scaler).__name__,
+            "scaler_object": scaler,
+            "manage_nan": manage_nan,
+            "nan_fill_values": nan_info.get("fill_values"),
+            "nan_missing_values": nan_info.get("n_missing_values", 0),
+            "nan_rows_dropped": nan_info.get("n_rows_dropped", 0),
+        },
+        "training": {
+            "n_samples": int(n_samples),
+            "n_features": int(n_features),
+            "n_epochs_run": len(history),
+            "batch_size": batch_size,
+            "learning_rate": learning_rate,
+            "weight_decay": weight_decay,
+            "early_stopping_patience": early_stopping_patience,
+            "val_split": val_split,
+            "random_state": random_state,
+            "training_time": training_time,
+            "training_datetime": datetime.now(),
+            "device": device_used,
+            "use_amp": use_amp,
+        },
+        "model_config": {
+            "hidden_layers": hidden_layers,
+            "dropout": dropout,
+            "use_batch_norm": use_batch_norm,
+        },
+        "performance": performance,
+        "history": history,
+    }
+    
+    return artifact
+
+
+def train_nn_classification(
+    X: Union[np.ndarray, pd.DataFrame],
+    y: Union[np.ndarray, pd.Series],
+    model: Optional[Any] = None,
+    hidden_layers: Tuple[int, ...] = (256, 128),
+    dropout: float = 0.3,
+    use_batch_norm: bool = True,
+    epochs: int = 100,
+    learning_rate: float = 1e-3,
+    weight_decay: float = 1e-4,
+    batch_size: int = 64,
+    val_split: float = 0.2,
+    early_stopping_patience: int = 20,
+    min_delta: float = 1e-4,
+    class_weights: Optional[np.ndarray] = None,
+    label_smoothing: float = 0.0,
+    device: Optional[str] = None,
+    use_amp: bool = True,
+    clip_grad_norm: Optional[float] = None,
+    manage_nan: str = "median",
+    random_state: int = 42,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    """
+    High-level neural network classification trainer.
+    
+    Replicates structure and logic of training.train_qsar_classification()
+    for PyTorch neural networks.
+    
+    Args:
+        X: Feature matrix (numpy array or DataFrame)
+        y: Class labels (numpy array or Series)
+        model: Pre-built PyTorch model or None to auto-create MLP
+        hidden_layers: Tuple of hidden layer sizes for auto-created MLP
+        dropout: Dropout probability for regularization
+        use_batch_norm: Whether to use batch normalization
+        epochs: Maximum number of training epochs
+        learning_rate: Learning rate for AdamW optimizer
+        weight_decay: L2 regularization strength
+        batch_size: Batch size for DataLoader
+        val_split: Validation split ratio (0-1)
+        early_stopping_patience: Patience for early stopping (epochs)
+        min_delta: Minimum validation loss change to reset patience
+        class_weights: Optional class weights for imbalanced data
+        label_smoothing: Label smoothing factor (0-1)
+        device: Device to train on ('cuda', 'cpu', or None for auto)
+        use_amp: Whether to use automatic mixed precision (AMP)
+        clip_grad_norm: Gradient clipping norm (None to disable)
+        manage_nan: How to handle NaNs ('median', 'mean', 'drop', or None)
+        random_state: Random seed for reproducibility
+        verbose: Whether to print training progress
+        
+    Returns:
+        Dictionary with model, history, metrics, and metadata (artifact).
+    """
+    import time
+    from datetime import datetime
+    from sklearn.preprocessing import StandardScaler, LabelEncoder
+    import sklearn.metrics
+    
+    set_seed(random_state)
+    start_timer = time.time()
+    
+    # Convert and validate
+    X_arr, y_arr = _ensure_numpy_Xy(X, y)
+    original_features = list(X.columns) if isinstance(X, pd.DataFrame) else [f"feature_{i}" for i in range(X_arr.shape[1])]
+    
+    # Handle NaNs in y
+    mask = ~pd.isna(y_arr)
+    if not np.any(mask):
+        raise ValueError("All target values are NaN.")
+    X_arr = X_arr[mask]
+    y_arr = y_arr[mask]
+    
+    # Encode labels if necessary
+    if not np.issubdtype(y_arr.dtype, np.integer):
+        le = LabelEncoder()
+        y_arr = le.fit_transform(y_arr)
+        class_mapping = dict(enumerate(le.classes_))
+    else:
+        class_mapping = {i: i for i in np.unique(y_arr)}
+        le = None
+    
+    # Handle NaNs in X
+    X_arr, nan_info = handle_nn_feature_nans(
+        X_arr, manage_nan=manage_nan, allow_drop=True, return_info=True
+    )
+    if manage_nan == "drop" and "row_mask" in nan_info:
+        y_arr = y_arr[nan_info["row_mask"]]
+    
+    n_samples, n_features = X_arr.shape
+    n_classes = len(np.unique(y_arr))
+    
+    # Scale features
+    scaler = StandardScaler()
+    X_scaled = scaler.fit_transform(X_arr)
+    
+    # Create model if not provided
+    if model is None:
+        from pharmatoxai.nn_models import create_mlp_classifier
+        model = create_mlp_classifier(
+            input_dim=n_features, num_classes=n_classes,
+            hidden_layers=hidden_layers, dropout=dropout,
+            use_batch_norm=use_batch_norm,
+        )
+    
+    # Prepare data loaders
+    train_loader, val_loader = prepare_data_loaders(
+        X_scaled, y_arr, batch_size=batch_size, val_split=val_split,
+        random_state=random_state, stratify=True,
+    )
+    
+    # Train model
+    trained_model, history = _train_nn_classifier_loop(
+        model=model, train_loader=train_loader, val_loader=val_loader,
+        epochs=epochs, learning_rate=learning_rate, weight_decay=weight_decay,
+        early_stopping_patience=early_stopping_patience, min_delta=min_delta,
+        class_weights=class_weights, label_smoothing=label_smoothing,
+        device=device, use_amp=use_amp, clip_grad_norm=clip_grad_norm, verbose=verbose,
+    )
+    
+    training_time = time.time() - start_timer
+    
+    # Calculate metrics
+    y_pred = predict_nn(trained_model, X_scaled, device=device, use_amp=use_amp)
+    
+    try:
+        y_proba = predict_proba_nn(trained_model, X_scaled, device=device, use_amp=use_amp)
+    except Exception:
+        y_proba = None
+    
+    performance = {
+        "accuracy": float(sklearn.metrics.accuracy_score(y_arr, y_pred)),
+        "f1_macro": float(sklearn.metrics.f1_score(y_arr, y_pred, average="macro", zero_division=0)),
+        "f1_weighted": float(sklearn.metrics.f1_score(y_arr, y_pred, average="weighted", zero_division=0)),
+    }
+    
+    # ROC-AUC
+    try:
+        if n_classes == 2:
+            performance["roc_auc"] = float(sklearn.metrics.roc_auc_score(y_arr, y_proba[:, 1] if y_proba is not None else y_pred))
+        else:
+            performance["roc_auc"] = float(sklearn.metrics.roc_auc_score(
+                y_arr, y_proba if y_proba is not None else y_pred,
+                multi_class="ovr", average="weighted"
+            ))
+    except Exception:
+        pass
+    
+    device_used = device or ("cuda" if _check_torch()[0].cuda.is_available() else "cpu")
+    
+    # Build artifact
+    artifact = {
+        "model": trained_model,
+        "model_type": "mlp_classifier",
+        "task": "classification",
+        "n_classes": n_classes,
+        "class_mapping": class_mapping,
+        "label_encoder": le,
+        "features": {
+            "original_features": original_features,
+            "selected_features": original_features,
+            "final_features_used": original_features,
+            "n_original": len(original_features),
+            "n_selected": len(original_features),
+            "n_final": len(original_features),
+        },
+        "preprocessing": {
+            "scaler": type(scaler).__name__,
+            "scaler_object": scaler,
+            "manage_nan": manage_nan,
+            "nan_fill_values": nan_info.get("fill_values"),
+            "nan_missing_values": nan_info.get("n_missing_values", 0),
+            "nan_rows_dropped": nan_info.get("n_rows_dropped", 0),
+        },
+        "training": {
+            "n_samples": int(n_samples),
+            "n_features": int(n_features),
+            "n_classes": n_classes,
+            "n_epochs_run": len(history),
+            "batch_size": batch_size,
+            "learning_rate": learning_rate,
+            "weight_decay": weight_decay,
+            "early_stopping_patience": early_stopping_patience,
+            "val_split": val_split,
+            "random_state": random_state,
+            "training_time": training_time,
+            "training_datetime": datetime.now(),
+            "device": device_used,
+            "use_amp": use_amp,
+        },
+        "model_config": {
+            "hidden_layers": hidden_layers,
+            "dropout": dropout,
+            "use_batch_norm": use_batch_norm,
+            "label_smoothing": label_smoothing,
+        },
+        "performance": performance,
+        "history": history,
+    }
+    
+    return artifact
+
+
+# =====================================================================
+# Internal training loops (low-level, used by high-level functions)
+# =====================================================================
+def _train_nn_regressor_loop(
     model: Any,
     train_loader: Any,
     val_loader: Optional[Any] = None,
@@ -229,6 +725,12 @@ def train_nn_regressor(
     clip_grad_norm: Optional[float] = None,
     verbose: bool = True,
 ) -> Tuple[Any, pd.DataFrame]:
+    """
+    Internal training loop for neural network regression.
+    
+    This is a low-level function used internally by train_nn_regression().
+    Should not typically be called directly by users.
+    """
     torch, nn, _, _, _ = _check_torch()
 
     dev = torch.device(device) if device is not None else torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -352,7 +854,7 @@ def train_nn_regressor(
     return model, pd.DataFrame(history)
 
 
-def train_nn_classifier(
+def _train_nn_classifier_loop(
     model: Any,
     train_loader: Any,
     val_loader: Optional[Any] = None,
@@ -368,6 +870,12 @@ def train_nn_classifier(
     clip_grad_norm: Optional[float] = None,
     verbose: bool = True,
 ) -> Tuple[Any, pd.DataFrame]:
+    """
+    Internal training loop for neural network classification.
+    
+    This is a low-level function used internally by train_nn_classification().
+    Should not typically be called directly by users.
+    """
     torch, nn, F, _, _ = _check_torch()
 
     dev = torch.device(device) if device is not None else torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -508,6 +1016,11 @@ def train_nn_classifier(
     return model, pd.DataFrame(history)
 
 
+# Backward-compatible low-level loop names used by older notebooks/docs.
+train_nn_regressor = _train_nn_regressor_loop
+train_nn_classifier = _train_nn_classifier_loop
+
+
 # -------------------------
 # Prediction helpers
 # -------------------------
@@ -517,6 +1030,8 @@ def predict_nn(
     batch_size: int = 256,
     device: Optional[str] = None,
     use_amp: bool = True,
+    manage_nan: Optional[str] = None,
+    nan_fill_values: Optional[Union[np.ndarray, List[float]]] = None,
 ) -> np.ndarray:
     torch, _, _, TensorDataset, DataLoader = _check_torch()
 
@@ -524,7 +1039,12 @@ def predict_nn(
     model = model.to(dev)
     model.eval()
 
-    X_arr = _to_numpy(X).astype(np.float32, copy=False)
+    X_arr = handle_nn_feature_nans(
+        X,
+        manage_nan=manage_nan,
+        fill_values=nan_fill_values,
+        allow_drop=False,
+    ).astype(np.float32, copy=False)
     X_t = torch.from_numpy(X_arr)
 
     dummy = torch.zeros(len(X_arr), dtype=torch.float32)
@@ -555,6 +1075,8 @@ def predict_proba_nn(
     batch_size: int = 256,
     device: Optional[str] = None,
     use_amp: bool = True,
+    manage_nan: Optional[str] = None,
+    nan_fill_values: Optional[Union[np.ndarray, List[float]]] = None,
 ) -> np.ndarray:
     torch, _, F, TensorDataset, DataLoader = _check_torch()
 
@@ -562,7 +1084,12 @@ def predict_proba_nn(
     model = model.to(dev)
     model.eval()
 
-    X_arr = _to_numpy(X).astype(np.float32, copy=False)
+    X_arr = handle_nn_feature_nans(
+        X,
+        manage_nan=manage_nan,
+        fill_values=nan_fill_values,
+        allow_drop=False,
+    ).astype(np.float32, copy=False)
     X_t = torch.from_numpy(X_arr)
 
     dummy = torch.zeros(len(X_arr), dtype=torch.float32)

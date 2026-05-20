@@ -154,16 +154,15 @@ def combine_feature_blocks(*blocks):
     if all(sp.issparse(block) for block in blocks):
         return sp.hstack(blocks).tocsr()
 
-    dense_parts = []
-    sparse_parts = []
+    parts = []
     for block in blocks:
         if isinstance(block, pd.DataFrame):
-            dense_parts.append(sp.csr_matrix(block.to_numpy()))
+            parts.append(sp.csr_matrix(block.to_numpy()))
         elif sp.issparse(block):
-            sparse_parts.append(block)
+            parts.append(block)
         else:
             raise TypeError("Blocks must be pandas DataFrame or scipy sparse matrices.")
-    return sp.hstack(dense_parts + sparse_parts).tocsr()
+    return sp.hstack(parts).tocsr()
 
 
 def featurize_chemberta(

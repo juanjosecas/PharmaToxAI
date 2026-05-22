@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 """
 Feature generation utilities using RDKit, Mordred and PaDEL
 (descriptors + fingerprints).
@@ -673,61 +675,6 @@ def calculate_features(
     return result_df
 
 
-# def calculate_features(
-#     df: pd.DataFrame,
-#     smiles_col: str = "SMILES",
-#     backend: str | List[str] = "rdkit",
-#     rdkit_all: bool = False,
-#     mordred_3d: bool = False,
-# ) -> pd.DataFrame:
-#     """
-#     Unified feature-generation interface for molecular descriptors.
-# 
-#     Supports multiple backends:
-#         - "rdkit"   : curated or full RDKit descriptors
-#         - "mordred" : Mordred descriptor set
-#         - "padel"   : PaDEL descriptor set
-# 
-#     Multiple backends can be combined. Feature names are prefixed
-#     per backend and collisions are explicitly rejected.
-# 
-#     Returns:
-#         DataFrame with all requested features appended.
-#     """
-# 
-#     backends = [backend] if isinstance(backend, str) else backend
-#     supported = {"rdkit", "mordred", "padel"}
-# 
-#     if not set(backends).issubset(supported):
-#         raise ValueError(f"Unsupported backend(s): {backend}")
-# 
-#     result_df = df.copy()
-#     existing_cols = set(result_df.columns)
-# 
-#     for b in backends:
-#         if b == "rdkit":
-#             feat = calculate_descriptors_dataframe(result_df, smiles_col, rdkit_all)
-#             new = feat.drop(columns=result_df.columns, errors="ignore")
-#             new = _prefix_columns(new, existing_cols, "RDKit_")
-# 
-#         elif b == "mordred":
-#             feat = calculate_mordred_dataframe(result_df, smiles_col, mordred_3d)
-#             new = feat.drop(columns=result_df.columns, errors="ignore")
-#             new = _prefix_columns(new, existing_cols, "Mordred_")
-# 
-#         elif b == "padel":
-#             feat = calculate_padel_dataframe(result_df, smiles_col)
-#             new = feat.drop(columns=result_df.columns, errors="ignore")
-#             new = _prefix_columns(new, existing_cols, "PaDEL_")
-# 
-#         result_df = _merge_features(result_df, new)
-#         existing_cols = set(result_df.columns)
-# 
-#     logger.info(
-#         f"Features calculated using {backends} (total columns: {result_df.shape[1]})"
-#     )
-#     return result_df
-
 
 # ==========================================================
 # Fingerprints
@@ -852,13 +799,13 @@ def molfeatures(smiles, feature_type: List[str] = ["ecfp", "fcfp", "maccs", "pha
     """
     try:
         from pharmatoxai.molfeat_featurization import (
+            featurize_chemberta, 
+            featurize_graphormer, 
             featurize_ecfp_molfeat, 
             featurize_fcfp_molfeat, 
             featurize_maccs_molfeat, 
             featurize_pharmacophore_2d, 
-            featurize_chemberta, 
-            featurize_graphormer, 
-            available_molfeat_featurizers
+            available_molfeat_featurizers,
         )
     except ImportError as exc:
         logger.error(f"Cannot import molfeat_featurization module: {exc}")
@@ -1189,3 +1136,239 @@ def plot_tanimoto_distribution(tanimoto_matrix, mfp_radius, mfp_bits, eda_path=N
     if eda_path and prefix_file:
         plt.savefig(f"{eda_path}/{prefix_file}_tanimoto_hist.png", dpi=150)
     plt.show()
+
+
+# ==========================================================
+# One-Hot Encoding utilities (robust, with missing value handling)
+# ==========================================================
+
+
+def _impute_missing_values(series: pd.Series, method: str = "mode") -> pd.Series:
+    """
+    Impute missing values in a pandas Series using the specified method.
+
+    This function explicitly handles NaN values according to the chosen method.
+    No values are modified silently; method choice is always explicit.
+
+    Parameters:
+        series: pandas.Series with potential NaN values.
+        method: imputation strategy. Options:
+            - 'mode': replace with most frequent value
+            - 'mean': replace with arithmetic mean (numeric columns only)
+            - 'median': replace with median (numeric columns only)
+            - 'zero': replace with 0
+            - 'forward_fill': forward-fill followed by backward-fill
+
+    Returns:
+        pandas.Series with missing values imputed.
+    """
+    series_copy = series.copy()
+    missing_count = series_copy.isna().sum()
+
+    if missing_count == 0:
+        return series_copy
+
+    if method == "mode":
+        mode_value = series_copy.mode()
+        if len(mode_value) > 0:
+            series_copy = series_copy.fillna(mode_value[0])
+        else:
+            raise ValueError(f"No mode found for column {series.name}")
+
+    elif method == "mean":
+        if not pd.api.types.is_numeric_dtype(series_copy):
+            raise ValueError(f"Cannot compute mean for non-numeric column {series.name}")
+        mean_value = series_copy.mean()
+        series_copy = series_copy.fillna(mean_value)
+
+    elif method == "median":
+        if not pd.api.types.is_numeric_dtype(series_copy):
+            raise ValueError(f"Cannot compute median for non-numeric column {series.name}")
+        median_value = series_copy.median()
+        series_copy = series_copy.fillna(median_value)
+
+    elif method == "zero":
+        series_copy = series_copy.fillna(0)
+
+    elif method == "forward_fill":
+        series_copy = series_copy.fillna(method="ffill").fillna(method="bfill")
+
+    else:
+        raise ValueError(f"Unknown imputation method: {method}")
+
+    return series_copy
+
+
+def suggest_categorical_columns(
+    df: pd.DataFrame,
+    max_categories: int = 10,
+    max_null_fraction: float = 0.5,
+) -> dict:
+    """
+    Analyze a DataFrame and suggest which columns are candidates for one-hot encoding.
+
+    Returns a detailed report examining cardinality, missingness, and data type
+    for each column. Recommendations are explicit and auditable.
+
+    Parameters:
+        df: Input DataFrame to analyze.
+        max_categories: Maximum number of unique values considered appropriate for OHE.
+                       Columns exceeding this are flagged as high-cardinality.
+        max_null_fraction: Maximum fraction of missing values tolerated for OHE.
+                          Columns exceeding this are flagged as high-missingness.
+
+    Returns:
+        Dictionary with keys:
+            - 'candidates': list of column names recommended for OHE
+            - 'report': detailed DataFrame with analysis for each column
+            - 'high_cardinality': columns with too many unique values
+            - 'high_missingness': columns with too many missing values
+    """
+    report_data = []
+
+    for col in df.columns:
+        n_unique = df[col].nunique()
+        n_missing = df[col].isna().sum()
+        n_total = len(df)
+        null_fraction = n_missing / n_total
+        dtype = str(df[col].dtype)
+
+        is_candidate = (
+            n_unique <= max_categories
+            and null_fraction <= max_null_fraction
+            and n_unique > 1
+        )
+
+        reason = ""
+        if n_unique > max_categories:
+            reason = f"High cardinality ({n_unique} > {max_categories})"
+        elif null_fraction > max_null_fraction:
+            reason = f"High missingness ({null_fraction:.2%} > {max_null_fraction:.2%})"
+        elif n_unique <= 1:
+            reason = "No variation (only 1 unique value)"
+
+        report_data.append({
+            "column": col,
+            "dtype": dtype,
+            "n_unique": n_unique,
+            "n_missing": n_missing,
+            "null_fraction": null_fraction,
+            "is_candidate": is_candidate,
+            "reason": reason if not is_candidate else "Suitable for OHE",
+        })
+
+    report_df = pd.DataFrame(report_data)
+
+    candidates = report_df[report_df["is_candidate"] == True]["column"].tolist()
+    high_cardinality = report_df[report_df["column"].isin(
+        df.columns[df.nunique() > max_categories]
+    )]["column"].tolist()
+    high_missingness = report_df[report_df["null_fraction"] > max_null_fraction]["column"].tolist()
+
+    return {
+        "candidates": candidates,
+        "report": report_df.sort_values("n_unique"),
+        "high_cardinality": high_cardinality,
+        "high_missingness": high_missingness,
+    }
+
+
+def one_hot_encode(
+    df: pd.DataFrame,
+    columns: List[str],
+    handle_missing: str = "drop",
+    missing_indicator: bool = False,
+) -> tuple:
+    """
+    Perform one-hot encoding on specified categorical columns with robust
+    missing value handling.
+
+    This function explicitly handles missing values and never silently
+    modifies data. The encoded DataFrame and metadata are returned for
+    full auditability.
+
+    Parameters:
+        df: Input DataFrame.
+        columns: List of column names to one-hot encode.
+        handle_missing: Strategy for handling NaN values before encoding:
+            - 'drop': Drop rows containing NaN in the specified columns
+            - 'mode': Impute NaN with the most frequent value
+            - 'create_category': Treat NaN as a separate category "_MISSING"
+        missing_indicator: If True, add binary indicators for rows that had
+                          missing values in the original columns.
+
+    Returns:
+        Tuple of:
+            - df_encoded: DataFrame with original columns replaced by OHE columns
+            - metadata: Dictionary containing:
+                - 'n_rows_original': Original number of rows
+                - 'n_rows_after': Number of rows after handling missing
+                - 'rows_dropped': Number of rows dropped (if handle_missing='drop')
+                - 'ohe_columns': List of new one-hot encoded column names
+                - 'missing_handled': Details on how each column's missing values were handled
+    """
+    df_work = df.copy()
+    n_rows_original = len(df_work)
+    metadata = {
+        "n_rows_original": n_rows_original,
+        "n_rows_after": None,
+        "rows_dropped": 0,
+        "ohe_columns": [],
+        "missing_handled": {},
+    }
+
+    # Validate columns exist
+    missing_cols = set(columns) - set(df_work.columns)
+    if missing_cols:
+        raise ValueError(f"Columns not found in DataFrame: {missing_cols}")
+
+    # Handle missing values
+    if handle_missing == "drop":
+        rows_before = len(df_work)
+        df_work = df_work.dropna(subset=columns)
+        rows_dropped = rows_before - len(df_work)
+        metadata["rows_dropped"] = rows_dropped
+        for col in columns:
+            metadata["missing_handled"][col] = "dropped"
+
+    elif handle_missing == "mode":
+        for col in columns:
+            n_missing = df_work[col].isna().sum()
+            if n_missing > 0:
+                df_work[col] = _impute_missing_values(df_work[col], method="mode")
+                metadata["missing_handled"][col] = f"imputed_mode (n_missing={n_missing})"
+            else:
+                metadata["missing_handled"][col] = "no_missing"
+
+    elif handle_missing == "create_category":
+        for col in columns:
+            n_missing = df_work[col].isna().sum()
+            df_work[col] = df_work[col].fillna("_MISSING")
+            metadata["missing_handled"][col] = f"create_category (n_missing={n_missing})"
+
+    else:
+        raise ValueError(f"Unknown handle_missing strategy: {handle_missing}")
+
+    metadata["n_rows_after"] = len(df_work)
+
+    # Perform one-hot encoding
+    df_encoded = pd.get_dummies(
+        df_work,
+        columns=columns,
+        drop_first=False,
+        dummy_na=False,
+        dtype=int,
+    )
+
+    # Track new OHE column names
+    new_cols = [c for c in df_encoded.columns if c not in df_work.columns]
+    metadata["ohe_columns"] = new_cols
+
+    # Add missing indicators if requested
+    if missing_indicator and handle_missing != "drop":
+        for col in columns:
+            missing_col_name = f"{col}_was_missing"
+            df_encoded[missing_col_name] = (df[col].isna()).astype(int)
+            metadata["ohe_columns"].append(missing_col_name)
+
+    return df_encoded, metadata

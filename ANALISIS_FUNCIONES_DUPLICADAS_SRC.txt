@@ -1,0 +1,581 @@
+================================================================================
+ANÁLISIS DE FUNCIONES DUPLICADAS Y SOLAPADAS EN /src/pharmatoxai/
+================================================================================
+Fecha: 23 de Mayo, 2026
+Descripción: Funciones con funcionalidad idéntica, similar o redundante
+
+================================================================================
+CATEGORÍA 1: DUPLICACIONES CRÍTICAS (Alta Prioridad)
+================================================================================
+
+┌─ GRUPO 1: smiles_to_mols() - 3 IMPLEMENTACIONES IDÉNTICAS
+├─ FUNCIÓN: smiles_to_mols()
+├─ UBICACIONES:
+│  1. /src/pharmatoxai/featurization.py (línea ~41)
+│  2. /src/pharmatoxai/molfeat_featurization.py (línea ~43)
+│  3. /src/pharmatoxai/eda.py (línea ~688)
+├─ OBJETIVO: Convertir lista de SMILES a objetos RDKit Mol
+├─ COMPARACIÓN:
+│  
+│  VERSIÓN 1 - featurization.py (LA MEJOR):
+│    • Preserva índices (devuelve None para SMILES inválidos)
+│    • Usa helper _smiles_to_mol()
+│    • Estructura: [None, Mol, None, Mol, ...]
+│    • VENTAJA: Mantiene alineación de índices (crítico para DataFrames)
+│    • DESVENTAJA: Lista con Nones puede ser menos eficiente
+│    
+│  VERSIÓN 2 - molfeat_featurization.py (TAMBIÉN ROBUSTA):
+│    • Manejo explícito de NaN con pd.isna()
+│    • Devuelve lista con Nones para valores inválidos
+│    • Tipo: list[Any | None]
+│    • VENTAJA: Explícito en manejo de NaN, bien documentado
+│    • DESVENTAJA: Prácticamente idéntico a featurization.py
+│    
+│  VERSIÓN 3 - eda.py (LA PEOR):
+│    • Filtra silenciosamente SMILES inválidos
+│    • Estructura: [Mol, Mol, Mol] - pierde índices
+│    • PROBLEMA: Pérdida de alineación de índices
+│    • PROBLEMA: Incompatible con pipelines de QSAR (necesitan índices)
+│    • PROBLEMA: Error silencioso (no documenta la pérdida de datos)
+│
+├─ FUNCIÓN ADICIONAL DUPLICADA: _smiles_to_mol()
+├─ UBICACIONES:
+│  1. /src/pharmatoxai/featurization.py (línea ~32)
+│  2. /src/pharmatoxai/visualization.py (línea ~35)
+│  Implementación idéntica en ambos: try/except que retorna None
+├─
+├─ RECOMENDACIÓN: ✅ CONSOLIDAR A featurization.py
+│  
+│  ACCIÓN INMEDIATA:
+│  1. Hacer pública la función _smiles_to_mol() en featurization.py (o mantenerla privada)
+│  2. En visualization.py: eliminar definición local, importar desde featurization
+│     from pharmatoxai.featurization import _smiles_to_mol
+│  3. En eda.py: REEMPLAZAR la versión que filtra con la que preserva índices
+│     from pharmatoxai.featurization import smiles_to_mols
+│     # usar esta versión en lugar de la local
+│  4. Actualizar __init__.py para exportar smiles_to_mols si es necesario
+│
+│  COSTO DE CONSOLIDACIÓN: 30 minutos
+│  IMPACTO: Alto (función muy usada en pipelines)
+│  RIESGO: Bajo (cambio en eda.py necesita verificación de que no rompe workflows)
+│
+└─
+
+┌─ GRUPO 2: save_model() y save_nn_model() - DUPLICACIÓN 80%
+├─ FUNCIÓN 1: save_model()
+├─ UBICACIÓN: /src/pharmatoxai/model_persistence.py (línea ~40)
+├─ OBJETIVO: Guardar modelo sklearn + datos de entrenamiento/test + metadata
+├─
+├─ FUNCIÓN 2: save_nn_model()
+├─ UBICACIÓN: /src/pharmatoxai/nn_model_persistence.py (línea ~58)
+├─ OBJETIVO: Guardar modelo PyTorch + datos de entrenamiento/test + metadata
+├─
+├─ COMPARACIÓN:
+│  
+│  CÓDIGO IDÉNTICO (80%):
+│    • Ambas crean estructura de directorios similar
+│    • Ambas guardan X_train.csv, X_test.csv, y_train.csv, y_test.csv
+│    • Ambas guardan train_df.csv, test_df.csv (opcional)
+│    • Ambas crean metadata.json con información de modelo
+│    • Ambas guardan feature_names.json
+│    • Ambas retornan Dict[str, str] con rutas guardadas
+│    • Ambas tienen parámetros idénticos: model, X_train, X_test, y_train, y_test, etc.
+│    • Ambas manejan directorios con mkdir/makedirs idéntico
+│    • Ambas validan inputs de la misma forma
+│  
+│  CÓDIGO DIFERENTE (20%):
+│    • save_model: joblib.dump(model, path) para sklearn
+│    • save_nn_model: torch.save(model.state_dict(), path) para PyTorch
+│    • save_nn_model: Guarda también el scaler (feature_scaling_params.json)
+│    • Rutas de output diferentes (saved_models vs saved_nn_models)
+│
+├─ PROBLEMA: Código duplicado es pesadilla de mantenimiento
+│    • Bug fix en metadata.json → necesita cambio en DOS archivos
+│    • Cambio en CSV format → DOS cambios
+│    • Cada cambio duplica riesgo de inconsistencia
+│
+├─ RECOMENDACIÓN: ✅ CREAR MÓDULO BASE COMPARTIDO
+│  
+│  ACCIÓN:
+│  1. Crear NEW: /src/pharmatoxai/model_persistence_base.py
+│     Contiene:
+│       def _save_model_data_common(X_train, X_test, y_train, y_test, 
+│                                    train_df, test_df, full_path, 
+│                                    feature_names, metadata_dict)
+│       - Guarda todos los CSVs (X_train, X_test, y_train, y_test, train_df, test_df)
+│       - Guarda metadata.json
+│       - Guarda feature_names.json
+│       - Retorna Dict con rutas guardadas
+│  
+│  2. Refactorizar model_persistence.py:
+│     def save_model(...):
+│         # Solo guardar el modelo sklearn
+│         model_path = ...
+│         joblib.dump(model, model_path)
+│         
+│         # Delegar datos/metadata al módulo compartido
+│         saved = _save_model_data_common(X_train, X_test, y_train, y_test,
+│                                         train_df, test_df, full_path,
+│                                         feature_names, metadata_dict)
+│         saved['model'] = model_path
+│         return saved
+│  
+│  3. Refactorizar nn_model_persistence.py:
+│     def save_nn_model(...):
+│         # Solo guardar el modelo PyTorch
+│         model_path = ...
+│         torch.save(model.state_dict(), model_path)
+│         
+│         # Delegar datos/metadata al módulo compartido
+│         saved = _save_model_data_common(X_train, X_test, y_train, y_test,
+│                                         train_df, test_df, full_path,
+│                                         feature_names, metadata_dict)
+│         saved['model'] = model_path
+│         if scaler:
+│             # Guardar scaler específico de NN
+│             ...
+│         return saved
+│
+│  COSTO: 3-4 horas
+│  IMPACTO: Alto (reduce duplicación, facilita cambios futuros)
+│  RIESGO: Medio (requiere refactoring cuidadoso + tests exhaustivos)
+│
+└─
+
+┌─ GRUPO 3: load_model() y load_nn_model() - DUPLICACIÓN 85%
+├─ FUNCIÓN 1: load_model()
+├─ UBICACIÓN: /src/pharmatoxai/model_persistence.py (línea ~120)
+├─ OBJETIVO: Cargar modelo sklearn + datos guardados
+├─
+├─ FUNCIÓN 2: load_nn_model()
+├─ UBICACIÓN: /src/pharmatoxai/nn_model_persistence.py (línea ~130)
+├─ OBJETIVO: Cargar modelo PyTorch + datos guardados
+├─
+├─ COMPARACIÓN: Mismo problema que save_*
+│  • 85% del código es idéntico (cargar CSVs, metadata, feature names)
+│  • Solo 15% es diferente (joblib.load vs torch.load)
+│
+├─ RECOMENDACIÓN: ✅ CONSOLIDAR (Mismo refactoring que save_*)
+│  
+│  def _load_model_data_common(model_dir):
+│      """Carga datos, metadata, feature names del directorio"""
+│      # Retorna X_train, X_test, y_train, y_test, train_df, test_df, 
+│      #         metadata, feature_names
+│  
+│  def load_model(model_dir):
+│      data = _load_model_data_common(model_dir)
+│      model = joblib.load(os.path.join(model_dir, 'model.pkl'))
+│      return model, data
+│  
+│  def load_nn_model(model_dir):
+│      data = _load_model_data_common(model_dir)
+│      model = torch.load(os.path.join(model_dir, 'model.pth'))
+│      return model, data
+│
+│  COSTO: 2-3 horas (junto con consolidación de save_*)
+│
+└─
+
+┌─ GRUPO 4: predict() y predict_nn_saved() - DUPLICACIÓN 70%
+├─ FUNCIÓN 1: predict()
+├─ UBICACIÓN: /src/pharmatoxai/inference.py (línea ~14)
+├─ OBJETIVO: Hacer predicciones con modelo sklearn cargado
+├─ PARÁMETROS: model_path, X_new, return_proba, feature_validation, etc.
+├─
+├─ FUNCIÓN 2: predict_nn_saved()
+├─ UBICACIÓN: /src/pharmatoxai/nn_inference.py (línea ~61)
+├─ OBJETIVO: Hacer predicciones con modelo PyTorch cargado
+├─ PARÁMETROS: model_path, X_new, return_proba, feature_validation, etc.
+├─
+├─ COMPARACIÓN:
+│  
+│  IDÉNTICO (70%):
+│    • Cargar metadata del modelo
+│    • Validar features de X_new contra feature_names del modelo
+│    • Validación de dimensionalidad
+│    • Manejo de return_proba
+│    • Estructura de validación y error handling
+│    • Ordenamiento de features en X_new
+│    • Normalización (si aplica)
+│  
+│  DIFERENTE (30%):
+│    • predict: Usa joblib.load() para sklearn model
+│    • predict_nn_saved: Usa torch.load() para PyTorch model
+│    • predict_nn_saved: Tiene parámetro manage_nan (NN-specific)
+│    • predict_nn_saved: Conversión a tensor PyTorch
+│
+├─ PROBLEMA: Same maintenance burden como save_model
+│    • Bug en validación de features → DOS archivos a cambiar
+│    • Cambio en feature ordering → DOS cambios
+│
+├─ RECOMENDACIÓN: ✅ CREAR CLASE BASE COMPARTIDA
+│  
+│  ESTRUCTURA:
+│  
+│  # NEW: /src/pharmatoxai/inference_base.py
+│  class _InferenceBase:
+│      def __init__(self, model_path):
+│          self.metadata = self._load_metadata(model_path)
+│          self.feature_names = self.metadata.get('feature_names')
+│      
+│      def _validate_features(self, X_new):
+│          """Valida que X_new tenga las features correctas"""
+│          ...
+│      
+│      def _load_metadata(self, model_path):
+│          """Carga metadata.json"""
+│          ...
+│      
+│      def predict(self, X_new, return_proba=False):
+│          """Método a implementar por subclases"""
+│          raise NotImplementedError()
+│  
+│  class SklearnPredictor(_InferenceBase):
+│      def _load_model(self, model_path):
+│          return joblib.load(model_path)
+│      
+│      def predict(self, X_new, return_proba=False):
+│          X_new = self._validate_features(X_new)
+│          if return_proba:
+│              return self.model.predict_proba(X_new)
+│          return self.model.predict(X_new)
+│  
+│  class NNPredictor(_InferenceBase):
+│      def _load_model(self, model_path):
+│          return torch.load(model_path)
+│      
+│      def predict(self, X_new, return_proba=False, manage_nan=None):
+│          X_new = self._validate_features(X_new)
+│          # Conversión a tensor
+│          X_tensor = torch.tensor(X_new, dtype=torch.float32)
+│          # Predicción
+│          output = self.model(X_tensor)
+│          return output.detach().numpy()
+│  
+│  # En inference.py:
+│  def predict(model_path, X_new, return_proba=False, ...):
+│      """Mantener firma pública para backward compatibility"""
+│      predictor = SklearnPredictor(model_path)
+│      return predictor.predict(X_new, return_proba)
+│  
+│  # En nn_inference.py:
+│  def predict_nn_saved(model_path, X_new, return_proba=False, manage_nan=None, ...):
+│      """Mantener firma pública para backward compatibility"""
+│      predictor = NNPredictor(model_path)
+│      return predictor.predict(X_new, return_proba, manage_nan)
+│
+│  COSTO: 3-4 horas
+│  IMPACTO: Alto (deduplica lógica compleja)
+│  RIESGO: Medio (requiere extensive testing de inferencia)
+│
+├─ FUNCIÓN ADICIONAL: batch_predict() y batch_predict_nn()
+├─ UBICACIONES: inference.py ~170 y nn_inference.py ~196
+├─ PROBLEMA: Código prácticamente idéntico (~95%)
+├─ RECOMENDACIÓN: Consolidar junto con predict() usando misma clase base
+│
+└─
+
+================================================================================
+CATEGORÍA 2: SOLAPAMIENTOS FUNCIONALES (Prioridad Media)
+================================================================================
+
+┌─ GRUPO 5: NaN Handling - INCONSISTENCIA DE API
+├─ UBICACIONES:
+│  1. /src/pharmatoxai/training.py - función train_qsar_regression()
+│  2. /src/pharmatoxai/nn_training.py - función train_nn_regression()
+│  3. /src/pharmatoxai/feature_cleaning.py - multiple functions
+├─
+├─ PROBLEMA: Cada módulo maneja NaN de forma ligeramente diferente
+│
+│  training.py:
+│    • Parámetro: impute_nan (string)
+│    • Valores: 'mean', 'median', 'mode', None
+│    • Estrategia: Imputa ANTES de split train/test
+│    • PROBLEMA: Potencial data leakage (estadísticas del set completo)
+│
+│  nn_training.py:
+│    • Parámetro: manage_nan (string)
+│    • Valores: 'median', 'mean', 'zero', None
+│    • Estrategia: Aparentemente también antes de split
+│    • PROBLEMA: Nombres de parámetros inconsistentes
+│
+│  feature_cleaning.py:
+│    • Funciones: impute_median_train(), impute_mean_train()
+│    • Estrategia: Imputa SOLO con stats del train set (SEGURO)
+│    • VENTAJA: Evita data leakage
+│    • DESVENTAJA: No integrado con training.py/nn_training.py
+│
+├─ RECOMENDACIÓN: ✅ CREAR MÓDULO UNIFICADO nan_handling.py
+│  
+│  FUNCIONES:
+│  
+│  def impute_nans_safe(X_train, X_test, method='median'):
+│      """
+│      Imputa NaN de forma SEGURA sin data leakage.
+│      Aprende estadísticas SOLO de train, aplica a test.
+│      """
+│      if method == 'median':
+│          medians = X_train.median()
+│          X_train_imp = X_train.fillna(medians)
+│          X_test_imp = X_test.fillna(medians)
+│      elif method == 'mean':
+│          means = X_train.mean()
+│          X_train_imp = X_train.fillna(means)
+│          X_test_imp = X_test.fillna(means)
+│      # ... etc
+│      return X_train_imp, X_test_imp
+│  
+│  def prepare_training_data_with_nans(
+│      X_train, X_test,
+│      nan_strategy='impute',  # 'impute', 'drop_rows', 'drop_cols'
+│      imputation_method='median',
+│      nan_threshold=0.2,
+│      return_info=False
+│  ):
+│      """High-level API para preparar datos"""
+│      # Manejo unificado
+│
+│  CAMBIOS EN training.py:
+│    • Reemplazar lógica de impute_nan con llamada a nan_handling.py
+│    • Mantener nombre del parámetro pero documentar claramente la estrategia
+│    • IMPORTANTE: Asegurar que los datos train/test se hayan separado ANTES
+│
+│  CAMBIOS EN nn_training.py:
+│    • Reemplazar manage_nan con mismo módulo
+│    • Unificar nombre del parámetro (elegir: impute_nan o manage_nan)
+│
+│  COSTO: 3-4 horas
+│  IMPACTO: Medio (mejora claridad y evita data leakage)
+│  RIESGO: Bajo (cambios principalmente en internals)
+│
+└─
+
+┌─ GRUPO 6: Curation API - CONFUSIÓN DE PÚBLICO
+├─ FUNCIONES RELACIONADAS:
+│  1. PharmaToxCurator.curate() - en curation.py
+│  2. standard_smiles() - en curation.py
+│  3. _smiles_to_identity() - en curation.py (privada)
+│
+├─ PROBLEMA: Confusión sobre cuál usar
+│
+│  PharmaToxCurator.curate():
+│    • Clase basada
+│    • Procesa una SMILES a la vez
+│    • Completo: estandarización + tautomerización
+│    • Uso: Para casos individuales o control granular
+│
+│  standard_smiles():
+│    • Función top-level
+│    • Procesa DataFrame o lista
+│    • Soporta parallelization (n_jobs)
+│    • Internamente: crea instancia de PharmaToxCurator
+│    • PROBLEMA: Es un wrapper, pero no queda claro
+│    • Uso: Para DataFrames grandes
+│
+│  _smiles_to_identity():
+│    • Función privada (nombre con _)
+│    • Mínima: solo estandarización base
+│    • SIN tautomerización
+│    • Uso: Interno o para casos ligeros
+│
+├─ RECOMENDACIÓN: ✅ DOCUMENTACIÓN Y CLARIDAD
+│  
+│  NO hay duplicación funcional (standard_smiles ES un wrapper inteligente)
+│  Solo hay CONFUSIÓN DOCUMENTAL.
+│
+│  ACCIONES:
+│  1. En curation.py docstring principal:
+│     """
+│     RECOMENDACIÓN DE USO:
+│     
+│     Para DataFrames (recomendado):
+│       df = standard_smiles(df, smiles_col='SMILES', n_jobs=4)
+│       - Parallelizado
+│       - Tautomerización completa
+│       
+│     Para SMILES individual:
+│       curator = PharmaToxCurator()
+│       cleaned = curator.curate(smiles)
+│       - Control granular
+│       - Ver docstring de PharmaToxCurator para opciones
+│       
+│     Para uso ligero (sin tautomerización):
+│       (Usar internamente, no es API pública)
+│     """
+│
+│  2. En __init__.py:
+│     - Exportar PharmaToxCurator
+│     - Exportar standard_smiles
+│     - NO exportar _smiles_to_identity (privada)
+│
+│  3. En notebooks: mostrar ejemplos de ambos usos
+│
+│  COSTO: 1-2 horas (solo documentación)
+│  IMPACTO: Bajo-Medio (mejora experiencia de usuario)
+│  RIESGO: Ninguno
+│
+└─
+
+┌─ GRUPO 7: train_model() ALIASES - DENOMINACIÓN CONFUSA
+├─ FUNCIONES EN training.py:
+│  1. train_model() - línea N (LEGACY)
+│  2. train_regression_model() - línea N
+│  3. train_qsar_model() - línea N (implementación actual)
+│  4. train_multiple_models() - línea N (propósito diferente)
+├─
+├─ PROBLEMA: Multiple entry points para misma funcionalidad
+│
+│  Estructura aparente:
+│    train_model() → ¿wrapper de qué?
+│    train_regression_model() → ¿wrapper de qué?
+│    train_qsar_model() → ¿implementación real?
+│
+│  CONFUSIÓN: Usuario no sabe cuál usar
+│  MANTENIMIENTO: Bug fixes deben aplicarse a múltiples funciones
+│
+├─ RECOMENDACIÓN: ✅ DEPRECACIÓN Y CLARIDAD
+│  
+│  ACCIÓN:
+│  1. Identificar cuál es la función "canónica" (probablemente train_qsar_model)
+│  2. Marcar train_model() como deprecated:
+│     @deprecated("Use train_qsar_model() instead")
+│     def train_model(...):
+│         warnings.warn(
+│             "train_model() is deprecated. Use train_qsar_model() instead.",
+│             DeprecationWarning
+│         )
+│         return train_qsar_model(...)
+│
+│  3. Lo mismo para train_regression_model si es un alias
+│  4. Documentar en docstring de train_qsar_model:
+│     """
+│     Main training function for QSAR models.
+│     (See also: train_qsar_classification, train_nn_regression, train_nn_classification)
+│     """
+│
+│  5. Plan para remover en próxima major version (ej. v3.0)
+│
+│  COSTO: 1 hora
+│  IMPACTO: Bajo (solo claridad)
+│  RIESGO: Ninguno (backward compatible)
+│
+└─
+
+================================================================================
+CATEGORÍA 3: INTENCIONALES (NO CONSOLIDAR)
+================================================================================
+
+SPLITTING STRATEGIES: ✅ NO CONSOLIDAR
+  • random_split() - propósito: baseline aleatorio
+  • stratified_split() - propósito: estratificación por actividad
+  • scaffold_split() - propósito: Bemis-Murcko standard scaffold
+  • generic_scaffold_split() - propósito: topological scaffold
+  Todos son DIFERENTES estrategias. Mantener separados.
+
+FEATURIZATION MODULES: ✅ NO CONSOLIDAR
+  • featurization.py (RDKit 2D, fingerprints, Mordred)
+  • molfeat_featurization.py (molfeat optional wrapper)
+  • qm_featurization.py (Quantum mechanics xTB)
+  Intencionalmente separados por dependencias y use cases.
+
+EVALUATION FUNCTIONS: ✅ NO CONSOLIDAR
+  • Regression metrics (R², MAE, RMSE)
+  • Classification metrics (Accuracy, F1, AUC)
+  • Applicability Domain methods (Tversky, KNN, Mahalanobis)
+  Bien organizados por tipo de tarea.
+
+DEEP LEARNING MODULES: ✅ NO CONSOLIDAR (PARALLELS INTENTIONALES)
+  • nn_training.py vs training.py - diferentes frameworks (PyTorch vs sklearn)
+  • nn_inference.py vs inference.py - diferentes frameworks
+  • nn_model_persistence.py vs model_persistence.py - diferentes formatos de archivo
+  Estos son design choices válidos para soportar ambos frameworks.
+  PERO ver CONSOLIDACIÓN de código común arriba (model_persistence_base.py, etc)
+
+================================================================================
+RESUMEN DE ACCIONES RECOMENDADAS
+================================================================================
+
+CRÍTICA (Hacer primero):
+  ✅ smiles_to_mols() duplication
+     Esfuerzo: 30 minutos
+     Impacto: Alto
+     Riesgo: Bajo
+     
+  ✅ _smiles_to_mol() duplication
+     Esfuerzo: 15 minutos
+     Impacto: Bajo (función interna)
+     Riesgo: Bajo
+
+ALTA (Semana 1-2):
+  ✅ Model persistence base module
+     Esfuerzo: 3-4 horas
+     Impacto: Alto
+     Riesgo: Medio
+     
+  ✅ Inference base module
+     Esfuerzo: 3-4 horas
+     Impacto: Alto
+     Riesgo: Medio
+
+MEDIA (Semana 2-3):
+  ✅ NaN handling unification
+     Esfuerzo: 3-4 horas
+     Impacto: Medio
+     Riesgo: Bajo
+     
+  ✅ Documentation clarity (curation.py)
+     Esfuerzo: 1-2 horas
+     Impacto: Medio
+     Riesgo: Ninguno
+
+BAJA (Nice to have):
+  ✅ Deprecate train_model() aliases
+     Esfuerzo: 1 hora
+     Impacto: Bajo
+     Riesgo: Ninguno
+
+================================================================================
+TOTAL ESTIMADO
+================================================================================
+
+Tiempo total de consolidación: 15-18 horas
+  - Crítica: 45 minutos
+  - Alta: 7-8 horas
+  - Media: 4-6 horas
+  - Baja: 1 hora
+  - Testing: 2-3 horas
+
+Líneas de código a eliminar (redundancia): ~1000 líneas
+Líneas de código nuevas a crear (módulos base): ~400 líneas
+Balance neto: -600 líneas de código (más limpio)
+
+Beneficios:
+  ✓ Reducción de duplicación
+  ✓ Facilita mantenimiento futuro
+  ✓ Evita inconsistencias de behavior
+  ✓ Mejor claridad de API
+  ✓ Menos bugs potenciales
+
+Riesgos:
+  ⚠ Requiere extensive testing
+  ⚠ Posible breakage si refactoring no es cuidadoso
+  ⚠ Backward compatibility must be maintained
+
+================================================================================
+NOTAS FINALES
+================================================================================
+
+Los módulos nn_* (nn_training, nn_inference, nn_model_persistence) NO son
+completamente redundantes - son paralelismos INTENCIONALES para PyTorch vs sklearn.
+Sin embargo, pueden compartir código común mediante módulos base (ver arriba).
+
+El diseño de "parallel frameworks" es VALIDO y debe mantenerse, pero la
+IMPLEMENTACIÓN puede optimizarse para evitar duplicación de código.
+
+La prioridad debe ser:
+1. Consolidar smiles_to_mols (pequeño, alto impacto)
+2. Crear módulos base para persistence e inference (medianos, mantienen APIs)
+3. Unificar NaN handling (evita errores futuros)
+4. Documentar APIs confusas (bajo esfuerzo, alto valor)
+
+================================================================================

@@ -3099,6 +3099,149 @@ def collect_cv_metrics(all_cv_results, metrics):
     return pd.DataFrame(rows)
 
 
+def build_cv_metric_matrix(all_cv_results, metrics) -> pd.DataFrame:
+    """Build a Model x Metric table from cross-validation result dictionaries."""
+    rows = []
+    for model_name, res in all_cv_results.items():
+        summary = res["summary"].set_index("Metric")
+        row = {"Model": model_name}
+        for metric in metrics:
+            row[metric] = summary.loc[metric, "Test_Mean"] if metric in summary.index else None
+        rows.append(row)
+    return pd.DataFrame(rows).set_index("Model")
+
+
+def plot_cv_metric_bar(
+    cv_metrics: pd.DataFrame,
+    metric: str,
+    higher_is_better: bool = True,
+    *,
+    figsize: tuple = (8, 4),
+    color: str = "steelblue",
+    show: bool = True,
+    ax: plt.Axes = None,
+):
+    """Plot CV mean +/- std bars for one metric from collect_cv_metrics()."""
+    data = cv_metrics[cv_metrics["Metric"] == metric].sort_values(
+        "Mean",
+        ascending=not higher_is_better,
+    )
+    if data.empty:
+        raise ValueError(f"Metric not found in cv_metrics: {metric}")
+
+    if ax is None:
+        _, ax = plt.subplots(figsize=figsize)
+
+    ax.bar(
+        data["Model"],
+        data["Mean"],
+        yerr=data["Std"],
+        capsize=4,
+        color=color,
+        alpha=0.85,
+    )
+    ax.set_ylabel(metric)
+    ax.set_title(f"{metric} (CV mean +/- std)")
+    ax.tick_params(axis="x", rotation=45)
+    for label in ax.get_xticklabels():
+        label.set_ha("right")
+    ax.grid(axis="y", alpha=0.3)
+    ax.figure.tight_layout()
+    if show:
+        plt.show()
+    return ax
+
+
+def plot_cv_metric_heatmap(
+    all_cv_results,
+    metrics,
+    *,
+    figsize: tuple = (8, 4),
+    cmap: str = "viridis",
+    annot: bool = True,
+    fmt: str = ".3f",
+    show: bool = True,
+    ax: plt.Axes = None,
+):
+    """Plot a compact model x metric heatmap from CV results."""
+    heatmap_df = build_cv_metric_matrix(all_cv_results, metrics)
+    if ax is None:
+        _, ax = plt.subplots(figsize=figsize)
+
+    sns.heatmap(
+        heatmap_df,
+        annot=annot,
+        fmt=fmt,
+        cmap=cmap,
+        linewidths=0.5,
+        linecolor="white",
+        cbar_kws={"label": "Score"},
+        ax=ax,
+    )
+    ax.set_title("Model performance heatmap (CV test)")
+    ax.set_ylabel("Model")
+    ax.set_xlabel("Metric")
+    ax.figure.tight_layout()
+    if show:
+        plt.show()
+    return ax
+
+
+def plot_multi_model_predicted_vs_observed(
+    y_true,
+    predictions: dict[str, np.ndarray],
+    *,
+    max_points: int = 2500,
+    random_state: int = 42,
+    figsize_per_model: tuple = (5, 4),
+    point_size: int = 12,
+    alpha: float = 0.45,
+    show: bool = True,
+):
+    """Plot observed vs predicted values for multiple model outputs."""
+    if not predictions:
+        raise ValueError("predictions cannot be empty")
+
+    rng = np.random.default_rng(random_state)
+    y_true_arr = np.asarray(y_true, dtype=float)
+    n = len(y_true_arr)
+    idx = np.arange(n)
+    if n > max_points:
+        idx = rng.choice(idx, size=max_points, replace=False)
+
+    pred_arrays = {name: np.asarray(pred, dtype=float) for name, pred in predictions.items()}
+    for name, pred in pred_arrays.items():
+        if len(pred) != n:
+            raise ValueError(f"Prediction length mismatch for {name}: {len(pred)} != {n}")
+
+    n_models = len(pred_arrays)
+    fig, axes = plt.subplots(
+        1,
+        n_models,
+        figsize=(figsize_per_model[0] * n_models, figsize_per_model[1]),
+        sharex=True,
+        sharey=True,
+    )
+    if n_models == 1:
+        axes = [axes]
+
+    low = min(y_true_arr.min(), *(pred.min() for pred in pred_arrays.values()))
+    high = max(y_true_arr.max(), *(pred.max() for pred in pred_arrays.values()))
+
+    for ax, (name, pred) in zip(axes, pred_arrays.items()):
+        ax.scatter(y_true_arr[idx], pred[idx], s=point_size, alpha=alpha)
+        ax.plot([low, high], [low, high], color="black", linewidth=1)
+        ax.set_title(name)
+        ax.set_xlabel("Observed")
+        ax.set_ylabel("Predicted")
+        ax.grid(alpha=0.3)
+
+    fig.tight_layout()
+    if show:
+        plt.show()
+    return fig
+
+
 def plot_cross_validation_results(r2_train, r2_test, rmse_train, rmse_test, 
                                   model_type="Modelo", save_path=None, figsize=(12, 5), 
                                   color_train="lightblue", color_test="salmon", font_size=10, title_size=12, label_size=10):

@@ -212,6 +212,74 @@ def pic50_to_ic50(pic50: float) -> float:
     return float((10 ** (-pic50)) * 1e9)
 
 
+def molecular_weight_from_smiles(smiles: str) -> float | None:
+    """Return RDKit molecular weight for a SMILES string.
+
+    Invalid or missing SMILES return None so the result can be assigned directly
+    to a pandas column.
+    """
+    if smiles is None or pd.isna(smiles):
+        return None
+
+    try:
+        from rdkit import Chem
+        from rdkit.Chem import Descriptors
+    except ImportError as exc:
+        raise ImportError("RDKit is required to calculate molecular weight from SMILES.") from exc
+
+    mol = Chem.MolFromSmiles(str(smiles))
+    if mol is None:
+        return None
+    return float(Descriptors.MolWt(mol))
+
+
+def dose_mg_per_kg_to_mmol_per_kg(dose_mg_per_kg, molecular_weight):
+    """Convert dose from mg/kg to mmol/kg using molecular weight in g/mol."""
+    dose_is_scalar = np.ndim(dose_mg_per_kg) == 0
+    mw_is_scalar = np.ndim(molecular_weight) == 0
+
+    dose = pd.to_numeric(pd.Series(dose_mg_per_kg), errors="coerce")
+    mw = pd.to_numeric(pd.Series(molecular_weight), errors="coerce")
+    if dose_is_scalar and not mw_is_scalar:
+        dose = pd.Series([dose.iloc[0]] * len(mw), index=mw.index)
+    elif mw_is_scalar and not dose_is_scalar:
+        mw = pd.Series([mw.iloc[0]] * len(dose), index=dose.index)
+
+    converted = dose / mw
+    converted = converted.where((mw > 0) & mw.notna())
+
+    if dose_is_scalar and mw_is_scalar:
+        value = converted.iloc[0]
+        return None if pd.isna(value) else float(value)
+    return converted
+
+
+def add_molecular_weight_and_mmol_kg(
+    df: pd.DataFrame,
+    smiles_col: str,
+    dose_col: str,
+    *,
+    molecular_weight_col: str = "Molecular_Weight",
+    output_col: str = "LD50_mmol_kg",
+) -> pd.DataFrame:
+    """Add molecular weight and mg/kg-to-mmol/kg dose conversion columns.
+
+    The input DataFrame is copied. Invalid SMILES or non-positive molecular
+    weights produce NaN in the converted output column.
+    """
+    missing = [col for col in (smiles_col, dose_col) if col not in df.columns]
+    if missing:
+        raise ValueError(f"Missing required columns: {missing}")
+
+    out = df.copy()
+    out[molecular_weight_col] = out[smiles_col].apply(molecular_weight_from_smiles)
+    out[output_col] = dose_mg_per_kg_to_mmol_per_kg(
+        out[dose_col],
+        out[molecular_weight_col],
+    )
+    return out
+
+
 def get_element(symbol: str) -> dict[str, Any]:
     """Return selected periodic-table properties by symbol.
 

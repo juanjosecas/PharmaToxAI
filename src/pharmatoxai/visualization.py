@@ -20,9 +20,9 @@ import matplotlib.patches as mpatches
 from matplotlib.colors import Normalize
 from rdkit.Chem.Draw import rdMolDraw2D
 from rdkit.Chem import AllChem, Draw, Descriptors
+from pharmatoxai.featurization import _smiles_to_mol
 from typing import Optional, List, Tuple, Dict, Any, Union
 from matplotlib.offsetbox import AnnotationBbox, OffsetImage
-from pharmatoxai.featurization import _smiles_to_mol
 
 
 def _prepare_2d_mol(mol: Chem.Mol, kekulize: bool = False) -> Chem.Mol:
@@ -433,6 +433,11 @@ def _normalize_molecule_image_cache(
         return lookup
     raise TypeError("molecule_images must be a list, dict, DataFrame, or None")
 
+
+# Draw mol grid
+def molgrid():
+    from rdkit import Chem
+    from rdkit.Chem import Draw
 
 # ==========================================================
 # 2D Molecular Visualization
@@ -850,8 +855,8 @@ def fingerprint_similarity_matrix(
     Returns:
         Tuple of (figure, axes).
     """
-    from rdkit.DataStructs import TanimotoSimilarity
     from rdkit.Chem import MACCSkeys
+    from rdkit.DataStructs import TanimotoSimilarity
     
     fingerprints = []
     valid_smiles = []

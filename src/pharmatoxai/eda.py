@@ -9,7 +9,6 @@ from collections import Counter
 from typing import Dict, List, Optional, Any, Iterable, Tuple
 
 import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 import seaborn as sns
 import matplotlib.pyplot as plt
@@ -686,14 +685,16 @@ def plot_3d(
 
 
 def smiles_to_mols(smiles: Iterable[str]):
-    from rdkit import Chem
-
     """
-    Convert SMILES iterable to valid RDKit molecules.
+    Deprecated wrapper for pharmatoxai.featurization.smiles_to_mols().
+
+    Unlike the old EDA implementation, invalid SMILES are preserved as None
+    to keep alignment with the input iterable.
+
     Args:
         smiles: Iterable of SMILES strings
     Returns:
-        List of RDKit Mol objects
+        List of RDKit Mol objects or None values
 
     Example:
         mols = smiles_to_mols(["CCO", "c1ccccc1", "invalid_smiles"])
@@ -705,12 +706,15 @@ def smiles_to_mols(smiles: Iterable[str]):
         df["Molecule"] = mols
 
     """
-    mols = []
-    for smi in smiles:
-        mol = Chem.MolFromSmiles(smi)
-        if mol is not None:
-            mols.append(mol)
-    return mols
+    from pharmatoxai.featurization import smiles_to_mols as _canonical_smiles_to_mols
+
+    warnings.warn(
+        "pharmatoxai.eda.smiles_to_mols() is deprecated. "
+        "Use pharmatoxai.featurization.smiles_to_mols() instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return _canonical_smiles_to_mols(smiles)
 
 
 def plot_molecules(
@@ -785,7 +789,9 @@ def compute_scaffolds(smiles: Iterable[str]) -> pd.Series:
 
     """
 
-    mols = smiles_to_mols(smiles)
+    from pharmatoxai.featurization import smiles_to_mols as _canonical_smiles_to_mols
+
+    mols = _canonical_smiles_to_mols(smiles)
     scaffolds = [get_scaffold(m) for m in mols]
 
     return pd.Series(scaffolds, name="scaffold").dropna()
@@ -888,7 +894,9 @@ def intra_scaffold_similarity(smiles: List[str], radius=2, nbits=2048):
 
     from rdkit.Chem import AllChem, DataStructs
 
-    mols = smiles_to_mols(smiles)
+    from pharmatoxai.featurization import smiles_to_mols as _canonical_smiles_to_mols
+
+    mols = [mol for mol in _canonical_smiles_to_mols(smiles) if mol is not None]
     fps = [AllChem.GetMorganFingerprintAsBitVect(m, radius, nBits=nbits) for m in mols]
 
     sims = []

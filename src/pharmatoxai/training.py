@@ -19,7 +19,6 @@ import numpy as np
 import pandas as pd
 
 import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 from scipy.stats import norm
 from datetime import datetime
@@ -1462,6 +1461,58 @@ def train_qsar_regression(
     }
 
     return artifact
+
+
+def train_classification_model(*args, **kwargs):
+    """Deprecated wrapper for train_qsar_classification()."""
+    warnings.warn(
+        "train_classification_model() is deprecated. "
+        "Use train_qsar_classification() instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return train_qsar_classification(*args, **kwargs)
+
+
+def train_model_classification(*args, **kwargs):
+    """Deprecated wrapper for train_qsar_classification()."""
+    warnings.warn(
+        "train_model_classification() is deprecated. "
+        "Use train_qsar_classification() instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return train_qsar_classification(*args, **kwargs)
+
+
+def train_model(*args, **kwargs):
+    """Deprecated wrapper for train_qsar_regression()."""
+    warnings.warn(
+        "train_model() is deprecated. Use train_qsar_regression() instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return train_qsar_regression(*args, **kwargs)
+
+
+def train_regression_model(*args, **kwargs):
+    """Deprecated wrapper for train_qsar_regression()."""
+    warnings.warn(
+        "train_regression_model() is deprecated. Use train_qsar_regression() instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return train_qsar_regression(*args, **kwargs)
+
+
+def train_qsar_model(*args, **kwargs):
+    """Deprecated wrapper for train_qsar_regression()."""
+    warnings.warn(
+        "train_qsar_model() is deprecated. Use train_qsar_regression() instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return train_qsar_regression(*args, **kwargs)
 
 
 def should_run_rfe(

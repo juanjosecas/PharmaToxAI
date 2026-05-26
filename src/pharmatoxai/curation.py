@@ -1,8 +1,15 @@
+"""Chemical curation utilities.
+
+Recommended public entry points:
+
+- DataFrames or batches: use standard_smiles().
+- Single molecules: instantiate PharmaToxCurator and call curate().
+- Lightweight identity helpers are internal implementation details.
+"""
+
 import numpy as np
 import pandas as pd
-
 import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 from rdkit import Chem
 from rdkit import RDLogger
@@ -384,8 +391,14 @@ def remove_outliers(
     return df_clean
 
 
-# Alias for backward compatibility
-stdsmi = standard_smiles
+def stdsmi(*args, **kwargs) -> pd.DataFrame:
+    """Deprecated wrapper for standard_smiles()."""
+    warnings.warn(
+        "stdsmi() is deprecated. Use standard_smiles() instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return standard_smiles(*args, **kwargs)
 
 
 # ============================================================

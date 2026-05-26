@@ -8,10 +8,7 @@ Feature generation utilities using RDKit, Mordred and PaDEL
 import logging
 import numpy as np
 import pandas as pd
-from typing import Optional, List, TYPE_CHECKING
-
-import warnings
-warnings.filterwarnings("ignore", category=DeprecationWarning)
+from typing import Iterable, Optional, TYPE_CHECKING, Any
 
 from psutil import NIC_DUPLEX_FULL
 
@@ -29,16 +26,19 @@ if TYPE_CHECKING:
 _RDKit_DESC_LIST = None
 
 
-def _smiles_to_mol(smiles: str):
+def _smiles_to_mol(smiles: Any):
+    from rdkit import Chem
 
-     from rdkit import Chem
-     try:
-         return Chem.MolFromSmiles(smiles)
-     except Exception:
+    if pd.isna(smiles):
+        return None
+
+    try:
+        return Chem.MolFromSmiles(str(smiles))
+    except Exception:
         return None
 
 
-def smiles_to_mols(smiles_list: List[str]):
+def smiles_to_mols(smiles_list: Iterable[str] | pd.Series) -> list[Any | None]:
     """
     Convert a list of SMILES strings into RDKit Mol objects.
 
@@ -48,7 +48,7 @@ def smiles_to_mols(smiles_list: List[str]):
     This function is intended for internal preprocessing before
     descriptor or fingerprint calculation.
     Args:
-        smiles_list (List[str]): List of SMILES strings.
+        smiles_list: Iterable of SMILES strings.
     """
     return [_smiles_to_mol(smi) for smi in smiles_list]
 

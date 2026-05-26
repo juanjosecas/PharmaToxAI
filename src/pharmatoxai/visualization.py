@@ -9,7 +9,6 @@ matplotlib plots.
 """
 
 import math
-import warnings
 import numpy as np
 import pandas as pd
 from rdkit import Chem
@@ -23,21 +22,7 @@ from rdkit.Chem.Draw import rdMolDraw2D
 from rdkit.Chem import AllChem, Draw, Descriptors
 from typing import Optional, List, Tuple, Dict, Any, Union
 from matplotlib.offsetbox import AnnotationBbox, OffsetImage
-
-warnings.filterwarnings("ignore", category=DeprecationWarning)
-
-
-# ==========================================================
-# Internal utilities (NOT public API)
-# ==========================================================
-
-
-def _smiles_to_mol(smiles: str) -> Optional[Chem.Mol]:
-    """Convert SMILES string to RDKit Mol object."""
-    try:
-        return Chem.MolFromSmiles(smiles)
-    except Exception:
-        return None
+from pharmatoxai.featurization import _smiles_to_mol
 
 
 def _prepare_2d_mol(mol: Chem.Mol, kekulize: bool = False) -> Chem.Mol:

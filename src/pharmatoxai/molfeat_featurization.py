@@ -11,8 +11,10 @@ from typing import Any, Iterable
 
 import numpy as np
 import pandas as pd
-from rdkit import Chem
+import warnings
 from scipy import sparse as sp
+
+from pharmatoxai.featurization import smiles_to_mols as _canonical_smiles_to_mols
 
 try:
     from molfeat.trans import FPVecTransformer, MoleculeTransformer
@@ -41,15 +43,14 @@ def _ensure_smiles_series(smiles_list: Iterable[str] | pd.Series) -> pd.Series:
 
 
 def smiles_to_mols(smiles_list: Iterable[str] | pd.Series) -> list[Any | None]:
-    """Convert SMILES to RDKit molecules while preserving invalid entries as None."""
-    smiles_series = _ensure_smiles_series(smiles_list)
-    mols: list[Any | None] = []
-    for smiles in smiles_series:
-        if pd.isna(smiles):
-            mols.append(None)
-        else:
-            mols.append(Chem.MolFromSmiles(str(smiles)))
-    return mols
+    """Deprecated wrapper for pharmatoxai.featurization.smiles_to_mols()."""
+    warnings.warn(
+        "pharmatoxai.molfeat_featurization.smiles_to_mols() is deprecated. "
+        "Use pharmatoxai.featurization.smiles_to_mols() instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return _canonical_smiles_to_mols(smiles_list)
 
 
 def _fp_df(array: np.ndarray, prefix: str) -> pd.DataFrame:

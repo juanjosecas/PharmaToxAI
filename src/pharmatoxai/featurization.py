@@ -8,9 +8,7 @@ Feature generation utilities using RDKit, Mordred and PaDEL
 import logging
 import numpy as np
 import pandas as pd
-from typing import Iterable, Optional, TYPE_CHECKING, Any
-
-from psutil import NIC_DUPLEX_FULL
+from typing import Iterable, List, Optional, TYPE_CHECKING, Any
 
 logger = logging.getLogger(__name__)
 logger.addHandler(logging.NullHandler())
@@ -606,6 +604,8 @@ def calculate_features(
     Returns:
         DataFrame with all requested features appended.
     """
+    import time
+    start_time = time.time()
 
     backends = [backend] if isinstance(backend, str) else backend
     
@@ -669,8 +669,9 @@ def calculate_features(
         result_df = _merge_features(result_df, new)
         existing_cols = set(result_df.columns)
 
+    end_time = time.time()
     logger.info(
-        f"Features calculated using {backends} (total columns: {result_df.shape[1]})"
+        f"Features calculated using {backends} (total columns: {result_df.shape[1]}. Time taken: {end_time - start_time:.1f} seconds ({(end_time - start_time) / len(result_df):.2f} s/mol))"
     )
     return result_df
 

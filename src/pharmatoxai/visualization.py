@@ -1496,29 +1496,83 @@ def plot_residuals_analysis(
 # ------------------------------------------------------------
 # Grilla NxM de Predicted vs Experimental (Test set)
 # ------------------------------------------------------------
-def plot_predicted_vs_experimental_grid(trained_models: Dict[str, Dict[str, Any]], X_test: pd.DataFrame, y_test: pd.Series, figsize: Tuple[int, int] = None, save_path: str = None) -> None:
-    models = list(trained_models.keys())
-    n_models = len(models)
-
-    import math
+def plot_predicted_vs_experimental_grid(
+    trained_models: Dict[str, Dict[str, Any]], 
+    X_test: pd.DataFrame, 
+    y_test: pd.Series, 
+    figsize: Tuple[int, int] = None, 
+    save_path: str = None, 
+    manage_nan: str = "median"
+) -> None:
+    """
+    Plot predictions vs experimental values in a grid for multiple models.
+    
+    Parameters:
+    -----------
+    trained_models : Dict[str, Dict[str, Any]]
+        Dictionary with model names and model info (must include 'model' and optionally 'selected_features')
+        
+    X_test : pd.DataFrame
+        Test feature matrix
+        
+    y_test : pd.Series or np.array
+        Test target values
+        
+    figsize : Tuple[int, int], optional
+        Figure size. If None, auto-calculated based on number of models
+        
+    save_path : str, optional
+        Path to save the figure
+        
+    manage_nan : str, default='median'
+        Strategy for handling NaNs: 'median', 'mean', 'drop', 'forward_fill'
+    """
     import matplotlib.pyplot as plt
     from sklearn.metrics import r2_score
     
-    # check if color palette is available, else use default
-    try:        cmap = plt.get_cmap(PLOT_DEFAULTS["palettes"]["importance"])
-    except ValueError:
-        cmap = plt.get_cmap("viridis")
+    # ─────────────────────────────────────────────────────────────
+    # Helper function to handle NaNs
+    # ─────────────────────────────────────────────────────────────
+    def _handle_nans(X_data, strategy="median"):
+        """Handle NaN values in data according to strategy."""
+        X_clean = X_data.copy()
+        
+        if strategy == "median":
+            return X_clean.fillna(X_clean.median())
+        elif strategy == "mean":
+            return X_clean.fillna(X_clean.mean())
+        elif strategy == "forward_fill":
+            return X_clean.fillna(method="ffill").fillna(method="bfill")
+        elif strategy == "drop":
+            return X_clean.dropna()
+        else:
+            raise ValueError(f"Unknown NaN handling strategy: {strategy}")
+    
+    # ─────────────────────────────────────────────────────────────
+    # Helper function for dot colors
+    # ─────────────────────────────────────────────────────────────
+    def _dot_color(alpha):
+        """Return RGBA color with adjustable alpha."""
+        return (0.2, 0.4, 0.6, alpha)
+    
+    # ─────────────────────────────────────────────────────────────
+    # Make a copy to avoid modifying original
+    # ─────────────────────────────────────────────────────────────
+    X_test_copy = X_test.copy()
+    models = list(trained_models.keys())
+    n_models = len(models)
 
-    dot_color = lambda alpha: (0.2, 0.4, 0.6, alpha)  # RGBA with adjustable alpha
-
-    # tamaño de grilla
-    n_cols = 3  # ajustable
-    n_rows = math.ceil(n_models / n_cols)
+    # ═════════════════════════════════════════════════════════════
+    # PLOT 1: Predictions vs Experimental
+    # ═════════════════════════════════════════════════════════════
+    
+    n_cols = 3  # adjustable
+    n_rows = int((n_models + n_cols - 1) / n_cols)
 
     fig, axes = plt.subplots(
         n_rows,
         n_cols,
-        figsize=(3 * n_cols, 3 * n_rows),
+        figsize=figsize or (3 * n_cols, 3 * n_rows),
         squeeze=False,
         sharex=True,
         sharey=True,
@@ -1528,197 +1582,246 @@ def plot_predicted_vs_experimental_grid(trained_models: Dict[str, Dict[str, Any]
     axes = axes.flatten()
 
     for ax, model_name in zip(axes, models):
+        try:
+            model_info = trained_models[model_name]
+            model = model_info["model"]
+            features = model_info.get("selected_features", None)
 
-        model_info = trained_models[model_name]
-        model = model_info["model"]
-        features = model_info.get("selected_features", None)
+            # Select and clean features
+            if features is not None:
+                X_plot = X_test_copy[features].copy()
+            else:
+                X_plot = X_test_copy.copy()
+            
+            # Handle NaNs
+            X_plot = _handle_nans(X_plot, strategy=manage_nan)
+            
+            # Ensure consistency after NaN handling
+            if X_plot.isna().sum().sum() > 0:
+                # If still NaNs, drop rows
+                X_plot = X_plot.dropna()
+                # Get corresponding y_test values
+                y_true_subset = y_test.iloc[X_plot.index] if hasattr(y_test, 'iloc') else y_test
+            else:
+                y_true_subset = y_test
 
-        # manage NaN in test set (if any) - using median imputation
-        if features is not None:
-            X_test = X_test[features].fillna(X_test[features].median())
-        else:
-            X_test = X_test.fillna(X_test.median())
+            # Prediction
+            y_pred = model.predict(X_plot)
+            y_true = y_true_subset.values if hasattr(y_true_subset, "values") else y_true_subset
 
-        # asegurar consistencia de features
-        if features is not None:
-            X_plot = X_test[features]
-        else:
-            X_plot = X_test
+            # Metric
+            r2 = r2_score(y_true, y_pred)
 
-        # predicción
-        y_pred = model.predict(X_plot)
-        y_true = y_test.values if hasattr(y_test, "values") else y_test
+            # Common limits
+            lim_min = min(y_true.min(), y_pred.min())
+            lim_max = max(y_true.max(), y_pred.max())
+            margin = (lim_max - lim_min) * 0.05
+            lim_min -= margin
+            lim_max += margin
 
-        # métrica
-        r2 = r2_score(y_true, y_pred)
+            # Scatter plot
+            ax.scatter(
+                y_true,
+                y_pred,
+                color=_dot_color(0.9),
+                alpha=0.75,
+                edgecolor="white",
+                s=15,
+            )
 
-        # límites comunes
-        lim_min = min(y_true.min(), y_pred.min())
-        lim_max = max(y_true.max(), y_pred.max())
+            # Identity line
+            ax.plot(
+                [lim_min, lim_max],
+                [lim_min, lim_max],
+                "r--",
+                lw=2,
+                label="Perfect prediction"
+            )
 
-        # scatter
-        ax.scatter(
-            y_true,
-            y_pred,
-            color=dot_color(0.9),
-            alpha=0.75,
-            edgecolor="white",
-            s=15,
-            cmap=cmap,  # "viridis", "plasma", "inferno", "magma", "cividis", 'YlGnBu', 'RdBu'
-        )
+            ax.set_title(f"{model_name.upper()}\nTest R² = {r2:.3f}")
+            ax.set_xlabel("Experimental")
+            ax.set_ylabel("Predicted")
+            ax.set_aspect("equal", adjustable="box")
+            ax.grid(alpha=0.3)
+            ax.set_xlim(lim_min, lim_max)
+            ax.set_ylim(lim_min, lim_max)
+            
+        except Exception as e:
+            ax.text(0.5, 0.5, f"Error: {str(e)[:30]}", 
+                   ha='center', va='center', transform=ax.transAxes)
+            ax.set_title(f"{model_name.upper()}\n[ERROR]")
 
-        # línea identidad
-        ax.plot(
-            [lim_min, lim_max],
-            [lim_min, lim_max],
-            "r--",
-            lw=2,
-        )
-
-        ax.set_title(f"{model_name.upper()}\nTest R² = {r2:.3f}")
-        ax.set_xlabel("Experimental")
-        ax.set_ylabel("Predicted")
-        ax.set_aspect("equal", adjustable="box")
-        ax.grid(alpha=0.3)
-
-    # apagar ejes vacíos
+    # Turn off empty axes
     for ax in axes[n_models:]:
         ax.axis("off")
 
     plt.tight_layout()
+    if save_path:
+        plt.savefig(f"{save_path}_pred_vs_exp.png", dpi=300, bbox_inches='tight')
     plt.show()
 
 
-    # ------------------------------------------------------------
-    # Grilla NxM de Residuals vs Predicted (Test set)
-    # ------------------------------------------------------------
-    models = list(trained_models.keys())
-    n_models = len(models)
-
-    n_cols = 3  # ajustable
-    n_rows = math.ceil(n_models / n_cols)
+    # ═════════════════════════════════════════════════════════════
+    # PLOT 2: Residuals vs Predicted
+    # ═════════════════════════════════════════════════════════════
+    
+    n_cols = 3
+    n_rows = int((n_models + n_cols - 1) / n_cols)
 
     fig, axes = plt.subplots(
         n_rows,
         n_cols,
-        figsize=(3 * n_cols, 2 * n_rows),
+        figsize=figsize or (3 * n_cols, 2 * n_rows),
         squeeze=False,
-        sharex=True,
-        sharey=True,
+        sharex=False,
+        sharey=False,
         dpi=120,
     )
 
     axes = axes.flatten()
 
     for ax, model_name in zip(axes, models):
+        try:
+            model_info = trained_models[model_name]
+            model = model_info["model"]
+            features = model_info.get("selected_features", None)
 
-        model_info = trained_models[model_name]
-        model = model_info["model"]
-        features = model_info.get("selected_features", None)
+            # Select and clean features
+            if features is not None:
+                X_plot = X_test_copy[features].copy()
+            else:
+                X_plot = X_test_copy.copy()
+            
+            # Handle NaNs
+            X_plot = _handle_nans(X_plot, strategy=manage_nan)
+            
+            # Ensure consistency after NaN handling
+            if X_plot.isna().sum().sum() > 0:
+                X_plot = X_plot.dropna()
+                y_true_subset = y_test.iloc[X_plot.index] if hasattr(y_test, 'iloc') else y_test
+            else:
+                y_true_subset = y_test
 
-        # asegurar consistencia de features
-        if features is not None:
-            X_plot = X_test[features]
-        else:
-            X_plot = X_test
+            # Prediction and residuals
+            y_pred = model.predict(X_plot)
+            y_true = y_true_subset.values if hasattr(y_true_subset, "values") else y_true_subset
+            residuals = y_true - y_pred
 
-        # predicción y residuos
-        y_pred = model.predict(X_plot)
-        y_true = y_test.values if hasattr(y_test, "values") else y_test
-        residuals = y_true - y_pred
+            # Scatter residuals vs predicted
+            ax.scatter(
+                y_pred,
+                residuals,
+                color=_dot_color(0.9),
+                alpha=0.75,
+                edgecolor="white",
+                s=15,
+            )
 
-        # scatter residuos vs predicho
-        ax.scatter(
-            y_pred,
-            residuals,
-            color=dot_color(0.9),
-            alpha=0.75,
-            edgecolor="white",
-            s=15,
-        )
+            # Zero error line
+            ax.axhline(0.0, color="red", linestyle="--", lw=2, label="Zero error")
 
-        # línea de error cero
-        ax.axhline(0.0, color="red", linestyle="--", lw=2)
+            ax.set_title(model_name.upper())
+            ax.set_xlabel("Predicted")
+            ax.set_ylabel("Residuals")
+            ax.grid(alpha=0.3)
+            
+        except Exception as e:
+            ax.text(0.5, 0.5, f"Error: {str(e)[:30]}", 
+                   ha='center', va='center', transform=ax.transAxes)
+            ax.set_title(f"{model_name.upper()}\n[ERROR]")
 
-        ax.set_title(model_name.upper())
-        ax.set_xlabel("Predicted")
-        ax.set_ylabel("Residuals")
-        ax.grid(alpha=0.3)
-
-    # apagar ejes vacíos
+    # Turn off empty axes
     for ax in axes[n_models:]:
         ax.axis("off")
 
     plt.tight_layout()
+    if save_path:
+        plt.savefig(f"{save_path}_residuals_vs_pred.png", dpi=300, bbox_inches='tight')
     plt.show()
 
 
-    # ------------------------------------------------------------
-    # Grilla NxM de Histogramas de residuos (Test set)
-    # ------------------------------------------------------------
-    models = list(trained_models.keys())
-    n_models = len(models)
-
-    n_cols = 3  # ajustable
-    n_rows = math.ceil(n_models / n_cols)
+    # ═════════════════════════════════════════════════════════════
+    # PLOT 3: Residuals Histogram
+    # ═════════════════════════════════════════════════════════════
+    
+    n_cols = 3
+    n_rows = int((n_models + n_cols - 1) / n_cols)
 
     fig, axes = plt.subplots(
         n_rows,
         n_cols,
-        figsize=(3 * n_cols, 2 * n_rows),
+        figsize=figsize or (3 * n_cols, 2 * n_rows),
         squeeze=False,
-        sharex=True,
-        sharey=True,
+        sharex=False,
+        sharey=False,
+        dpi=120,
     )
 
     axes = axes.flatten()
 
     for ax, model_name in zip(axes, models):
+        try:
+            model_info = trained_models[model_name]
+            model = model_info["model"]
+            features = model_info.get("selected_features", None)
 
-        model_info = trained_models[model_name]
-        model = model_info["model"]
-        features = model_info.get("selected_features", None)
+            # Select and clean features
+            if features is not None:
+                X_plot = X_test_copy[features].copy()
+            else:
+                X_plot = X_test_copy.copy()
+            
+            # Handle NaNs
+            X_plot = _handle_nans(X_plot, strategy=manage_nan)
+            
+            # Ensure consistency after NaN handling
+            if X_plot.isna().sum().sum() > 0:
+                X_plot = X_plot.dropna()
+                y_true_subset = y_test.iloc[X_plot.index] if hasattr(y_test, 'iloc') else y_test
+            else:
+                y_true_subset = y_test
 
-        # asegurar consistencia de features
-        if features is not None:
-            X_plot = X_test[features]
-        else:
-            X_plot = X_test
+            # Prediction and residuals
+            y_pred = model.predict(X_plot)
+            y_true = y_true_subset.values if hasattr(y_true_subset, "values") else y_true_subset
+            residuals = y_true - y_pred
 
-        # predicción y residuos
-        y_pred = model.predict(X_plot)
-        y_true = y_test.values if hasattr(y_test, "values") else y_test
-        residuals = y_true - y_pred
+            # Statistics
+            mean_r = residuals.mean()
+            std_r = residuals.std()
 
-        # estadísticos
-        mean_r = residuals.mean()
-        std_r = residuals.std()
+            # Histogram
+            ax.hist(
+                residuals,
+                bins=15,
+                color=_dot_color(0.9),
+                alpha=0.75,
+                edgecolor=_dot_color(0.7),
+            )
 
-        # histograma
-        ax.hist(
-            residuals,
-            bins=15,
-            color=dot_color(0.9),
-            alpha=0.75,
-            edgecolor=dot_color(0.7),
-        )
+            # Reference lines
+            ax.axvline(0.0, color="red", linestyle="--", lw=2, label="Zero")
+            ax.axvline(mean_r, color=_dot_color(0.9), linestyle="--", lw=2, label=f"Mean={mean_r:.2f}")
+            ax.axvline(mean_r + std_r, color=_dot_color(0.7), linestyle="--", lw=1.5, alpha=0.7)
+            ax.axvline(mean_r - std_r, color=_dot_color(0.7), linestyle="--", lw=1.5, alpha=0.7, label=f"±Std={std_r:.2f}")
 
-        # líneas de referencia
-        ax.axvline(0.0, color="red", linestyle="--", lw=2)
-        ax.axvline(mean_r, color=dot_color(0.9), linestyle="--", lw=2)
-        ax.axvline(mean_r + std_r, color=dot_color(0.7), linestyle="--", lw=2)
-        ax.axvline(mean_r - std_r, color=dot_color(0.7), linestyle="--", lw=2)
+            ax.set_title(model_name.upper())
+            ax.set_xlabel("Residuals")
+            ax.set_ylabel("Frequency")
+            ax.grid(alpha=0.3)
+            
+        except Exception as e:
+            ax.text(0.5, 0.5, f"Error: {str(e)[:30]}", 
+                   ha='center', va='center', transform=ax.transAxes)
+            ax.set_title(f"{model_name.upper()}\n[ERROR]")
 
-        ax.set_title(model_name.upper())
-        ax.set_xlabel("Residuals")
-        ax.set_ylabel("Frequency")
-        ax.grid(alpha=0.3)
-
-    # apagar ejes vacíos
+    # Turn off empty axes
     for ax in axes[n_models:]:
         ax.axis("off")
 
     plt.tight_layout()
+    if save_path:
+        plt.savefig(f"{save_path}_residuals_hist.png", dpi=300, bbox_inches='tight')
     plt.show()
 
 

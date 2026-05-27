@@ -2,6 +2,8 @@
 Model evaluation utilities including regression and classification metrics, and Applicability Domain (AD).
 """
 
+from __future__ import annotations
+
 import logging
 import numpy as np
 import pandas as pd
@@ -1020,7 +1022,7 @@ def test_results_to_df(all_test_results):
 
 
 def multiple_model_evaluation(trained_models: Dict[str, Dict[str, Any]], 
-                              X_test: pd.DataFrame, y_test: pd.Series) -> Dict[str, Dict[str, float]]:
+                              X_test: pd.DataFrame, y_test: pd.Series, manage_nan: str = "median") -> Dict[str, Dict[str, float]]:
 
 
     all_test_results = {}
@@ -1044,7 +1046,7 @@ def multiple_model_evaluation(trained_models: Dict[str, Dict[str, Any]],
                 model=model,
                 X=X_eval,
                 y=y_test,
-                manage_nan="median",
+                manage_nan=manage_nan,
             )
 
             all_test_results[model_name] = test_result
@@ -3619,3 +3621,427 @@ def williams_plot(
 
     plt.tight_layout()
     plt.show()
+
+
+def suggest_descriptor_pruning(
+    shap_df: Optional[pd.DataFrame] = None,
+    importance_df: Optional[pd.DataFrame] = None,
+    shap_weight: float = 0.5,
+    importance_weight: float = 0.5,
+    threshold: Optional[float] = None,
+    method: str = "percentile",
+    percentile: float = 25.0,
+    verbose: bool = True,
+) -> pd.DataFrame:
+    """
+    Suggest descriptors for pruning based on SHAP and/or feature importance values.
+    
+    This function combines SHAP values and feature importance to identify low-impact
+    descriptors that can be safely removed from the model without significant 
+    performance loss. It provides transparent suggestions with clear justification
+    for each feature.
+    
+    At least one of shap_df or importance_df must be provided. Both metrics are
+    normalized to [0, 1] and then combined using the specified weights.
+    
+    Args:
+        shap_df: DataFrame with SHAP importances. Must contain columns named
+                 'feature' or 'Feature' and one of 'MeanAbsSHAP', 'mean_abs_shap', 
+                 or 'SHAP'. If None, only importance_df is used.
+        importance_df: DataFrame with feature importances. Must contain columns 
+                       named 'Feature', 'feature', and 'Importance'. 
+                       If None, only shap_df is used.
+        shap_weight: Weight for SHAP metric in the combined score (default 0.5).
+                     Only used if both shap_df and importance_df are provided.
+        importance_weight: Weight for importance metric in combined score (default 0.5).
+                          Only used if both shap_df and importance_df are provided.
+        threshold: Cutoff value for suggesting pruning. Features with combined score
+                  below this value are flagged for removal. If None, computed from
+                  the 'method' and 'percentile' parameters.
+        method: 'percentile' or 'absolute'. 
+                - 'percentile': threshold = percentile-th percentile of scores
+                - 'absolute': threshold must be provided explicitly
+        percentile: Percentile value (0-100) used when method='percentile' 
+                   (default 25.0, i.e., bottom 25% of features).
+        verbose: If True, prints summary statistics and recommendations (default True).
+        
+    Returns:
+        DataFrame with columns:
+        - 'Feature': Feature name
+        - 'SHAP_Score': Normalized SHAP importance (0-1), or NaN if not provided
+        - 'Importance_Score': Normalized feature importance (0-1), or NaN if not provided
+        - 'Combined_Score': Weighted combination of both metrics (0-1)
+        - 'Rank': Rank from highest to lowest combined score
+        - 'Recommendation': 'KEEP' or 'PRUNE' based on threshold
+        - 'Rationale': Brief explanation of the recommendation
+        
+    Raises:
+        ValueError: If neither shap_df nor importance_df is provided, or if
+                   required columns are missing.
+    
+    Example:
+        shap_result = explain_with_shap(model, X_train, X_test)
+        shap_df = shap_result['feature_importance']
+        
+        importance_df = importances_from_model(model, feature_names, X_test, y_test)
+        
+        pruning_suggestions = suggest_descriptor_pruning(
+            shap_df=shap_df,
+            importance_df=importance_df,
+            shap_weight=0.6,
+            importance_weight=0.4,
+            method='percentile',
+            percentile=20.0,
+        )
+        
+        print(pruning_suggestions[pruning_suggestions['Recommendation'] == 'PRUNE'])
+    """
+    
+    if shap_df is None and importance_df is None:
+        raise ValueError(
+            "At least one of shap_df or importance_df must be provided."
+        )
+    
+    if not (0 <= shap_weight <= 1) or not (0 <= importance_weight <= 1):
+        raise ValueError("shap_weight and importance_weight must be in [0, 1].")
+    
+    if method not in {"percentile", "absolute"}:
+        raise ValueError("method must be 'percentile' or 'absolute'.")
+    
+    if method == "absolute" and threshold is None:
+        raise ValueError("threshold must be provided when method='absolute'.")
+    
+    if not (0 <= percentile <= 100):
+        raise ValueError("percentile must be in [0, 100].")
+    
+    # Normalize weights if both metrics are provided
+    if shap_df is not None and importance_df is not None:
+        weight_sum = shap_weight + importance_weight
+        if weight_sum == 0:
+            raise ValueError("shap_weight and importance_weight cannot both be zero.")
+        shap_weight = shap_weight / weight_sum
+        importance_weight = importance_weight / weight_sum
+    
+    # ============================================================
+    # STEP 1: Prepare SHAP DataFrame
+    # ============================================================
+    shap_data = None
+    if shap_df is not None:
+        shap_data = shap_df.copy()
+        
+        feature_col = None
+        if "feature" in shap_data.columns:
+            feature_col = "feature"
+        elif "Feature" in shap_data.columns:
+            feature_col = "Feature"
+        else:
+            raise ValueError(
+                f"SHAP DataFrame must contain 'feature' or 'Feature' column. "
+                f"Found columns: {list(shap_data.columns)}"
+            )
+        
+        value_col = None
+        for col in ["MeanAbsSHAP", "mean_abs_shap", "SHAP", "Importance"]:
+            if col in shap_data.columns:
+                value_col = col
+                break
+        
+        if value_col is None:
+            raise ValueError(
+                f"SHAP DataFrame must contain a value column like 'MeanAbsSHAP', "
+                f"'mean_abs_shap', 'SHAP', or 'Importance'. "
+                f"Found columns: {list(shap_data.columns)}"
+            )
+        
+        shap_data = shap_data[[feature_col, value_col]].copy()
+        shap_data.columns = ["Feature", "SHAP_Value"]
+        shap_data = shap_data.sort_values("Feature").reset_index(drop=True)
+    
+    # ============================================================
+    # STEP 2: Prepare Importance DataFrame
+    # ============================================================
+    importance_data = None
+    if importance_df is not None:
+        importance_data = importance_df.copy()
+        
+        feature_col = None
+        if "Feature" in importance_data.columns:
+            feature_col = "Feature"
+        elif "feature" in importance_data.columns:
+            feature_col = "feature"
+        else:
+            raise ValueError(
+                f"Importance DataFrame must contain 'Feature' or 'feature' column. "
+                f"Found columns: {list(importance_data.columns)}"
+            )
+        
+        value_col = None
+        for col in ["Importance", "importance", "Score"]:
+            if col in importance_data.columns:
+                value_col = col
+                break
+        
+        if value_col is None:
+            raise ValueError(
+                f"Importance DataFrame must contain an 'Importance' column. "
+                f"Found columns: {list(importance_data.columns)}"
+            )
+        
+        importance_data = importance_data[[feature_col, value_col]].copy()
+        importance_data.columns = ["Feature", "Importance_Value"]
+        importance_data = importance_data.sort_values("Feature").reset_index(drop=True)
+    
+    # ============================================================
+    # STEP 3: Merge DataFrames
+    # ============================================================
+    if shap_data is not None and importance_data is not None:
+        merged = shap_data.merge(importance_data, on="Feature", how="outer")
+    elif shap_data is not None and importance_data is None:
+        merged = shap_data.copy()
+        merged["Importance_Value"] = np.nan
+    elif shap_data is None and importance_data is not None:
+        merged = importance_data.copy()
+        merged["SHAP_Value"] = np.nan
+    else:
+        raise ValueError("Both shap_data and importance_data are None. This should not happen.")
+    
+    # ============================================================
+    # STEP 4: Normalize scores to [0, 1]
+    # ============================================================
+    def normalize_score(values):
+        arr = np.asarray(values, dtype=float).ravel()
+        valid_mask = np.isfinite(arr)
+        if not valid_mask.any():
+            return np.full_like(arr, np.nan)
+        
+        min_val = np.nanmin(arr[valid_mask])
+        max_val = np.nanmax(arr[valid_mask])
+        
+        if min_val == max_val:
+            normalized = np.full_like(arr, 0.5)
+        else:
+            normalized = (arr - min_val) / (max_val - min_val)
+        
+        return normalized
+    
+    shap_norm = normalize_score(merged["SHAP_Value"].values)
+    importance_norm = normalize_score(merged["Importance_Value"].values)
+    
+    merged["SHAP_Normalized"] = shap_norm
+    merged["Importance_Normalized"] = importance_norm
+    
+    # ============================================================
+    # STEP 5: Compute combined score
+    # ============================================================
+    combined_scores = []
+    for i in range(len(merged)):
+        shap_val = merged.iloc[i]["SHAP_Normalized"]
+        imp_val = merged.iloc[i]["Importance_Normalized"]
+        
+        if np.isnan(shap_val) and np.isnan(imp_val):
+            combined_score = np.nan
+        elif np.isnan(shap_val):
+            combined_score = imp_val
+        elif np.isnan(imp_val):
+            combined_score = shap_val
+        else:
+            combined_score = shap_weight * shap_val + importance_weight * imp_val
+        
+        combined_scores.append(combined_score)
+    
+    merged["Combined_Score"] = combined_scores
+    
+    # ============================================================
+    # STEP 6: Determine threshold
+    # ============================================================
+    valid_combined = merged["Combined_Score"].dropna()
+    
+    if method == "percentile":
+        threshold = float(np.percentile(valid_combined, percentile))
+    
+    if verbose:
+        print(f"\n{'='*70}")
+        print("DESCRIPTOR PRUNING ANALYSIS")
+        print(f"{'='*70}")
+        print(f"Total descriptors: {len(merged)}")
+        if shap_data is not None:
+            print(f"  - SHAP metric: YES")
+        if importance_data is not None:
+            print(f"  - Feature Importance metric: YES")
+        print(f"\nThreshold determination:")
+        print(f"  - Method: {method}")
+        if method == "percentile":
+            print(f"  - Percentile: {percentile}%")
+        print(f"  - Threshold value: {threshold:.4f}")
+        print(f"  - Combined score range: [{valid_combined.min():.4f}, {valid_combined.max():.4f}]")
+    
+    # ============================================================
+    # STEP 7: Create recommendations
+    # ============================================================
+    recommendations = []
+    rationales = []
+    
+    for i in range(len(merged)):
+        combined_score = merged.iloc[i]["Combined_Score"]
+        
+        if np.isnan(combined_score):
+            recommendation = "UNCERTAIN"
+            rationale = "Missing data in both metrics"
+        elif combined_score < threshold:
+            recommendation = "PRUNE"
+            rationale = f"Low combined importance ({combined_score:.4f} < {threshold:.4f})"
+        else:
+            recommendation = "KEEP"
+            rationale = f"Acceptable importance ({combined_score:.4f} >= {threshold:.4f})"
+        
+        recommendations.append(recommendation)
+        rationales.append(rationale)
+    
+    merged["Recommendation"] = recommendations
+    merged["Rationale"] = rationales
+    
+    # ============================================================
+    # STEP 8: Prepare final output
+    # ============================================================
+    result = pd.DataFrame({
+        "Feature": merged["Feature"],
+        "SHAP_Score": merged["SHAP_Normalized"],
+        "Importance_Score": merged["Importance_Normalized"],
+        "Combined_Score": merged["Combined_Score"],
+        "Recommendation": merged["Recommendation"],
+        "Rationale": merged["Rationale"],
+    })
+    
+    result = result.sort_values("Combined_Score", ascending=False).reset_index(drop=True)
+    result["Rank"] = np.arange(1, len(result) + 1)
+    
+    result = result[
+        ["Rank", "Feature", "SHAP_Score", "Importance_Score", 
+         "Combined_Score", "Recommendation", "Rationale"]
+    ]
+    
+    # ============================================================
+    # STEP 9: Summary report
+    # ============================================================
+    if verbose:
+        n_prune = (result["Recommendation"] == "PRUNE").sum()
+        n_keep = (result["Recommendation"] == "KEEP").sum()
+        n_uncertain = (result["Recommendation"] == "UNCERTAIN").sum()
+        
+        print(f"\nRecommendations:")
+        print(f"  - PRUNE: {n_prune} features ({100*n_prune/len(result):.1f}%)")
+        print(f"  - KEEP: {n_keep} features ({100*n_keep/len(result):.1f}%)")
+        if n_uncertain > 0:
+            print(f"  - UNCERTAIN: {n_uncertain} features ({100*n_uncertain/len(result):.1f}%)")
+        
+        if n_prune > 0:
+            print(f"\nDescriptors suggested for pruning:")
+            pruned = result[result["Recommendation"] == "PRUNE"].head(10)
+            for idx, row in pruned.iterrows():
+                print(f"  - {row['Feature']:30s} (score: {row['Combined_Score']:.4f})")
+            if n_prune > 10:
+                print(f"  ... and {n_prune - 10} more")
+        
+        print(f"{'='*70}\n")
+    
+    return result
+
+
+def suggest_descriptor_pruning_from_shap_dict(
+    shap_dict: dict,
+    importance_df: pd.DataFrame | None = None,
+    shap_weight: float = 0.5,
+    importance_weight: float = 0.5,
+    threshold: float | None = None,
+    method: str = "percentile",
+    percentile: float = 25.0,
+    verbose: bool = True,
+) -> pd.DataFrame:
+    """
+    Convenience wrapper for suggest_descriptor_pruning() that accepts a SHAP result dictionary.
+    
+    This function simplifies the workflow when you have a dictionary returned from
+    explain_with_shap(), explain_class_shap(), or similar functions.
+    
+    Parameters
+    ----------
+    shap_dict : dict
+        Dictionary returned from explain_with_shap(), explain_class_shap(), or explain_nn_shap().
+        Must contain a 'feature_importance' key with a DataFrame containing feature importance values.
+    importance_df : pd.DataFrame, optional
+        Feature importance DataFrame with columns 'Feature' and 'Importance'.
+        If provided, combined with SHAP using specified weights.
+    shap_weight : float, default=0.5
+        Weight for SHAP values in combined score (0.0 to 1.0).
+        Ignored if importance_df is None; in that case only SHAP is used.
+    importance_weight : float, default=0.5
+        Weight for importance values in combined score (0.0 to 1.0).
+        Ignored if importance_df is None; in that case only SHAP is used.
+    threshold : float, optional
+        Absolute score threshold for 'absolute' method. Not used for 'percentile' method.
+    method : str, default='percentile'
+        Strategy for determining pruning threshold:
+        - 'percentile': Remove bottom N% of features (N specified by percentile parameter)
+        - 'absolute': Remove features with combined_score < threshold
+    percentile : float, default=25.0
+        Percentile cutoff for 'percentile' method (0-100). Default removes bottom 25%.
+        Only used if method='percentile'.
+    verbose : bool, default=True
+        If True, print summary statistics and recommendations to console.
+    
+    Returns
+    -------
+    pd.DataFrame
+        DataFrame with pruning recommendations. Columns:
+        - Rank: Feature ranking by combined score (1=highest)
+        - Feature: Descriptor name
+        - SHAP_Score: Normalized SHAP value (0-1) or NaN if not available
+        - Importance_Score: Normalized importance (0-1) or NaN if not available
+        - Combined_Score: Weighted combination (0-1)
+        - Recommendation: 'KEEP', 'PRUNE', or 'UNCERTAIN'
+        - Rationale: Explanation for recommendation
+    
+    Raises
+    ------
+    ValueError
+        If shap_dict does not contain 'feature_importance' key or if DataFrame
+        does not have required columns.
+    
+    Examples
+    --------
+    >>> # Extract pruning recommendations from SHAP result
+    >>> shap_result = explain_with_shap(model, X_train, X_test)
+    >>> importance_df = importances_from_model(model, features, X_test, y_test)
+    >>> 
+    >>> # Using the convenience wrapper
+    >>> pruning = suggest_descriptor_pruning_from_shap_dict(
+    ...     shap_dict=shap_result,
+    ...     importance_df=importance_df,
+    ...     shap_weight=0.6,
+    ...     importance_weight=0.4,
+    ...     method='percentile',
+    ...     percentile=20.0,
+    ... )
+    >>> 
+    >>> # Get features to remove
+    >>> features_to_remove = pruning[pruning['Recommendation'] == 'PRUNE']['Feature'].tolist()
+    """
+    if "feature_importance" not in shap_dict:
+        raise ValueError(
+            "shap_dict must contain 'feature_importance' key. "
+            "Ensure shap_dict is returned from explain_with_shap() or similar function."
+        )
+    
+    shap_df = shap_dict["feature_importance"]
+    
+    # Call the main pruning function
+    return suggest_descriptor_pruning(
+        shap_df=shap_df,
+        importance_df=importance_df,
+        shap_weight=shap_weight,
+        importance_weight=importance_weight,
+        threshold=threshold,
+        method=method,
+        percentile=percentile,
+        verbose=verbose,
+    )

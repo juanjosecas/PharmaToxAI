@@ -1101,7 +1101,8 @@ def train_qsar_regression(
     # --- generalización ---
     cv: int = 5,
     cv_repeats: int = 1,  # >1 activa RepeatedKFold
-    scoring: str = "neg_mean_absolute_error",
+    scoring: str | dict = "neg_mean_absolute_error",
+    refit_metric: str | None = None,
     random_state: int = 42,
     # --- regularización / capacidad ---
     early_stopping_rounds: int | None = None,  # solo boosting
@@ -1301,6 +1302,16 @@ def train_qsar_regression(
 
     # what if i want LeaveOneGroupOut? or a custom CV splitter? how to pass it? maybe cv can also accept an object? let's allow that some day
     
+    # ------------------------------------------------------------------
+    # scoring / refit
+    # ------------------------------------------------------------------
+    if isinstance(scoring, dict):
+
+        if refit_metric is None:
+            refit_metric = list(scoring.keys())[0]
+
+    else:
+        refit_metric = None
 
     # ------------------------------------------------------------------
     # tuning
@@ -1318,6 +1329,7 @@ def train_qsar_regression(
                 param_distributions=param_grid,
                 n_iter=n_iter,
                 scoring=scoring,
+                refit=refit_metric,
                 cv=cv_obj,
                 n_jobs=n_jobs,
                 random_state=random_state,
@@ -1328,6 +1340,7 @@ def train_qsar_regression(
                 model,
                 param_grid=param_grid,
                 scoring=scoring,
+                refit=refit_metric,
                 cv=cv_obj,
                 n_jobs=n_jobs,
                 **search_kwargs,
@@ -1605,8 +1618,8 @@ def should_run_rfe(
 
     # --------------------------------------------------
     if plot:
-        import matplotlib.pyplot as plt
         import seaborn as sns
+        import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4))
         sns.lineplot(x=range(1, len(cum_var) + 1), y=cum_var, marker="o", ax=ax)
@@ -1691,9 +1704,9 @@ def cross_validate_model(
 
     print("\nStarting cross-validation...")
 
+    from sklearn.utils.parallel import Parallel, delayed
     # if the cv is an integer, create a KFold with shuffling if specified
     from sklearn.model_selection import KFold, cross_validate
-    from sklearn.utils.parallel import Parallel, delayed
 
     if manage_nan == "median":
         X = X.fillna(X.median())
@@ -1848,8 +1861,8 @@ def cross_validate_classification_model(
     import time
     import numpy as np
     import pandas as pd
-    from sklearn.model_selection import StratifiedKFold, cross_validate
     from sklearn.preprocessing import LabelEncoder
+    from sklearn.model_selection import StratifiedKFold, cross_validate
 
     # --- Encode labels if necessary ---
     y = pd.Series(y)
@@ -1951,13 +1964,13 @@ def _run_fold(
     import numpy as np
     from sklearn.base import clone
     from sklearn.metrics import (
-        accuracy_score,
-        balanced_accuracy_score,
-        roc_auc_score,
         f1_score,
-        precision_score,
-        recall_score,
         log_loss,
+        recall_score,
+        roc_auc_score,
+        accuracy_score,
+        precision_score,
+        balanced_accuracy_score,
     )
 
     X_tr, X_te = X.iloc[tr_idx], X.iloc[te_idx]
@@ -2029,16 +2042,16 @@ def cross_validate_classification(
     import numpy as np
     import pandas as pd
 
-    from sklearn.model_selection import StratifiedKFold
     from sklearn.base import clone
+    from sklearn.model_selection import StratifiedKFold
     from sklearn.metrics import (
-        accuracy_score,
-        balanced_accuracy_score,
         f1_score,
-        precision_score,
+        log_loss,
         recall_score,
         roc_auc_score,
-        log_loss,
+        accuracy_score,
+        precision_score,
+        balanced_accuracy_score,
     )
     from joblib import Parallel, delayed
 
@@ -2540,11 +2553,11 @@ def train_qsar_classification(
     import numpy as np
     import pandas as pd
     from sklearn.pipeline import Pipeline
+    from imblearn.over_sampling import SMOTE
+    from sklearn.preprocessing import LabelEncoder
+    from imblearn.pipeline import Pipeline as ImbPipeline
     from sklearn.feature_selection import VarianceThreshold
     from sklearn.model_selection import StratifiedKFold, GridSearchCV, cross_validate, train_test_split
-    from sklearn.preprocessing import LabelEncoder
-    from imblearn.over_sampling import SMOTE
-    from imblearn.pipeline import Pipeline as ImbPipeline
 
     start_time = time.time()
     original_features = list(X.columns)

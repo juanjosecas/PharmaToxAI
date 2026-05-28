@@ -1664,10 +1664,14 @@ def cross_validate_model(
     y: pd.Series,
     cv=5,  # KFold(n_splits=5, shuffle=True, random_state=42) is also allowed and means 5-fold CV with shuffling
     kfold_shuffle: bool = True,
+    test_size: Optional[float] = None,  # NEW: Validation fraction (e.g., 0.2 for 80:20 train:test)
+    train_size: Optional[float] = None,  # NEW: Training fraction (alternative to test_size)
+    stratify: bool = False,  # NEW: Use StratifiedKFold for classification/stratified regression
     return_train_score: bool = True,
     verbose: int = 1,
     manage_nan: str = "median",  # "mean", "median", "drop" or None
     return_estimator: bool = True,
+    random_state: int = 42,  # NEW: Random state for reproducibility
 ) -> Dict[str, pd.DataFrame]:
     """
     Cross-validate a regression model and return detailed metrics.
@@ -1676,18 +1680,39 @@ def cross_validate_model(
         model: Trained model to cross-validate
         X: Feature matrix
         y: Target vector
-        cv: Number of folds or custom cross-validator object
-        kfold_shuffle: If True, shuffle data in KFold
+        cv: Number of folds or custom cross-validator object.
+            If int, n_splits = cv. Ignored if test_size or train_size provided.
+        kfold_shuffle: If True, shuffle data in KFold (default: True)
+        test_size: Validation fraction (float 0-1, e.g., 0.2 for 80:20 train:test).
+                   If provided, cv is ignored and n_splits = 1/test_size.
+                   Example: test_size=0.25 → 4-fold CV with 75% train, 25% validation
+        train_size: Training fraction (float 0-1, alternative to test_size).
+                    If provided, test_size = 1 - train_size
+        stratify: If True, use StratifiedKFold (useful for imbalanced data)
         return_train_score: If True, return training scores
         verbose: Verbosity level
-        return_estimator: If True, return fitted estimators
         manage_nan: How to handle NaN values in the feature matrix
+                   ("mean", "median", "mode", or None)
+        return_estimator: If True, return fitted estimators
+        random_state: Seed for reproducibility (default: 42)
+    
     Returns:
         Dict with summary, detailed results, and cv objects
 
-    Example:
-        >>> results = cross_validate_model(model, X, y, cv=3)
-        >>> print(results["summary"])
+    Examples:
+        # Standard k-fold (5 folds)
+        >>> results = cross_validate_model(model, X, y, cv=5)
+        
+        # 80:20 train:validation split, 5 repetitions
+        >>> results = cross_validate_model(model, X, y, test_size=0.2)
+        
+        # 70:30 train:validation with stratification
+        >>> results = cross_validate_model(model, X, y, train_size=0.7, stratify=True)
+        
+        # Custom cross-validator
+        >>> from sklearn.model_selection import StratifiedKFold
+        >>> cv_obj = StratifiedKFold(n_splits=3, shuffle=True)
+        >>> results = cross_validate_model(model, X, y, cv=cv_obj)
 
     """
     # 1. Scoring dictionary for regression metrics
@@ -1704,9 +1729,7 @@ def cross_validate_model(
 
     print("\nStarting cross-validation...")
 
-    from sklearn.utils.parallel import Parallel, delayed
-    # if the cv is an integer, create a KFold with shuffling if specified
-    from sklearn.model_selection import KFold, cross_validate
+    from sklearn.model_selection import KFold, StratifiedKFold, cross_validate
 
     if manage_nan == "median":
         X = X.fillna(X.median())
@@ -1717,9 +1740,52 @@ def cross_validate_model(
     elif manage_nan is not None:
         raise ValueError(f"Invalid manage_nan option: {manage_nan}. Use 'mean', 'median', 'mode', or None.")
 
+    # ========================================================================
+    # NEW LOGIC: Handle test_size, train_size, stratify parameters
+    # ========================================================================
     if isinstance(cv, int):
-        cv = KFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42)
-        print(f"Using KFold with {cv.n_splits} splits (shuffle={kfold_shuffle})")
+        # Handle test_size and train_size parameters
+        if test_size is not None and train_size is not None:
+            raise ValueError("Cannot specify both test_size and train_size. Choose one.")
+        
+        # If train_size provided, convert to test_size
+        if train_size is not None:
+            if not (0 < train_size < 1):
+                raise ValueError(f"train_size must be between 0 and 1, got {train_size}")
+            test_size = 1 - train_size
+        
+        # If test_size provided, calculate n_splits
+        if test_size is not None:
+            if not (0 < test_size < 1):
+                raise ValueError(f"test_size must be between 0 and 1, got {test_size}")
+            # n_splits = 1 / test_size (e.g., test_size=0.2 → 5 folds)
+            n_splits = max(2, int(1 / test_size))
+            print(f"Using test_size={test_size:.1%} → {n_splits}-fold CV (train={1-test_size:.1%})")
+        else:
+            n_splits = cv
+            print(f"Using cv={cv}-fold CV (standard k-fold)")
+        
+        # Create appropriate cross-validator
+        if stratify:
+            cv = StratifiedKFold(
+                n_splits=n_splits, 
+                shuffle=kfold_shuffle, 
+                random_state=random_state
+            )
+            print(f"Using StratifiedKFold with {n_splits} splits (shuffle={kfold_shuffle})")
+        else:
+            cv = KFold(
+                n_splits=n_splits, 
+                shuffle=kfold_shuffle, 
+                random_state=random_state
+            )
+            print(f"Using KFold with {n_splits} splits (shuffle={kfold_shuffle})")
+    
+    # If cv is already a custom object, validate it
+    else:
+        if test_size is not None or train_size is not None:
+            print("Warning: test_size/train_size ignored when custom cv object provided")
+        print(f"Using custom cross-validator: {type(cv).__name__}")
 
     cv_results = cross_validate(
         model,
@@ -1859,7 +1925,6 @@ def cross_validate_classification_model(
     """
 
     import time
-    import numpy as np
     import pandas as pd
     from sklearn.preprocessing import LabelEncoder
     from sklearn.model_selection import StratifiedKFold, cross_validate
@@ -1883,7 +1948,6 @@ def cross_validate_classification_model(
     }
 
     # --- Cross-validation setup ---
-    from sklearn.model_selection import StratifiedKFold
     if isinstance(cv, int):
         cv = StratifiedKFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42)
 

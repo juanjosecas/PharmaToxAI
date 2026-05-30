@@ -517,7 +517,7 @@ def _get_generic_scaffold(smiles: str) -> str | None:
         return None
 
 
-def check_class_imbalance(y: pd.Series) -> bool:
+def check_class_imbalance(y: pd.Series, minority_threshold: float = 0.2) -> bool:
     """
     Detecta desbalance de clases en clasificación binaria.
 
@@ -527,6 +527,7 @@ def check_class_imbalance(y: pd.Series) -> bool:
 
     Args:
         y: Serie con valores de clase para clasificación (debe ser binaria).
+        minority_threshold: Umbral para considerar una clase como minoritaria (default: 0.2).
 
     Returns:
         bool: True si está desbalanceada, False en caso contrario.
@@ -545,7 +546,7 @@ def check_class_imbalance(y: pd.Series) -> bool:
         return False
 
     minority_fraction = value_counts.min()
-    is_imbalanced = minority_fraction < 0.2
+    is_imbalanced = minority_fraction < minority_threshold
 
     if is_imbalanced:
         logger.info(

@@ -298,6 +298,41 @@ def _get_classification_param_grid(model_type: str) -> Dict[str, list]:
     return {}
 
 
+def _extract_cv_params(cv_obj: Any) -> Dict[str, Any]:
+    """
+    Extract parameters from a cross-validation splitter object safely.
+    
+    Works with KFold, StratifiedKFold, StratifiedShuffleSplit, etc.
+    Falls back to object attributes if get_params() is not available.
+    
+    Args:
+        cv_obj: Cross-validator object from sklearn.model_selection
+    
+    Returns:
+        Dict with CV parameters
+    """
+    # Try get_params() first (for Pipeline and similar objects)
+    if hasattr(cv_obj, "get_params") and callable(cv_obj.get_params):
+        try:
+            return cv_obj.get_params()
+        except (AttributeError, TypeError):
+            pass
+    
+    # Fallback: extract common CV attributes
+    cv_params = {}
+    
+    # Standard attributes for KFold, StratifiedKFold, etc.
+    for attr in ["n_splits", "shuffle", "random_state", "test_size", "train_size"]:
+        if hasattr(cv_obj, attr):
+            cv_params[attr] = getattr(cv_obj, attr)
+    
+    # Add type info if no params found
+    if not cv_params:
+        cv_params["type"] = type(cv_obj).__name__
+    
+    return cv_params
+
+
 def _make_regressor(model_type: str, random_state: int, n_jobs: int, regularization_strength: float | None = None):
     """
     Create a bare regressor. No scaling, no pipeline, no tuning.
@@ -1397,10 +1432,7 @@ def train_qsar_regression(
             "random_state": getattr(cv_obj, "random_state", None),
         }
     else:
-        try:
-            cv_info = cv_obj.get_params()
-        except Exception:
-            cv_info = str(cv_obj)
+        cv_info = _extract_cv_params(cv_obj)
 
     # ------------------------------------------------------------------
     # performance metrics
@@ -2854,7 +2886,7 @@ def train_qsar_classification(
         },
         "training": {
             "cv_type": type(cv_obj).__name__,
-            "cv_params": cv_obj.get_params(),
+            "cv_params": _extract_cv_params(cv_obj),
             "cv_repeats": cv_repeats,
             "scoring": scoring,
             "random_state": random_state,

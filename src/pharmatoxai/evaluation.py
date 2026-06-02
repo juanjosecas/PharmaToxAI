@@ -1098,14 +1098,18 @@ def _classification_summary_frames(
 
 
 def evaluate_classification_model(
-    model: any,  # sklearn model or pipeline
+    model: Any,  # sklearn model or pipeline
     X_test: pd.DataFrame,
     y_test: pd.Series,
     average: str | None = None,
     show_confusion: bool = True,
+    plot: bool = False,
+    plot_types: tuple = ("confusion_matrix", "roc_curves"),
+    figsize: tuple = (14, 5),
+    save_path: str | None = None,
 ) -> dict:
     """
-    Evaluate a fitted QSAR classification model (pure sklearn pipeline/classifier).
+    Comprehensive QSAR classification model evaluation with per-class metrics and optional plots.
 
     Args:
         model: Trained classification model (Pipeline, XGBClassifier, etc.)
@@ -1114,71 +1118,281 @@ def evaluate_classification_model(
         average: Averaging method ('binary', 'macro', 'micro', 'weighted').
                  If None, auto-detected based on class count.
         show_confusion: If True, prints confusion matrix and per-class accuracy.
+        plot: If True, generate evaluation plots
+        plot_types: Tuple of plot types to generate. Options: 'confusion_matrix', 'roc_curves', 'precision_recall_curves'
+        figsize: Figure size for plots (width, height)
+        save_path: Path to save plots. If None, plots are not saved.
 
     Returns:
-        dict with evaluation metrics
+        Dictionary with:
+        - 'metrics_summary': Aggregated metrics (Accuracy, Precision, etc.)
+        - 'per_class_metrics': Per-class DataFrame (precision, recall, f1, support)
+        - 'confusion_matrix_df': Confusion matrix as DataFrame
+        - 'class_distribution': Class distribution in test set
+        - 'label_encoder': LabelEncoder if used
+        - 'n_classes': Number of classes
+        - 'is_binary': Boolean indicating binary classification
+        - 'figures': Dict of matplotlib figures (if plot=True)
     """
+    import seaborn as sns
+    import matplotlib.pyplot as plt
+    from sklearn.preprocessing import label_binarize
 
+    # --- Encode labels ---
     y_true, label_encoder = _encode_classification_labels(model, y_test)
-
-    y_pred = model.predict(X_test)
-    y_pred = _coerce_predictions(y_pred, label_encoder)
-
-    y_proba = _extract_predicted_probabilities(model, X_test)
-
-    # Auto-select averaging method
-    if average is None:
-        n_classes = len(np.unique(y_true))
-        average = "binary" if n_classes == 2 else "weighted"
-
-    # Compute core metrics
-    metrics = {
-        "Accuracy": accuracy_score(y_true, y_pred),
-        "Balanced_Accuracy": balanced_accuracy_score(y_true, y_pred),
-        "Precision": precision_score(y_true, y_pred, average=average, zero_division=0),
-        "Recall": recall_score(y_true, y_pred, average=average, zero_division=0),
-        "F1": f1_score(y_true, y_pred, average=average, zero_division=0),
-    }
-
-    # Compute ROC-AUC
-    try:
-        if y_proba is not None:
-            if len(np.unique(y_true)) == 2:
-                metrics["ROC_AUC"] = roc_auc_score(y_true, y_proba)
-            else:
-                metrics["ROC_AUC"] = roc_auc_score(
-                    y_true, y_proba, average="weighted", multi_class="ovr"
-                )
-        else:
-            metrics["ROC_AUC"] = np.nan
-    except Exception:
-        metrics["ROC_AUC"] = np.nan
-
-    cm = confusion_matrix(y_true, y_pred)
-    labels = (
-        label_encoder.classes_
-        if label_encoder is not None
+    class_names = (
+        label_encoder.classes_ 
+        if label_encoder is not None 
         else sorted(np.unique(y_test))
     )
+    n_classes = len(class_names)
+    is_binary = n_classes == 2
 
-    cm_df, class_acc_df = _classification_summary_frames(cm, labels)
+    # --- Predictions ---
+    y_pred = model.predict(X_test)
+    y_pred = _coerce_predictions(y_pred, label_encoder)
+    y_proba = _extract_predicted_probabilities(model, X_test)
 
-    # Display results
-    print("\n=== QSAR Classification Model Evaluation ===")
-    for k, v in metrics.items():
-        print(f"{k:20s}: {v:.4f}")
+    # --- Auto-select averaging method ---
+    if average is None:
+        average = "binary" if is_binary else "weighted"
 
-    # Confusion Matrix
+    # ========================================================================
+    # AGGREGATED METRICS
+    # ========================================================================
+    metrics_summary = {
+        "Accuracy": float(accuracy_score(y_true, y_pred)),
+        "Balanced_Accuracy": float(balanced_accuracy_score(y_true, y_pred)),
+        "Precision": float(precision_score(y_true, y_pred, average=average, zero_division=0)),
+        "Recall": float(recall_score(y_true, y_pred, average=average, zero_division=0)),
+        "F1": float(f1_score(y_true, y_pred, average=average, zero_division=0)),
+        "MCC": float(matthews_corrcoef(y_true, y_pred)),
+        "Cohen_Kappa": float(cohen_kappa_score(y_true, y_pred)),
+    }
+
+    # --- ROC-AUC ---
+    try:
+        if y_proba is not None:
+            if is_binary:
+                metrics_summary["ROC_AUC"] = float(roc_auc_score(y_true, y_proba))
+            else:
+                metrics_summary["ROC_AUC"] = float(
+                    roc_auc_score(y_true, y_proba, average="weighted", multi_class="ovr")
+                )
+        else:
+            metrics_summary["ROC_AUC"] = np.nan
+    except Exception:
+        metrics_summary["ROC_AUC"] = np.nan
+
+    # ========================================================================
+    # PER-CLASS METRICS
+    # ========================================================================
+    precision_per_class = precision_score(y_true, y_pred, average=None, zero_division=0)
+    recall_per_class = recall_score(y_true, y_pred, average=None, zero_division=0)
+    f1_per_class = f1_score(y_true, y_pred, average=None, zero_division=0)
+    
+    cm = confusion_matrix(y_true, y_pred)
+    support_per_class = cm.sum(axis=1)
+
+    per_class_metrics = pd.DataFrame({
+        "Class": class_names,
+        "Precision": precision_per_class,
+        "Recall": recall_per_class,
+        "F1": f1_per_class,
+        "Support": support_per_class,
+    })
+
+    # ========================================================================
+    # CONFUSION MATRIX
+    # ========================================================================
+    cm_df = pd.DataFrame(cm, index=class_names, columns=class_names)
+
+    # ========================================================================
+    # CLASS DISTRIBUTION
+    # ========================================================================
+    class_distribution = {
+        str(cls): {
+            "count": int(support_per_class[i]),
+            "percentage": float(support_per_class[i] / len(y_test) * 100)
+        }
+        for i, cls in enumerate(class_names)
+    }
+
+    # ========================================================================
+    # PRINT SUMMARY
+    # ========================================================================
+    print("\n" + "="*70)
+    print("QSAR CLASSIFICATION MODEL EVALUATION")
+    print("="*70)
+    print(f"\nClasses: {n_classes} | Binary: {is_binary} | Averaging: {average}")
+    
+    print("\n--- AGGREGATED METRICS ---")
+    for k, v in metrics_summary.items():
+        print(f"  {k:20s}: {v:.4f}")
+
+    print("\n--- PER-CLASS METRICS ---")
+    print(per_class_metrics.to_string(index=False))
+
     if show_confusion:
-        print("\nConfusion Matrix:")
-        print(pd.DataFrame(cm, index=labels, columns=labels))
-
-        print("\nPer-class performance:")
-        for i, label in enumerate(labels):
+        print("\n--- CONFUSION MATRIX ---")
+        print(cm_df)
+        print("\n--- CLASS-WISE ACCURACY ---")
+        for i, cls in enumerate(class_names):
             class_acc = cm[i, i] / cm[i, :].sum() if cm[i, :].sum() > 0 else 0
-            print(f"  {label:<12}: {class_acc:.4f} ({cm[i, i]}/{cm[i, :].sum()})")
+            print(f"  {str(cls):<12}: {class_acc:.4f} ({cm[i, i]}/{cm[i, :].sum()})")
 
-    return metrics, cm_df, class_acc_df
+    print("="*70 + "\n")
+
+    # ========================================================================
+    # PLOTS (OPTIONAL)
+    # ========================================================================
+    figures = {}
+    
+    if plot:
+        try:
+            sns.set_style("whitegrid")
+            
+            # --- CONFUSION MATRIX PLOT ---
+            if "confusion_matrix" in plot_types:
+                fig, ax = plt.subplots(figsize=(8, 6))
+                sns.heatmap(cm_df, annot=True, fmt="d", cmap="Blues", ax=ax, cbar_kws={"label": "Count"})
+                ax.set_title("Confusion Matrix", fontsize=14, fontweight="bold")
+                ax.set_ylabel("True Label", fontsize=12)
+                ax.set_xlabel("Predicted Label", fontsize=12)
+                plt.tight_layout()
+                figures["confusion_matrix"] = fig
+                
+                if save_path:
+                    fig.savefig(f"{save_path}_confusion_matrix.png", dpi=150, bbox_inches="tight")
+                    print(f"✓ Saved: {save_path}_confusion_matrix.png")
+                plt.close()
+
+            # --- ROC-AUC CURVES ---
+            if "roc_curves" in plot_types and y_proba is not None:
+                if is_binary:
+                    fig, ax = plt.subplots(figsize=(8, 6))
+                    fpr, tpr, _ = roc_curve(y_true, y_proba)
+                    auc_score = roc_auc_score(y_true, y_proba)
+                    
+                    ax.plot(fpr, tpr, lw=2.5, label=f"ROC-AUC = {auc_score:.4f}")
+                    ax.plot([0, 1], [0, 1], "k--", lw=1, label="Random Classifier")
+                    ax.set_xlabel("False Positive Rate", fontsize=12)
+                    ax.set_ylabel("True Positive Rate", fontsize=12)
+                    ax.set_title("ROC-AUC Curve (Binary)", fontsize=14, fontweight="bold")
+                    ax.legend(loc="lower right", fontsize=11)
+                    ax.grid(True, alpha=0.3)
+                    plt.tight_layout()
+                    figures["roc_curves"] = fig
+                    
+                    if save_path:
+                        fig.savefig(f"{save_path}_roc_curve.png", dpi=150, bbox_inches="tight")
+                        print(f"✓ Saved: {save_path}_roc_curve.png")
+                    plt.close()
+                else:
+                    # Multiclass ROC-AUC
+                    fig, axes = plt.subplots(1, min(n_classes, 3), figsize=(15, 4))
+                    if n_classes <= 3:
+                        axes = [axes] if n_classes == 1 else axes
+                    
+                    y_true_bin = label_binarize(y_true, classes=np.arange(n_classes))
+                    
+                    for i in range(min(n_classes, 3)):
+                        fpr, tpr, _ = roc_curve(y_true_bin[:, i], y_proba[:, i])
+                        auc_score = roc_auc_score(y_true_bin[:, i], y_proba[:, i])
+                        
+                        axes[i].plot(fpr, tpr, lw=2.5, label=f"AUC = {auc_score:.4f}")
+                        axes[i].plot([0, 1], [0, 1], "k--", lw=1)
+                        axes[i].set_xlabel("False Positive Rate", fontsize=10)
+                        axes[i].set_ylabel("True Positive Rate", fontsize=10)
+                        axes[i].set_title(f"Class {class_names[i]}", fontsize=12, fontweight="bold")
+                        axes[i].legend(loc="lower right", fontsize=9)
+                        axes[i].grid(True, alpha=0.3)
+                    
+                    plt.suptitle("ROC-AUC Curves (One-vs-Rest)", fontsize=14, fontweight="bold", y=1.02)
+                    plt.tight_layout()
+                    figures["roc_curves"] = fig
+                    
+                    if save_path:
+                        fig.savefig(f"{save_path}_roc_curves_multiclass.png", dpi=150, bbox_inches="tight")
+                        print(f"✓ Saved: {save_path}_roc_curves_multiclass.png")
+                    plt.close()
+
+            # --- PRECISION-RECALL CURVES ---
+            if "precision_recall_curves" in plot_types and y_proba is not None:
+                if is_binary:
+                    fig, ax = plt.subplots(figsize=(8, 6))
+                    precision, recall, _ = precision_recall_curve(y_true, y_proba)
+                    pr_auc = average_precision_score(y_true, y_proba)
+                    
+                    ax.plot(recall, precision, lw=2.5, label=f"PR-AUC = {pr_auc:.4f}")
+                    ax.fill_between(recall, precision, alpha=0.2)
+                    ax.set_xlabel("Recall", fontsize=12)
+                    ax.set_ylabel("Precision", fontsize=12)
+                    ax.set_title("Precision-Recall Curve (Binary)", fontsize=14, fontweight="bold")
+                    ax.legend(loc="best", fontsize=11)
+                    ax.grid(True, alpha=0.3)
+                    ax.set_xlim([0, 1])
+                    ax.set_ylim([0, 1])
+                    plt.tight_layout()
+                    figures["precision_recall_curves"] = fig
+                    
+                    if save_path:
+                        fig.savefig(f"{save_path}_precision_recall_curve.png", dpi=150, bbox_inches="tight")
+                        print(f"✓ Saved: {save_path}_precision_recall_curve.png")
+                    plt.close()
+                else:
+                    # Multiclass precision-recall
+                    fig, axes = plt.subplots(1, min(n_classes, 3), figsize=(15, 4))
+                    if n_classes <= 3:
+                        axes = [axes] if n_classes == 1 else axes
+                    
+                    y_true_bin = label_binarize(y_true, classes=np.arange(n_classes))
+                    
+                    for i in range(min(n_classes, 3)):
+                        precision, recall, _ = precision_recall_curve(y_true_bin[:, i], y_proba[:, i])
+                        pr_auc = average_precision_score(y_true_bin[:, i], y_proba[:, i])
+                        
+                        axes[i].plot(recall, precision, lw=2.5, label=f"AUC = {pr_auc:.4f}")
+                        axes[i].fill_between(recall, precision, alpha=0.2)
+                        axes[i].set_xlabel("Recall", fontsize=10)
+                        axes[i].set_ylabel("Precision", fontsize=10)
+                        axes[i].set_title(f"Class {class_names[i]}", fontsize=12, fontweight="bold")
+                        axes[i].legend(loc="best", fontsize=9)
+                        axes[i].grid(True, alpha=0.3)
+                        axes[i].set_xlim([0, 1])
+                        axes[i].set_ylim([0, 1])
+                    
+                    plt.suptitle("Precision-Recall Curves (One-vs-Rest)", fontsize=14, fontweight="bold", y=1.02)
+                    plt.tight_layout()
+                    figures["precision_recall_curves"] = fig
+                    
+                    if save_path:
+                        fig.savefig(f"{save_path}_precision_recall_curves_multiclass.png", dpi=150, bbox_inches="tight")
+                        print(f"✓ Saved: {save_path}_precision_recall_curves_multiclass.png")
+                    plt.close()
+        
+        except Exception as e:
+            print(f"⚠ Warning: Could not generate plots: {e}")
+
+    # ========================================================================
+    # RETURN DICTIONARY
+    # ========================================================================
+    return {
+        "metrics_summary": metrics_summary,
+        "per_class_metrics": per_class_metrics,
+        "confusion_matrix_df": cm_df,
+        "confusion_matrix": cm,
+        "class_distribution": class_distribution,
+        "label_encoder": label_encoder,
+        "n_classes": n_classes,
+        "is_binary": is_binary,
+        "class_names": class_names,
+        "y_true": y_true,
+        "y_pred": y_pred,
+        "y_proba": y_proba,
+        "figures": figures,
+    }
+
 
 def check_class_imbalance(y: np.ndarray) -> Dict[str, Any]:
     """

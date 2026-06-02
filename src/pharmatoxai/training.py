@@ -201,44 +201,181 @@ def _get_regression_param_grid(model_type: str) -> Dict[str, list]:
     Returns:
         Dict[str, list]: Parameter grid for GridSearchCV
 
-        Example:
-            >>> grid = _get_regression_param_grid('xgboost')
-            >>> print(grid)
-            {'n_estimators': [50, 100, 200], 'max_depth': [3, 5, 7], 'learning_rate': [0.01, 0.1]}
+    Supported models:
+        - xgboost: n_estimators, max_depth, learning_rate, subsample, colsample_bytree, reg_lambda
+        - lgbm: n_estimators, max_depth, learning_rate, num_leaves, reg_lambda
+        - catboost: n_estimators, max_depth, learning_rate, l2_leaf_reg
+        - random_forest: n_estimators, max_depth, min_samples_leaf, max_features
+        - extra_trees: n_estimators, max_depth, min_samples_leaf, max_features
+        - gradient_boosting: n_estimators, max_depth, learning_rate, subsample
+        - decision_tree: max_depth, min_samples_leaf, criterion
+        - hist_gradient_boosting: max_iter, max_depth, learning_rate, l2_regularization
+        - svr: C, kernel, gamma, epsilon
+        - lasso: alpha
+        - elasticnet: alpha, l1_ratio
+        - ridge: alpha
+        - huber: epsilon, alpha
+        - knn: n_neighbors, weights, metric
+        - mlp: hidden_layer_sizes, alpha, learning_rate, activation
+
+    Example:
+        >>> grid = _get_regression_param_grid('xgboost')
+        >>> print(grid)
+        {
+            'n_estimators': [50, 100, 200],
+            'max_depth': [3, 5, 7],
+            'learning_rate': [0.01, 0.1, 0.2],
+            'subsample': [0.7, 0.9],
+            'colsample_bytree': [0.6, 0.8]
+        }
     """
     mt = model_type.lower()
 
+    # ===================================================================
+    # Gradient Boosting Models - High Variance, Strong Regularization
+    # ===================================================================
     if mt == "xgboost":
         return {
-            "n_estimators": [50, 100, 200],
+            "n_estimators": [50, 100, 200, 300],
             "max_depth": [3, 5, 7],
-            "learning_rate": [0.01, 0.1, 0.2],
+            "learning_rate": [0.01, 0.05, 0.1, 0.2],
+            "subsample": [0.7, 0.8, 0.9],
+            "colsample_bytree": [0.6, 0.8],
+            "reg_lambda": [0.5, 1.0, 2.0],
+            "reg_alpha": [0.0, 0.1, 0.5],
         }
+    
     if mt == "lgbm":
+        return {
+            "n_estimators": [50, 100, 200, 300],
+            "max_depth": [3, 5, 7],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "num_leaves": [15, 31, 63],
+            "reg_lambda": [0.5, 1.0, 2.0],
+            "reg_alpha": [0.0, 0.1, 0.5],
+            "min_child_samples": [20, 40],
+        }
+    
+    if mt == "catboost":
         return {
             "n_estimators": [50, 100, 200],
             "max_depth": [3, 5, 7],
-            "learning_rate": [0.01, 0.1],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "l2_leaf_reg": [1.0, 3.0, 5.0, 10.0],
+            "subsample": [0.7, 0.9],
         }
+    
+    if mt == "gradient_boosting":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [3, 5, 7],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "subsample": [0.7, 0.8, 0.9],
+            "min_samples_leaf": [20, 40],
+            "min_samples_split": [40, 60],
+        }
+    
+    if mt == "hist_gradient_boosting":
+        return {
+            "max_iter": [50, 100, 200, 300],
+            "max_depth": [3, 5, 7],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "l2_regularization": [0.5, 1.0, 2.0, 5.0],
+            "max_bins": [64, 128, 256],
+        }
+    
+    # ===================================================================
+    # Tree Ensemble Models (Random Forest, Extra Trees)
+    # ===================================================================
     if mt == "random_forest":
         return {
             "n_estimators": [50, 100, 200],
-            "max_depth": [5, 10, 15],
+            "max_depth": [5, 10, 15, None],
+            "min_samples_leaf": [10, 20, 40],
+            "min_samples_split": [20, 40, 60],
+            "max_features": [0.3, 0.5, 0.7, "sqrt", "log2"],
         }
+    
+    if mt == "extra_trees":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [5, 10, 15, None],
+            "min_samples_leaf": [10, 20, 40],
+            "min_samples_split": [20, 40, 60],
+            "max_features": [0.3, 0.5, 0.7, "sqrt", "log2"],
+        }
+    
+    if mt == "decision_tree":
+        return {
+            "max_depth": [3, 5, 7, 10, 15],
+            "min_samples_leaf": [5, 10, 20, 40],
+            "min_samples_split": [10, 20, 40],
+            "criterion": ["squared_error", "absolute_error", "friedman_mse"],
+            "splitter": ["best", "random"],
+        }
+    
+    # ===================================================================
+    # Kernel & Distance-based Models
+    # ===================================================================
     if mt == "svr":
         return {
-            "C": [0.1, 1, 10],
-            "kernel": ["rbf", "linear"],
+            "C": [0.01, 0.1, 1, 10, 100],
+            "kernel": ["rbf", "linear", "poly"],
+            "gamma": ["scale", "auto"],
+            "epsilon": [0.01, 0.1, 0.2],
+            "degree": [2, 3],  # for poly kernel
         }
+    
+    if mt == "knn":
+        return {
+            "n_neighbors": [3, 5, 7, 9, 15, 20],
+            "weights": ["uniform", "distance"],
+            "metric": ["euclidean", "manhattan", "minkowski"],
+        }
+    
+    # ===================================================================
+    # Linear & Regularized Models (Anti-Overfitting)
+    # ===================================================================
+    if mt == "ridge":
+        return {
+            "alpha": [0.001, 0.01, 0.1, 1.0, 10.0, 100.0],
+        }
+    
     if mt == "lasso":
         return {
-            "alpha": [0.001, 0.01, 0.1, 1],
+            "alpha": [0.0001, 0.001, 0.01, 0.1, 1.0],
+            "max_iter": [5000, 10000],
+            "selection": ["cyclic", "random"],
         }
+    
     if mt == "elasticnet":
         return {
-            "alpha": [0.001, 0.01, 0.1],
-            "l1_ratio": [0.25, 0.5, 0.75],
+            "alpha": [0.0001, 0.001, 0.01, 0.1],
+            "l1_ratio": [0.1, 0.3, 0.5, 0.7, 0.9],
+            "max_iter": [5000, 10000],
         }
+    
+    if mt == "huber":
+        return {
+            "epsilon": [1.15, 1.35, 1.5, 2.0],
+            "alpha": [0.0001, 0.001, 0.01, 0.1],
+            "max_iter": [500, 1000, 2000],
+        }
+    
+    # ===================================================================
+    # Neural Networks
+    # ===================================================================
+    if mt == "mlp":
+        return {
+            "hidden_layer_sizes": [(50,), (100,), (64, 32), (100, 50), (128, 64)],
+            "activation": ["relu", "tanh"],
+            "alpha": [0.0001, 0.001, 0.01],
+            "learning_rate": ["constant", "adaptive"],
+            "learning_rate_init": [0.001, 0.01],
+            "max_iter": [500, 1000, 2000],
+        }
+    
+    # Default: no tuning parameters
     return {}
 
 
@@ -246,55 +383,173 @@ def _get_classification_param_grid(model_type: str) -> Dict[str, list]:
     """Return parameter grid for classification model tuning.
 
     Returns empty dict if no tuning parameters defined for model type.
+    
     Args:
         model_type (str): Type of classification model
+        
     Returns:
         Dict[str, list]: Parameter grid for GridSearchCV
 
-        Example:
-            >>> grid = _get_classification_param_grid('xgboost')
-            >>> print(grid)
-            {'n_estimators': [50, 100, 200], 'max_depth': [3, 5, 7], 'learning_rate': [0.01, 0.1]}
+    Supported models:
+        - xgboost: n_estimators, max_depth, learning_rate, subsample, colsample_bytree, reg_lambda
+        - lgbm: n_estimators, max_depth, learning_rate, num_leaves, reg_lambda
+        - catboost: n_estimators, max_depth, learning_rate, l2_leaf_reg
+        - random_forest: n_estimators, max_depth, min_samples_leaf, max_features
+        - extra_trees: n_estimators, max_depth, min_samples_leaf, max_features
+        - gradient_boosting: n_estimators, max_depth, learning_rate, subsample
+        - decision_tree: max_depth, min_samples_leaf, criterion, splitter
+        - logistic: C, penalty, solver
+        - svc: C, kernel, gamma
+        - mlp: hidden_layer_sizes, alpha, learning_rate, activation
+        - lda: shrinkage, solver
+        - qda: reg_covar
+
+    Example:
+        >>> grid = _get_classification_param_grid('xgboost')
+        >>> print(grid)
+        {
+            'n_estimators': [50, 100, 200],
+            'max_depth': [3, 5, 7],
+            'learning_rate': [0.01, 0.1, 0.2],
+            'subsample': [0.7, 0.9],
+            'colsample_bytree': [0.6, 0.8],
+            'reg_lambda': [0.5, 2.0]
+        }
     """
     mt = model_type.lower()
 
+    # ===================================================================
+    # Gradient Boosting Models - High Variance, Strong Regularization
+    # ===================================================================
     if mt == "xgboost":
         return {
-            "n_estimators": [50, 100, 200],
+            "n_estimators": [50, 100, 200, 300],
             "max_depth": [3, 5, 7],
-            "learning_rate": [0.01, 0.1, 0.2],
+            "learning_rate": [0.01, 0.05, 0.1, 0.2],
+            "subsample": [0.7, 0.8, 0.9],
+            "colsample_bytree": [0.6, 0.8],
+            "reg_lambda": [0.5, 1.0, 2.0],
+            "reg_alpha": [0.0, 0.1, 0.5],
         }
+    
     if mt == "lgbm":
         return {
+            "n_estimators": [50, 100, 200, 300],
+            "max_depth": [3, 5, 7],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "num_leaves": [15, 31, 63],
+            "reg_lambda": [0.5, 1.0, 2.0],
+            "reg_alpha": [0.0, 0.1, 0.5],
+            "min_child_samples": [20, 40],
+        }
+    
+    if mt == "catboost":
+        return {
             "n_estimators": [50, 100, 200],
             "max_depth": [3, 5, 7],
-            "learning_rate": [0.01, 0.1],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "l2_leaf_reg": [1.0, 3.0, 5.0, 10.0],
+            "subsample": [0.7, 0.9],
         }
-    if mt == "random_forest":
-        return {
-            "n_estimators": [50, 100, 200],
-            "max_depth": [5, 10, 15],
-        }
-    if mt == "extra_trees":
-        return {
-            "n_estimators": [50, 100, 200],
-            "max_depth": [5, 10, 15],
-        }
+    
     if mt == "gradient_boosting":
         return {
             "n_estimators": [50, 100, 200],
             "max_depth": [3, 5, 7],
-            "learning_rate": [0.01, 0.1],
+            "learning_rate": [0.01, 0.05, 0.1],
+            "subsample": [0.7, 0.8, 0.9],
+            "min_samples_leaf": [20, 40],
+            "min_samples_split": [40, 60],
         }
+    
+    # ===================================================================
+    # Tree Ensemble Models (Random Forest, Extra Trees)
+    # ===================================================================
+    if mt == "random_forest":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [5, 10, 15, None],
+            "min_samples_leaf": [10, 20, 40],
+            "min_samples_split": [20, 40, 60],
+            "max_features": [0.3, 0.5, 0.7, "sqrt", "log2"],
+        }
+    
+    if mt == "extra_trees":
+        return {
+            "n_estimators": [50, 100, 200],
+            "max_depth": [5, 10, 15, None],
+            "min_samples_leaf": [10, 20, 40],
+            "min_samples_split": [20, 40, 60],
+            "max_features": [0.3, 0.5, 0.7, "sqrt", "log2"],
+        }
+    
+    if mt == "decision_tree":
+        return {
+            "max_depth": [3, 5, 7, 10, 15],
+            "min_samples_leaf": [5, 10, 20, 40],
+            "min_samples_split": [10, 20, 40],
+            "criterion": ["gini", "entropy"],
+            "splitter": ["best", "random"],
+        }
+    
+    # ===================================================================
+    # Linear & Regularized Models
+    # ===================================================================
     if mt == "logistic":
         return {
-            "C": [0.1, 1, 10],
+            "C": [0.01, 0.1, 1, 10, 100],
+            "penalty": ["l1", "l2"],
+            "solver": ["liblinear", "saga"],
+            "max_iter": [1000, 5000],
         }
-    if mt == "svc":
+    
+    if mt in {"svm", "svc"}:
         return {
-            "C": [0.1, 1, 10],
-            "kernel": ["rbf", "linear"],
+            "C": [0.01, 0.1, 1, 10, 100],
+            "kernel": ["rbf", "linear", "poly"],
+            "gamma": ["scale", "auto"],
+            "degree": [2, 3],  # for poly kernel
         }
+    
+    # ===================================================================
+    # Neural Networks
+    # ===================================================================
+    if mt == "mlp":
+        return {
+            "hidden_layer_sizes": [(50,), (100,), (64, 32), (100, 50)],
+            "activation": ["relu", "tanh"],
+            "alpha": [0.0001, 0.001, 0.01],
+            "learning_rate": ["constant", "adaptive"],
+            "learning_rate_init": [0.001, 0.01],
+            "max_iter": [500, 1000, 2000],
+        }
+    
+    # ===================================================================
+    # Probabilistic & Discriminant Models (Limited tuning)
+    # ===================================================================
+    if mt == "naive_bayes":
+        # GaussianNB has no hyperparameters to tune
+        return {}
+    
+    if mt == "lda":
+        return {
+            "shrinkage": [None, "auto", 0.1, 0.5],
+            "solver": ["svd", "lsqr", "eigen"],
+        }
+    
+    if mt == "qda":
+        return {
+            "reg_covar": [0.0, 0.001, 0.01, 0.1],
+        }
+    
+    if mt == "knn":
+        return {
+            "n_neighbors": [3, 5, 7, 9, 15, 20],
+            "weights": ["uniform", "distance"],
+            "metric": ["euclidean", "manhattan", "minkowski"],
+        }
+    
+    # Default: no tuning parameters
     return {}
 
 
@@ -656,6 +911,18 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int, regulariza
         )
         return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
+    elif mt == "hist_gradient_boosting":
+        from sklearn.ensemble import HistGradientBoostingClassifier
+        model = HistGradientBoostingClassifier(
+            max_iter=100,
+            max_depth=5,
+            learning_rate=0.1,
+            l2_regularization=2.0,
+            max_bins=256,
+            random_state=random_state,
+        )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
+
     # --- Linear / Kernel models ---
     elif mt == "logistic":
         from sklearn.linear_model import LogisticRegression
@@ -702,7 +969,43 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int, regulariza
 
     elif mt == "qda":
         from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
-        return QuadraticDiscriminantAnalysis()
+        return QuadraticDiscriminantAnalysis(reg_covar=0.01)
+
+    # --- Ridge / Lasso / ElasticNet (as classifiers) ---
+    elif mt == "ridge":
+        from sklearn.linear_model import RidgeClassifier
+        model = RidgeClassifier(
+            alpha=1.0,
+            random_state=random_state,
+        )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
+
+    elif mt == "lasso":
+        # Lasso doesn't have a classifier variant; use LogisticRegression with L1
+        from sklearn.linear_model import LogisticRegression
+        model = LogisticRegression(
+            penalty="l1",
+            solver="saga",
+            C=1.0,
+            max_iter=5000,
+            random_state=random_state,
+            n_jobs=n_jobs,
+        )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
+
+    elif mt == "elasticnet":
+        # ElasticNet doesn't have a classifier variant; use SGDClassifier with elasticnet
+        from sklearn.linear_model import SGDClassifier
+        model = SGDClassifier(
+            loss="log_loss",  # logistic regression
+            penalty="elasticnet",
+            alpha=0.0001,
+            l1_ratio=0.5,
+            max_iter=1000,
+            random_state=random_state,
+            n_jobs=n_jobs,
+        )
+        return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
     else:
         raise ValueError(f"Unknown classifier: {model_type}")
@@ -716,7 +1019,27 @@ def _needs_scaling_regression(model_type: str) -> bool:
 
 def _needs_scaling_classification(model_type: str) -> bool:
     """Same idea as regression."""
-    return model_type.lower() in {"logistic", "svc"}
+    return model_type.lower() in {"logistic", "svc", "ridge", "lasso", "elasticnet"}
+
+
+def _supports_classification_rfe(model_type: str) -> bool:
+    """
+    Check if a classifier model supports RFE natively (has feature_importances_ or coef_).
+    
+    Models that DON'T support RFE out-of-the-box:
+    - svc/svm: No feature_importances_ (would need permutation_importance)
+    - knn: No feature_importances_ (neighbor-based, no feature attribution)
+    - mlp: Has coef_ but RFE sometimes fails with it
+    - naive_bayes: No feature_importances_ (probabilistic)
+    
+    Returns:
+        bool: True if model supports RFE, False otherwise
+    """
+    mt = model_type.lower()
+    unsupported_for_rfe = {
+        "svc", "svm", "knn", "mlp", "naive_bayes",
+    }
+    return mt not in unsupported_for_rfe
 
 
 def _select_scaler(X: pd.DataFrame):
@@ -1938,9 +2261,9 @@ def cross_validate_classification_model(
     return_train_score: bool = True,
     verbose: int = 1,
     return_estimator: bool = True,
-) -> Dict[str, pd.DataFrame]:
+) -> Dict[str, Any]:
     """
-    Cross-validate a QSAR classification model and return detailed metrics.
+    Cross-validate a QSAR classification model and return detailed metrics including per-class metrics.
 
     Args:
         model: Trained classifier (pipeline, XGBClassifier, etc.)
@@ -1953,7 +2276,8 @@ def cross_validate_classification_model(
         return_estimator: Return fitted estimators per fold
 
     Returns:
-        Dict with 'summary', 'detailed' (per-metric DataFrames), and 'cv_objects'.
+        Dict with 'summary', 'detailed' (per-metric DataFrames), 'cv_objects', 
+        'label_encoder', 'n_classes', and 'per_class_metrics'.
     """
 
     import time
@@ -1963,11 +2287,19 @@ def cross_validate_classification_model(
 
     # --- Encode labels if necessary ---
     y = pd.Series(y)
+    le = None
+    class_names = None
+    
     if y.dtype.kind in {"O", "U"} or str(y.dtype).startswith("category"):
         le = LabelEncoder()
         y_fit = le.fit_transform(y.values)
+        class_names = le.classes_
     else:
         y_fit = y.values
+        class_names = np.unique(y_fit)
+    
+    n_classes = len(class_names)
+    is_binary = n_classes == 2
 
     # --- Scoring dictionary ---
     scoring = {
@@ -2032,16 +2364,85 @@ def cross_validate_classification_model(
         ]
     })
 
+    # --- Intentar calcular métricas por clase usando fold estimators (QSAR enhancement) ---
+    per_class_metrics = {}
+    try:
+        if return_estimator and "estimator" in cv_results:
+            from sklearn.metrics import precision_score, recall_score, f1_score
+            
+            fold_estimators = cv_results["estimator"]
+            
+            # Listas para acumular métricas por clase por fold
+            precision_per_class_all_folds = []
+            recall_per_class_all_folds = []
+            f1_per_class_all_folds = []
+            
+            # Iterar sobre folds para calcular métricas por clase
+            skf = StratifiedKFold(n_splits=cv.get_n_splits(), shuffle=kfold_shuffle, random_state=42)
+            fold_idx = 0
+            
+            for train_idx, test_idx in skf.split(X, y_fit):
+                X_test, y_test = X.iloc[test_idx], y_fit[test_idx]
+                estimator = fold_estimators[fold_idx]
+                y_pred = estimator.predict(X_test)
+                
+                precision_pc = precision_score(y_test, y_pred, average=None, zero_division=0)
+                recall_pc = recall_score(y_test, y_pred, average=None, zero_division=0)
+                f1_pc = f1_score(y_test, y_pred, average=None, zero_division=0)
+                
+                precision_per_class_all_folds.append(precision_pc)
+                recall_per_class_all_folds.append(recall_pc)
+                f1_per_class_all_folds.append(f1_pc)
+                
+                fold_idx += 1
+            
+            # Calcular promedios por clase
+            precision_per_class_all_folds = np.array(precision_per_class_all_folds)
+            recall_per_class_all_folds = np.array(recall_per_class_all_folds)
+            f1_per_class_all_folds = np.array(f1_per_class_all_folds)
+            
+            per_class_metrics = {
+                "precision_per_class": [float(p) for p in precision_per_class_all_folds.mean(axis=0)],
+                "recall_per_class": [float(r) for r in recall_per_class_all_folds.mean(axis=0)],
+                "f1_per_class": [float(f) for f in f1_per_class_all_folds.mean(axis=0)],
+                "precision_per_class_std": [float(p) for p in precision_per_class_all_folds.std(axis=0)],
+                "recall_per_class_std": [float(r) for r in recall_per_class_all_folds.std(axis=0)],
+                "f1_per_class_std": [float(f) for f in f1_per_class_all_folds.std(axis=0)],
+            }
+    except Exception:
+        pass  # Fallback: mantener vacío si algo falla
+
     print("=== QSAR Classification Cross-Validation Summary ===")
+    print(f"Classes: {n_classes} | Binary: {is_binary}")
     print(f"Mean Accuracy: {results['accuracy']['test_score'].mean():.4f}")
+    print(f"Balanced Accuracy: {results['balanced_accuracy']['test_score'].mean():.4f}")
     print(f"Weighted F1: {results['f1_weighted']['test_score'].mean():.4f}")
     print(f"ROC-AUC (OvR): {results['roc_auc_ovr']['test_score'].mean():.4f}")
     print(f"Overfitting gap (Accuracy): {summary['Overfitting(Gap)'][0]:.4f}")
+    
+    # Print per-class metrics if available
+    if per_class_metrics:
+        print("\n--- Per-Class Metrics (Mean ± Std) ---")
+        class_labels = list(class_names) if class_names is not None else list(range(n_classes))
+        for i, class_label in enumerate(class_labels):
+            if i < len(per_class_metrics.get("precision_per_class", [])):
+                prec = per_class_metrics["precision_per_class"][i]
+                prec_std = per_class_metrics.get("precision_per_class_std", [0]*n_classes)[i]
+                rec = per_class_metrics["recall_per_class"][i]
+                rec_std = per_class_metrics.get("recall_per_class_std", [0]*n_classes)[i]
+                f1 = per_class_metrics["f1_per_class"][i]
+                f1_std = per_class_metrics.get("f1_per_class_std", [0]*n_classes)[i]
+                print(f"  Class {class_label}: Prec={prec:.4f}±{prec_std:.4f} | Rec={rec:.4f}±{rec_std:.4f} | F1={f1:.4f}±{f1_std:.4f}")
 
     return {
         "summary": summary,
         "detailed": results,
         "cv_objects": cv_results,
+        "label_encoder": le,
+        "n_classes": n_classes,
+        "class_names": class_names,
+        "is_binary": is_binary,
+        "per_class_metrics": per_class_metrics,
     }
 
 
@@ -2623,26 +3024,40 @@ def train_qsar_classification(
     y: pd.Series,
     model_type: str = "xgboost", # 'xgboost', 'lgbm', 'random_forest', 'elasticnet', 'svc'
     *,
-    tune: bool = True,
-    cv: int = 5,
-    cv_repeats: int = 1,
-    run_rfe: bool = False,
-    rfe_min_features: int | None = None,
-    rfe_use_stability: bool = False,
-    scoring: str | None = None,
+    tune: bool = True, # Whether to perform hyperparameter tuning with GridSearchCV
+    cv: int = 5, # Number of CV folds,the greater the better but more time consuming. For quick tests, use cv=3.
+    cv_repeats: int = 1, # Number of CV repeats (for RepeatedStratifiedKFold)
+    cv_shuffle: bool = True, # Whether to shuffle data before CV splitting
+    run_rfe: bool = False, # Whether to run RFE feature selection before training (QSAR-specific)
+    rfe_min_features: int | None = None, # Minimum features for RFE (if run_rfe=True)
+    rfe_use_stability: bool = False, # Whether to use stability selection in RFE (QSAR-specific)
+    rfe_max_features: int | None = None, # Maximum features for RFE (if run_rfe=True)
+    rfe_step: float = 0.1, # Step size for RFE (fraction of features to remove each iteration)
+    scoring: str | None = None, # Scoring metric for CV (default: 'roc_auc' for binary, 'roc_auc_ovr_weighted' for multiclass)
     n_jobs: int = -1,
     random_state: int = 42,
     regularization_strength: float | None = None,  # opcional: multiplier para regularización (mejora CV)
-    balance_classes: bool = True,
-    use_smote: bool = False,
-    class_weight: str | dict | None = "balanced",
-    impute_nan: str | None = None,
-    early_stopping_rounds: int | None = None,
+    balance_classes: bool = True, # Si True, se aplicará class_weight='balanced' para manejar clases desbalanceadas
+    use_smote: bool = False, # if True, apply SMOTE oversampling within the pipeline to handle class imbalance (alternative to class_weight) can be used together for very imbalanced datasets
+    class_weight: str | dict | None = "balanced", # Class weight strategy for models that support it (e.g., 'balanced', 'balanced_subsample', or dict of class weights)
+    impute_nan: str | None = None, # Strategy for handling NaN values in features ('median', 'mean', 'drop', or None)
+    early_stopping_rounds: int | None = None, # For tree-based models, number of rounds for early stopping based on validation set
     verbose: bool = True,
 ):
     """
     Train and cross-validate a QSAR classification model (stable RFE version).
     Handles SMOTE, external RFE, class weights, and CV metrics.
+
+    Example usage:
+        Minimal training with default settings:
+        >>> results = train_qsar_classification(X, y)
+
+        With RFE and SMOTE:
+        >>> results = train_qsar_classification(X, y, run_rfe=True, use_smote=True)
+
+        With hyperparameter tuning and early stopping:
+        >>> results = train_qsar_classification(X, y, tune=True, early_stopping_rounds=10)
+
     """
 
     import time
@@ -2696,25 +3111,29 @@ def train_qsar_classification(
     # --- Optional RFE outside pipeline ---
     rfe_metadata = {}
     if run_rfe:
-        print("⚙Running RFE feature selection before pipeline training...")
-        Xc, selected_features, rfe_min_feat, rfe_max_feat, rfe_target_n = _apply_classification_rfe(
-            Xc,
-            y_fit,
-            estimator=estimator,
-            rfe_step=0.1,
-            rfe_min_features=rfe_min_features,
-            max_features_cap=None,
-            random_state=random_state,
-            use_stability=rfe_use_stability,
-            manage_nan=impute_nan or "median",
-        )
-        rfe_metadata = {
-            "min_features": rfe_min_feat,
-            "max_features": rfe_max_feat,
-            "target_n": rfe_target_n,
-            "n_selected": len(selected_features),
-        }
-        print(f"RFE selected {Xc.shape[1]} features.")
+        if not _supports_classification_rfe(model_type):
+            print(f"⚠ RFE requested but {model_type.upper()} does not support automatic feature importance ranking.")
+            print("  Skipping RFE. To use RFE with this model, consider: xgboost, lgbm, random_forest, logistic, etc.")
+        else:
+            print("⚙Running RFE feature selection before pipeline training...")
+            Xc, selected_features, rfe_min_feat, rfe_max_feat, rfe_target_n = _apply_classification_rfe(
+                Xc,
+                y_fit,
+                estimator=estimator,
+                rfe_step=rfe_step,
+                rfe_min_features=rfe_min_features,
+                max_features_cap=rfe_max_features,
+                random_state=random_state,
+                use_stability=rfe_use_stability,
+                manage_nan=impute_nan or "median",
+            )
+            rfe_metadata = {
+                "min_features": rfe_min_feat,
+                "max_features": rfe_max_feat,
+                "target_n": rfe_target_n,
+                "n_selected": len(selected_features),
+            }
+            print(f"RFE selected {Xc.shape[1]} features.")
 
     # --- Build pipeline ---
     variance_threshold = 0.01
@@ -2737,7 +3156,7 @@ def train_qsar_classification(
         from sklearn.model_selection import RepeatedStratifiedKFold
         cv_obj = RepeatedStratifiedKFold(n_splits=cv, n_repeats=cv_repeats, random_state=random_state)
     else:
-        cv_obj = StratifiedKFold(n_splits=cv, shuffle=True, random_state=random_state)
+        cv_obj = StratifiedKFold(n_splits=cv, shuffle=cv_shuffle, random_state=random_state)
 
     if tune and grid:
         param_grid = {f"classifier__{k}": v for k, v in grid.items()}
@@ -2766,6 +3185,7 @@ def train_qsar_classification(
         pipe.fit(Xc, y_fit)
 
     # --- Cross-validation metrics ---
+
     scoring_dict = {
         "accuracy": "accuracy",
         "balanced_accuracy": "balanced_accuracy",
@@ -2832,6 +3252,23 @@ def train_qsar_classification(
             )
         ),
     }
+
+    # --- Intentar agregar métricas por clase (QSAR enhancement) ---
+    try:
+        precision_per_class = sklearn.metrics.precision_score(
+            y_fit, y_pred, average=None, zero_division=0
+        )
+        recall_per_class = sklearn.metrics.recall_score(
+            y_fit, y_pred, average=None, zero_division=0
+        )
+        f1_per_class = sklearn.metrics.f1_score(
+            y_fit, y_pred, average=None, zero_division=0
+        )
+        performance["precision_per_class"] = [float(p) for p in precision_per_class]
+        performance["recall_per_class"] = [float(r) for r in recall_per_class]
+        performance["f1_per_class"] = [float(f) for f in f1_per_class]
+    except Exception:
+        pass  # Fallback: mantener solo métricas agregadas si algo falla
 
     if hasattr(fitted_model, "predict_proba"):
         y_proba = fitted_model.predict_proba(Xc)
@@ -2914,3 +3351,446 @@ def train_qsar_classification(
     }
 
     return artifact
+
+
+def refine_classification_model(
+    X: pd.DataFrame,
+    y: pd.Series,
+    model_type: str,
+    X_train: pd.DataFrame | None = None,
+    y_train: pd.Series | None = None,
+    cv: int = 5,
+    scoring: str | None = None,
+    n_jobs: int = -1,
+    random_state: int = 42,
+    verbose: bool = True,
+    search_type: str = "grid",
+    n_iter: int = 20,
+) -> Dict[str, Any]:
+    """
+    Refine/tune hyperparameters of an already-trained classification model.
+    
+    Use this after you've identified your best model to explore a finer grid
+    of hyperparameters using GridSearchCV or RandomizedSearchCV.
+    
+    Args:
+        X: Full feature matrix (or training features if X_train provided)
+        y: Full target vector (or training target if y_train provided)
+        model_type: Model type ('xgboost', 'lgbm', 'random_forest', etc.)
+        X_train: Optional separate training features (for hold-out test set)
+        y_train: Optional separate training target
+        cv: Number of CV folds
+        scoring: Scoring metric ('roc_auc', 'accuracy', etc.)
+        n_jobs: Number of parallel jobs
+        random_state: Random seed
+        verbose: Print progress
+        search_type: 'grid' or 'random'
+        n_iter: Number of iterations for RandomizedSearchCV
+    
+    Returns:
+        Dictionary with keys:
+            - 'model': Fitted model with best hyperparameters
+            - 'best_params': Best hyperparameters found
+            - 'best_score': Best cross-validation score
+            - 'grid_results': Full GridSearchCV results
+            - 'cv_scores': Cross-validation scores
+            
+    Example:
+        >>> best_model = trained_models['lgbm']
+        >>> refinement = refine_classification_model(
+        ...     X=X_train, y=y_train, model_type='lgbm',
+        ...     cv=5, search_type='grid'
+        ... )
+        >>> print(f"Best params: {refinement['best_params']}")
+        >>> print(f"Best score: {refinement['best_score']:.4f}")
+    """
+    import pandas as pd
+    import numpy as np
+    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, StratifiedKFold, cross_validate
+    from sklearn.preprocessing import LabelEncoder
+    
+    if verbose:
+        print("=" * 70)
+        print(f"HYPERPARAMETER REFINEMENT - {model_type.upper()}")
+        print("=" * 70)
+    
+    # Use provided train/test split, or use full data
+    if X_train is not None and y_train is not None:
+        X_tune = X_train
+        y_tune = y_train
+        if verbose:
+            print(f"Using provided training set: {X_tune.shape}")
+    else:
+        X_tune = X
+        y_tune = y
+        if verbose:
+            print(f"Using full dataset for tuning: {X_tune.shape}")
+    
+    # Clean target
+    y_tune = pd.Series(y_tune)
+    mask = y_tune.notna()
+    X_tune = X_tune.loc[mask]
+    y_tune = y_tune.loc[mask]
+    
+    # Encode labels
+    le = LabelEncoder()
+    y_fit = le.fit_transform(y_tune)
+    n_classes = len(np.unique(y_fit))
+    
+    # Determine scoring if not provided
+    if scoring is None:
+        scoring = "roc_auc" if n_classes == 2 else "roc_auc_ovr_weighted"
+    
+    if verbose:
+        print(f"Classes: {n_classes} | Scoring: {scoring}")
+        print(f"Search type: {search_type.upper()}")
+    
+    # Create base estimator
+    base_model = _make_classifier(model_type, random_state, n_jobs)
+    
+    # Get parameter grid
+    param_grid = _get_classification_param_grid(model_type)
+    
+    if not param_grid:
+        if verbose:
+            print(f"⚠ No tuning parameters available for {model_type}")
+        return {
+            "model": base_model,
+            "best_params": {},
+            "best_score": None,
+            "grid_results": None,
+            "cv_scores": None,
+        }
+    
+    # Set up CV strategy
+    cv_obj = StratifiedKFold(n_splits=cv, shuffle=True, random_state=random_state)
+    
+    if verbose:
+        print(f"Parameter grid size: {np.prod([len(v) for v in param_grid.values()])}")
+        print()
+    
+    # Run search
+    if search_type.lower() == "grid":
+        searcher = GridSearchCV(
+            base_model,
+            param_grid=param_grid,
+            scoring=scoring,
+            cv=cv_obj,
+            n_jobs=n_jobs,
+            verbose=(2 if verbose else 0),
+        )
+    else:  # random search
+        searcher = RandomizedSearchCV(
+            base_model,
+            param_distributions=param_grid,
+            n_iter=n_iter,
+            scoring=scoring,
+            cv=cv_obj,
+            n_jobs=n_jobs,
+            random_state=random_state,
+            verbose=(2 if verbose else 0),
+        )
+    
+    # Fit
+    if verbose:
+        print(f"Fitting {search_type} search...")
+    searcher.fit(X_tune, y_fit)
+    
+    # Get results
+    best_model = searcher.best_estimator_
+    best_params = searcher.best_params_
+    best_score = searcher.best_score_
+    
+    if verbose:
+        print()
+        print("=" * 70)
+        print(f"REFINEMENT RESULTS - {model_type.upper()}")
+        print("=" * 70)
+        print(f"✓ Best CV Score: {best_score:.4f}")
+        print("✓ Best Hyperparameters:")
+        for param, value in sorted(best_params.items()):
+            print(f"  - {param}: {value}")
+    
+    # Cross-validate the refined model
+    scoring_dict = {
+        "accuracy": "accuracy",
+        "balanced_accuracy": "balanced_accuracy",
+        "precision_weighted": "precision_weighted",
+        "recall_weighted": "recall_weighted",
+        "f1_weighted": "f1_weighted",
+        "roc_auc": "roc_auc_ovr_weighted",
+    }
+    
+    cv_results = cross_validate(
+        best_model,
+        X_tune,
+        y_fit,
+        cv=cv_obj,
+        scoring=scoring_dict,
+        n_jobs=n_jobs,
+    )
+    
+    if verbose:
+        print()
+        print("Full CV Scores:")
+        for metric, scores in cv_results.items():
+            if metric.startswith("test_"):
+                metric_name = metric.replace("test_", "")
+                print(f"  {metric_name}: {scores.mean():.4f} ± {scores.std():.4f}")
+        print("=" * 70)
+    
+    return {
+        "model": best_model,
+        "best_params": best_params,
+        "best_score": best_score,
+        "grid_results": searcher.cv_results_,
+        "cv_scores": cv_results,
+        "search_type": search_type,
+        "n_candidates": len(searcher.cv_results_["params"]) if hasattr(searcher, "cv_results_") else None,
+    }
+
+
+def refine_pretrained_model(
+    pretrained_model,
+    X: pd.DataFrame,
+    y: pd.Series,
+    cv: int = 5,
+    scoring: str | None = None,
+    n_jobs: int = -1,
+    random_state: int = 42,
+    verbose: bool = True,
+    search_type: str = "random",
+    n_iter: int = 20,
+) -> Dict[str, Any]:
+    """
+    Refine/tune hyperparameters of a PRETRAINED classification model using GridSearchCV or RandomizedSearchCV.
+    
+    This is faster than refine_classification_model() because it starts from an already-fitted model
+    instead of creating a new one. Use this when you already have a trained model and just want to
+    optimize its hyperparameters.
+    
+    Args:
+        pretrained_model: Already-trained sklearn-compatible classifier (e.g., from Pipeline)
+        X: Feature matrix for tuning
+        y: Target vector for tuning
+        cv: Number of CV folds
+        scoring: Scoring metric ('roc_auc', 'accuracy', etc.)
+        n_jobs: Number of parallel jobs
+        random_state: Random seed
+        verbose: Print progress
+        search_type: 'grid' or 'random'
+        n_iter: Number of iterations for RandomizedSearchCV
+    
+    Returns:
+        Dictionary with keys:
+            - 'model': Best fitted model with refined hyperparameters
+            - 'best_params': Best hyperparameters found
+            - 'best_score': Best cross-validation score
+            - 'cv_scores': Cross-validation scores
+            - 'improvement': Percentage improvement over original model
+            
+    Example:
+        >>> # After training and identifying best_model
+        >>> refinement = refine_pretrained_model(
+        ...     pretrained_model=best_model,
+        ...     X=X_train,
+        ...     y=y_train,
+        ...     search_type="random",
+        ...     n_iter=20,
+        ... )
+        >>> refined_model = refinement["model"]
+    """
+    import pandas as pd
+    import numpy as np
+    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, StratifiedKFold, cross_validate
+    from sklearn.preprocessing import LabelEncoder
+    
+    if verbose:
+        print("=" * 70)
+        print("TUNING PRETRAINED MODEL")
+        print("=" * 70)
+    
+    # Clean data
+    y = pd.Series(y)
+    mask = y.notna()
+    X = X.loc[mask]
+    y = y.loc[mask]
+    
+    # Encode labels
+    le = LabelEncoder()
+    y_fit = le.fit_transform(y)
+    n_classes = len(np.unique(y_fit))
+    
+    # Determine scoring
+    if scoring is None:
+        scoring = "roc_auc" if n_classes == 2 else "roc_auc_ovr_weighted"
+    
+    if verbose:
+        print(f"Data shape: {X.shape}")
+        print(f"Classes: {n_classes} | Scoring: {scoring}")
+        msg = f"Search type: {search_type.upper()} (n_iter={n_iter})" if search_type == "random" else "Search type: GRID"
+        print(msg)
+    
+    # Get current model parameters
+    current_params = pretrained_model.get_params()
+    if verbose:
+        print(f"Current model: {type(pretrained_model).__name__}")
+        print(f"Current params: {len(current_params)} total parameters")
+    
+    # Extract base estimator params that can be tuned
+    # For Pipeline, we need to get params from the final estimator
+    base_model_name = None
+    if hasattr(pretrained_model, "named_steps"):
+        # Pipeline - get the last step
+        steps = list(pretrained_model.named_steps.keys())
+        base_model_name = steps[-1]
+        base_model = pretrained_model.named_steps[base_model_name]
+        if verbose:
+            print(f"Pipeline detected. Base model: {base_model_name}")
+    else:
+        # Single estimator
+        base_model = pretrained_model
+        base_model_name = type(base_model).__name__.lower()
+    
+    # Detect model type to get parameter grid
+    model_type_map = {
+        "xgbclassifier": "xgboost",
+        "lgbmclassifier": "lgbm",
+        "catboostclassifier": "catboost",
+        "randomforestclassifier": "random_forest",
+        "extratreesclassifier": "extra_trees",
+        "gradientboostingclassifier": "gradient_boosting",
+        "decisiontreeclassifier": "decision_tree",
+        "logisticregression": "logistic",
+        "svc": "svc",
+        "kneighborsclassifier": "knn",
+        "mlpclassifier": "mlp",
+        "lda": "lda",
+        "qda": "qda",
+        "ridgeclassifier": "ridge",
+        "histgradientboostingclassifier": "hist_gradient_boosting",
+    }
+    
+    model_type = model_type_map.get(base_model_name.lower(), None)
+    if model_type is None:
+        if verbose:
+            print(f"⚠ Could not auto-detect model type: {base_model_name}")
+            print("Using empty parameter grid - please specify model_type explicitly")
+        param_grid = {}
+    else:
+        if verbose:
+            print(f"Detected model type: {model_type}")
+        param_grid = _get_classification_param_grid(model_type)
+    
+    if not param_grid:
+        if verbose:
+            print("⚠ No tuning parameters available for this model type")
+        return {
+            "model": pretrained_model,
+            "best_params": {},
+            "best_score": None,
+            "cv_scores": None,
+            "improvement": 0.0,
+        }
+    
+    # Set up CV
+    cv_obj = StratifiedKFold(n_splits=cv, shuffle=True, random_state=random_state)
+    
+    if verbose:
+        print(f"Parameter grid: {len(param_grid)} parameters")
+        n_combinations = np.prod([len(v) for v in param_grid.values()])
+        print(f"Total combinations: {n_combinations:,}")
+        print()
+    
+    # Get baseline score of current model
+    baseline_scores = cross_validate(
+        pretrained_model,
+        X,
+        y_fit,
+        cv=cv_obj,
+        scoring=scoring,
+    )
+    baseline_score = baseline_scores["test_score"].mean()
+    if verbose:
+        print(f"Current model baseline score: {baseline_score:.4f}")
+        print(f"Running {search_type.upper()} search...")
+        print()
+    
+    # Prepare param grid with pipeline prefix if needed
+    if hasattr(pretrained_model, "named_steps"):
+        param_grid = {f"{base_model_name}__{k}": v for k, v in param_grid.items()}
+    
+    # Run search
+    if search_type.lower() == "grid":
+        searcher = GridSearchCV(
+            pretrained_model,
+            param_grid=param_grid,
+            scoring=scoring,
+            cv=cv_obj,
+            n_jobs=n_jobs,
+            verbose=(2 if verbose else 0),
+        )
+    else:  # random
+        searcher = RandomizedSearchCV(
+            pretrained_model,
+            param_distributions=param_grid,
+            n_iter=n_iter,
+            scoring=scoring,
+            cv=cv_obj,
+            n_jobs=n_jobs,
+            random_state=random_state,
+            verbose=(2 if verbose else 0),
+        )
+    
+    # Fit
+    searcher.fit(X, y_fit)
+    
+    # Results
+    best_model = searcher.best_estimator_
+    best_params = searcher.best_params_
+    best_score = searcher.best_score_
+    improvement = ((best_score - baseline_score) / baseline_score) * 100
+    
+    if verbose:
+        print()
+        print("=" * 70)
+        print("TUNING RESULTS")
+        print("=" * 70)
+        print(f"Baseline score:     {baseline_score:.4f}")
+        print(f"Best score found:   {best_score:.4f}")
+        print(f"Improvement:        {improvement:+.2f}%")
+        if best_params:
+            print("\nBest Hyperparameters:")
+            for param, value in sorted(best_params.items()):
+                print(f"  - {param}: {value}")
+        print("=" * 70)
+    
+    # Full CV scores
+    scoring_dict = {
+        "accuracy": "accuracy",
+        "balanced_accuracy": "balanced_accuracy",
+        "precision_weighted": "precision_weighted",
+        "recall_weighted": "recall_weighted",
+        "f1_weighted": "f1_weighted",
+        "roc_auc": "roc_auc_ovr_weighted",
+    }
+    
+    cv_results = cross_validate(
+        best_model,
+        X,
+        y_fit,
+        cv=cv_obj,
+        scoring=scoring_dict,
+        n_jobs=n_jobs,
+    )
+    
+    return {
+        "model": best_model,
+        "best_params": best_params,
+        "best_score": best_score,
+        "baseline_score": baseline_score,
+        "improvement": improvement,
+        "cv_scores": cv_results,
+        "search_type": search_type,
+        "n_candidates": len(searcher.cv_results_["params"]) if hasattr(searcher, "cv_results_") else None,
+    }

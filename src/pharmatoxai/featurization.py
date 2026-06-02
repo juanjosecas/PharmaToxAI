@@ -467,47 +467,62 @@ def calculate_mordred_dataframe(
         df: pd.DataFrame,
         smiles_col: str = "SMILES",
         include_3d: bool = False,
-        nproc: int = 2,
+        nproc: int = 1,  # Changed default from 2 to 1 for stability
 ) -> pd.DataFrame:
+    """
+    Calculate Mordred descriptors for all valid SMILES in a dataframe.
+    
+    Note: nproc defaults to 1 (single-threaded) for stability.
+          Set to >1 for parallelization if needed, but be aware of potential issues.
+    """
     import time
     from rdkit import Chem
     from mordred import Calculator, descriptors
 
     start_time = time.time()
 
-    # 1. Crear mols manteniendo el índice original del DataFrame
-    # Esto es clave para no perder la relación fila-molécula
+    # 1. Create mols while preserving original DataFrame index
     mols = [Chem.MolFromSmiles(s) if isinstance(s, str) else None for s in df[smiles_col]]
 
-    # 2. Identificar qué filas son válidas
+    # 2. Identify valid rows
     valid_mask = [m is not None for m in mols]
     valid_mols = [m for m in mols if m is not None]
 
     if not valid_mols:
-        logger.warning("No valid SMILES to calculate.")
+        logger.warning("No valid SMILES to calculate Mordred descriptors for.")
         return df.copy()
 
-    # 3. Calcular descriptores solo para las válidas
-    calc = Calculator(descriptors, ignore_3D=not include_3d)
-    # Mordred .pandas devuelve un DF con índice 0..N
-    mordred_df = calc.pandas(valid_mols, nproc=nproc, quiet=True)
+    # 3. Calculate descriptors only for valid ones
+    try:
+        calc = Calculator(descriptors, ignore_3D=not include_3d)
+        # Use quiet=True to suppress Mordred output
+        # nproc=1 is most stable; increase only if you know what you're doing
+        mordred_df = calc.pandas(valid_mols, nproc=nproc, quiet=True)
+    except Exception as e:
+        logger.error(f"Mordred calculation failed: {e}")
+        logger.warning("Returning DataFrame without Mordred descriptors")
+        return df.copy()
 
-    # 4. Forzar el índice original de las filas válidas en el resultado de Mordred
+    # 4. Enforce original indices for valid rows in the result
     mordred_df.index = df.index[valid_mask]
 
-    # 5. Convertir a numérico (coerciendo errores de Mordred como 'division by zero' a NaN)
-    mordred_df = mordred_df.apply(pd.to_numeric, errors="coerce")
+    # 5. Convert to numeric (coerce Mordred errors like 'division by zero' to NaN)
+    try:
+        mordred_df = mordred_df.apply(pd.to_numeric, errors="coerce")
+    except Exception as e:
+        logger.error(f"Error converting Mordred results to numeric: {e}")
+        return df.copy()
 
-    # 6. Unir con el DataFrame original (solo las filas que sobrevivieron)
+    # 6. Merge with original DataFrame (only rows that survived)
     result = pd.concat([df[valid_mask], mordred_df], axis=1)
 
     elapsed = time.time() - start_time
 
     time_per_mol = elapsed / len(valid_mols)
     if include_3d:
-        logger.info(f"Mordred 3D descriptors calculated for {len(result)} molecules in {elapsed:.1f} seconds ({time_per_mol:.2f} s/mol)")
+        logger.info(f"Mordred 3D descriptors calculated for {len(result)} molecules in {elapsed:.1f}s ({time_per_mol:.2f}s/mol)")
     else:
-        logger.info(f"Mordred descriptors calculated for {len(result)} molecules in {elapsed:.1f} seconds ({time_per_mol:.2f} s/mol)")
+        logger.info(f"Mordred descriptors calculated for {len(result)} molecules in {elapsed:.1f}s ({time_per_mol:.2f}s/mol)")
 
     return result
 
@@ -591,6 +606,8 @@ def calculate_features(
     smiles_col: str = "SMILES",
     backend: str | List[str] = "rdkit2d",
     feature_list: List[str] = None,
+    timeout: int | None = None,
+    verbose: bool = True,
 ):
     """
     Unified feature-generation interface for molecular descriptors.
@@ -600,11 +617,20 @@ def calculate_features(
 
     Multiple backends can be combined. Feature names are prefixed
     per backend and collisions are explicitly rejected.
+    
+    Args:
+        df: Input DataFrame with SMILES
+        smiles_col: Column name containing SMILES strings
+        backend: Backend(s) to use for featurization
+        feature_list: Optional list to filter features (not used currently)
+        timeout: Optional timeout in seconds per backend (not enforced yet)
+        verbose: Print progress messages
 
     Returns:
         DataFrame with all requested features appended.
     """
     import time
+    
     start_time = time.time()
 
     backends = [backend] if isinstance(backend, str) else backend
@@ -618,61 +644,90 @@ def calculate_features(
     existing_cols = set(result_df.columns)
 
     for b in backends:
-        if b == "rdkit2d":
-            print("Calculating custom 2D descriptors from RDKit...")
-            feat = calculate_descriptors_dataframe(result_df, smiles_col)
-            new = feat.drop(columns=result_df.columns, errors="ignore")
-            new = _prefix_columns(new, existing_cols, "RDKit_")
-            count_descriptors = len(new.columns)
-            logger.info(f"Calculated {count_descriptors} custom RDKit 2D descriptors")
-
-        if b == "rdkit_full":
-            print("Calculating full RDKit descriptors...")
-            feat = calculate_descriptors_dataframe(result_df, smiles_col, rdkit_all=True)
-            new = feat.drop(columns=result_df.columns, errors="ignore")
-            new = _prefix_columns(new, existing_cols, "RDKit_")
-            count_descriptors = len(new.columns)
-            logger.info(f"Calculated {count_descriptors} full RDKit descriptors")
-
-        if b == "mordred":
-            print("Calculating Mordred descriptors...")
-            feat = calculate_mordred_dataframe(result_df, smiles_col)
-            new = feat.drop(columns=result_df.columns, errors="ignore")
-            new = _prefix_columns(new, existing_cols, "Mordred_")
-            count_descriptors = len(new.columns)
-            logger.info(f"Calculated {count_descriptors} Mordred descriptors")
-
-        if b == "padel":
-            print("Calculating PaDEL descriptors...")
-            feat = calculate_padel_dataframe(result_df, smiles_col)
-            new = feat.drop(columns=result_df.columns, errors="ignore")
-            new = _prefix_columns(new, existing_cols, "PaDEL_")
-            count_descriptors = len(new.columns)
-            logger.info(f"Calculated {count_descriptors} PaDEL descriptors")
+        if verbose:
+            print(f"[{b.upper()}] Starting feature calculation...")
         
-        if b == "morgan":
-            print("Calculating Morgan fingerprints...")
-            feat = generate_fingerprints_dataframe(result_df, smiles_col, fp_type="morgan")
-            new = feat.drop(columns=result_df.columns, errors="ignore")
-            #new = _prefix_columns(new, existing_cols, "MorganFP_")
-            count_fps = len(new.columns)
-            logger.info(f"Calculated {count_fps} Morgan fingerprint bits")
+        backend_start = time.time()
         
-        if b == "maccs":
-            print("Calculating MACCS fingerprints...")
-            feat = generate_fingerprints_dataframe(result_df, smiles_col, fp_type="maccs")
-            new = feat.drop(columns=result_df.columns, errors="ignore")
-            #new = _prefix_columns(new, existing_cols, "MACCSFP_")
-            count_fps = len(new.columns)
-            logger.info(f"Calculated {count_fps} MACCS fingerprint bits")
+        try:
+            if b == "rdkit2d":
+                if verbose:
+                    print("  → Calculating custom 2D descriptors from RDKit...")
+                feat = calculate_descriptors_dataframe(result_df, smiles_col)
+                new = feat.drop(columns=result_df.columns, errors="ignore")
+                new = _prefix_columns(new, existing_cols, "RDKit_")
+                count_descriptors = len(new.columns)
+                logger.info(f"Calculated {count_descriptors} custom RDKit 2D descriptors")
 
-        result_df = _merge_features(result_df, new)
-        existing_cols = set(result_df.columns)
+            elif b == "rdkit_full":
+                if verbose:
+                    print("  → Calculating full RDKit descriptors...")
+                feat = calculate_descriptors_dataframe(result_df, smiles_col, rdkit_all=True)
+                new = feat.drop(columns=result_df.columns, errors="ignore")
+                new = _prefix_columns(new, existing_cols, "RDKit_")
+                count_descriptors = len(new.columns)
+                logger.info(f"Calculated {count_descriptors} full RDKit descriptors")
+
+            elif b == "mordred":
+                if verbose:
+                    print("  → Calculating Mordred descriptors (this may take a moment)...")
+                feat = calculate_mordred_dataframe(result_df, smiles_col)
+                new = feat.drop(columns=result_df.columns, errors="ignore")
+                new = _prefix_columns(new, existing_cols, "Mordred_")
+                count_descriptors = len(new.columns)
+                logger.info(f"Calculated {count_descriptors} Mordred descriptors")
+
+            elif b == "padel":
+                if verbose:
+                    print("  → Calculating PaDEL descriptors (this may take a moment, requires Java)...")
+                feat = calculate_padel_dataframe(result_df, smiles_col)
+                new = feat.drop(columns=result_df.columns, errors="ignore")
+                new = _prefix_columns(new, existing_cols, "PaDEL_")
+                count_descriptors = len(new.columns)
+                logger.info(f"Calculated {count_descriptors} PaDEL descriptors")
+            
+            elif b == "morgan":
+                if verbose:
+                    print("  → Calculating Morgan fingerprints...")
+                feat = generate_fingerprints_dataframe(result_df, smiles_col, fp_type="morgan")
+                new = feat.drop(columns=result_df.columns, errors="ignore")
+                #new = _prefix_columns(new, existing_cols, "MorganFP_")
+                count_fps = len(new.columns)
+                logger.info(f"Calculated {count_fps} Morgan fingerprint bits")
+            
+            elif b == "maccs":
+                if verbose:
+                    print("  → Calculating MACCS fingerprints...")
+                feat = generate_fingerprints_dataframe(result_df, smiles_col, fp_type="maccs")
+                new = feat.drop(columns=result_df.columns, errors="ignore")
+                #new = _prefix_columns(new, existing_cols, "MACCSFP_")
+                count_fps = len(new.columns)
+                logger.info(f"Calculated {count_fps} MACCS fingerprint bits")
+
+            result_df = _merge_features(result_df, new)
+            existing_cols = set(result_df.columns)
+            
+            backend_elapsed = time.time() - backend_start
+            if verbose:
+                print(f"  ✓ {b.upper()} completed in {backend_elapsed:.2f}s")
+                
+        except Exception as e:
+            backend_elapsed = time.time() - backend_start
+            logger.error(f"Error during {b} featurization: {e}")
+            if verbose:
+                print(f"  ✗ {b.upper()} failed after {backend_elapsed:.2f}s: {e}")
+            raise
 
     end_time = time.time()
+    total_time = end_time - start_time
     logger.info(
-        f"Features calculated using {backends} (total columns: {result_df.shape[1]}. Time taken: {end_time - start_time:.1f} seconds ({(end_time - start_time) / len(result_df):.2f} s/mol))"
+        f"Features calculated using {backends} (total columns: {result_df.shape[1]}). "
+        f"Time taken: {total_time:.1f}s ({total_time / len(result_df):.2f}s/mol)"
     )
+    if verbose:
+        print(f"\n✓ Featurization complete! Total time: {total_time:.2f}s")
+        print(f"  Result shape: {result_df.shape}")
+    
     return result_df
 
 

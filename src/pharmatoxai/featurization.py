@@ -640,6 +640,9 @@ def calculate_features(
     if not set(backends).issubset(supported):
         raise ValueError(f"Unsupported backend(s): {backend}")
 
+    #result_df = df.copy()
+    # result_df no puede tener SMILES missing o inválidos, porque los backends no pueden manejar eso. En su lugar, cada backend se encargará de filtrar las filas que no pueda procesar, y al final se hará un merge de las características calculadas con el DataFrame original solo para las filas válidas.
+    # entonces las filas con SMILES inválidos simplemente no tendrán características calculadas, pero no romperán el proceso.
     result_df = df.copy()
     existing_cols = set(result_df.columns)
 

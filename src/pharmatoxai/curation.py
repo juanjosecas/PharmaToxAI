@@ -22,6 +22,20 @@ from rdkit.Chem.MolStandardize import rdMolStandardize as ST
 RDLogger.DisableLog("rdApp.*")
 
 
+def remove_tetrahedral_stereochemistry_keep_ez(mol):
+    """
+    Remove only tetrahedral chirality (R/S) while preserving
+    double-bond stereochemistry (E/Z).
+    """
+    mol = Chem.Mol(mol)
+
+    for atom in mol.GetAtoms():
+        atom.SetChiralTag(Chem.rdchem.ChiralType.CHI_UNSPECIFIED)
+
+    Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+    return mol
+
+
 class PharmaToxCurator:
     def __init__(
         self,
@@ -65,7 +79,9 @@ class PharmaToxCurator:
 
         Applies metal disconnection, fragment selection, bond normalization,
         optional neutralization, optional tautomer canonicalization, hydrogen
-        removal, and stereo assignment in sequence.
+        removal, and stereo assignment in sequence. If keep_stereo=False,
+        only tetrahedral chirality (R/S) is removed; double-bond E/Z
+        stereochemistry is preserved.
 
         Args:
             smiles: Input SMILES string to curate.
@@ -109,13 +125,13 @@ class PharmaToxCurator:
             if self.keep_stereo:
                 Chem.AssignStereochemistry(mol, force=True, cleanIt=True)
             else:
-                Chem.RemoveStereochemistry(mol)
+                mol = remove_tetrahedral_stereochemistry_keep_ez(mol)
 
             # Validar valencia final antes de exportar
             mol.UpdatePropertyCache(strict=False)
 
             return Chem.MolToSmiles(
-                mol, canonical=True, isomericSmiles=self.keep_stereo
+                mol, canonical=True, isomericSmiles=True
             )
         except Exception:
             return None
@@ -183,6 +199,8 @@ def standard_smiles(
 def _smiles_to_identity(smiles: str) -> Optional[str]:
     """
     Convert SMILES to a standardized, canonical identity SMILES.
+    Tetrahedral chirality (R/S) is removed while double-bond E/Z
+    stereochemistry is preserved.
     Returns None if invalid.
     """
     from rdkit import Chem
@@ -196,10 +214,11 @@ def _smiles_to_identity(smiles: str) -> Optional[str]:
         # --- standardization pipeline ---
         mol = ST.LargestFragmentChooser().choose(mol)
         mol = ST.Uncharger().uncharge(mol)
+        mol = remove_tetrahedral_stereochemistry_keep_ez(mol)
 
         Chem.SanitizeMol(mol)
 
-        return Chem.MolToSmiles(mol, canonical=True)
+        return Chem.MolToSmiles(mol, canonical=True, isomericSmiles=True)
     except Exception:
         return None
 

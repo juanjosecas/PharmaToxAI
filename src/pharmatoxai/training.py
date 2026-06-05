@@ -8,11 +8,7 @@ Supports multiple models out-of-the-box with sensible defaults.
 from __future__ import annotations
 
 import os
-import json
 import time
-import pickle
-import joblib
-import zipfile
 import sklearn
 import subprocess
 import numpy as np
@@ -22,8 +18,7 @@ import warnings
 
 from scipy.stats import norm
 from datetime import datetime
-from sre_constants import ANY_ALL
-from typing import Any, Dict, List, Optional, Tuple, Union 
+from typing import Any, Dict, List, Optional
 from sklearn.preprocessing import StandardScaler, RobustScaler
 
 # ============================================================
@@ -2315,13 +2310,18 @@ def cross_validate_classification_model(
     if isinstance(cv, int):
         cv = StratifiedKFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42)
 
+    # Materialize splits once so aggregate CV metrics and per-class metrics
+    # use the exact same folds.
+    cv_splits = list(cv.split(X, y_fit))
+    n_splits = len(cv_splits)
+
     start_time = time.time()
 
     cv_results = cross_validate(
         model,
         X,
         y_fit,
-        cv=cv,
+        cv=cv_splits,
         scoring=scoring,
         n_jobs=-1,
         return_train_score=return_train_score,
@@ -2332,14 +2332,14 @@ def cross_validate_classification_model(
     )
 
     elapsed = time.time() - start_time
-    print(f"\nCross-validation ({cv.get_n_splits()} folds) completed in {elapsed:.2f} seconds.\n")
+    print(f"\nCross-validation ({n_splits} folds) completed in {elapsed:.2f} seconds.\n")
 
     # --- Organize results ---
     results = {}
     metrics = list(scoring.keys())
     for metric in metrics:
         results[metric] = pd.DataFrame({
-            "fold": range(1, cv.get_n_splits() + 1),
+            "fold": range(1, n_splits + 1),
             "train_score": cv_results[f"train_{metric}"],
             "test_score": cv_results[f"test_{metric}"],
         })
@@ -2364,53 +2364,56 @@ def cross_validate_classification_model(
         ]
     })
 
-    # --- Intentar calcular métricas por clase usando fold estimators (QSAR enhancement) ---
+    # --- Calcular métricas por clase usando exactamente los folds de CV ---
     per_class_metrics = {}
-    try:
-        if return_estimator and "estimator" in cv_results:
-            from sklearn.metrics import precision_score, recall_score, f1_score
-            
-            fold_estimators = cv_results["estimator"]
-            
-            # Listas para acumular métricas por clase por fold
-            precision_per_class_all_folds = []
-            recall_per_class_all_folds = []
-            f1_per_class_all_folds = []
-            
-            # Iterar sobre folds para calcular métricas por clase
-            skf = StratifiedKFold(n_splits=cv.get_n_splits(), shuffle=kfold_shuffle, random_state=42)
-            fold_idx = 0
-            
-            for train_idx, test_idx in skf.split(X, y_fit):
-                X_test, y_test = X.iloc[test_idx], y_fit[test_idx]
-                estimator = fold_estimators[fold_idx]
-                y_pred = estimator.predict(X_test)
-                
-                precision_pc = precision_score(y_test, y_pred, average=None, zero_division=0)
-                recall_pc = recall_score(y_test, y_pred, average=None, zero_division=0)
-                f1_pc = f1_score(y_test, y_pred, average=None, zero_division=0)
-                
-                precision_per_class_all_folds.append(precision_pc)
-                recall_per_class_all_folds.append(recall_pc)
-                f1_per_class_all_folds.append(f1_pc)
-                
-                fold_idx += 1
-            
-            # Calcular promedios por clase
-            precision_per_class_all_folds = np.array(precision_per_class_all_folds)
-            recall_per_class_all_folds = np.array(recall_per_class_all_folds)
-            f1_per_class_all_folds = np.array(f1_per_class_all_folds)
-            
-            per_class_metrics = {
-                "precision_per_class": [float(p) for p in precision_per_class_all_folds.mean(axis=0)],
-                "recall_per_class": [float(r) for r in recall_per_class_all_folds.mean(axis=0)],
-                "f1_per_class": [float(f) for f in f1_per_class_all_folds.mean(axis=0)],
-                "precision_per_class_std": [float(p) for p in precision_per_class_all_folds.std(axis=0)],
-                "recall_per_class_std": [float(r) for r in recall_per_class_all_folds.std(axis=0)],
-                "f1_per_class_std": [float(f) for f in f1_per_class_all_folds.std(axis=0)],
-            }
-    except Exception:
-        pass  # Fallback: mantener vacío si algo falla
+    if return_estimator and "estimator" in cv_results:
+        from sklearn.metrics import precision_score, recall_score, f1_score
+
+        fold_estimators = cv_results["estimator"]
+
+        if len(fold_estimators) != n_splits:
+            raise ValueError(
+                "Fold estimators count does not match number of CV splits. "
+                "Cannot compute aligned per-class metrics."
+            )
+
+        precision_per_class_all_folds = []
+        recall_per_class_all_folds = []
+        f1_per_class_all_folds = []
+
+        X_array = None
+        for fold_idx, (_, test_idx) in enumerate(cv_splits):
+            if hasattr(X, "iloc"):
+                X_test = X.iloc[test_idx]
+            else:
+                if X_array is None:
+                    X_array = np.asarray(X)
+                X_test = X_array[test_idx]
+
+            y_test = y_fit[test_idx]
+            estimator = fold_estimators[fold_idx]
+            y_pred = estimator.predict(X_test)
+
+            precision_pc = precision_score(y_test, y_pred, average=None, zero_division=0)
+            recall_pc = recall_score(y_test, y_pred, average=None, zero_division=0)
+            f1_pc = f1_score(y_test, y_pred, average=None, zero_division=0)
+
+            precision_per_class_all_folds.append(precision_pc)
+            recall_per_class_all_folds.append(recall_pc)
+            f1_per_class_all_folds.append(f1_pc)
+
+        precision_per_class_all_folds = np.array(precision_per_class_all_folds)
+        recall_per_class_all_folds = np.array(recall_per_class_all_folds)
+        f1_per_class_all_folds = np.array(f1_per_class_all_folds)
+
+        per_class_metrics = {
+            "precision_per_class": [float(p) for p in precision_per_class_all_folds.mean(axis=0)],
+            "recall_per_class": [float(r) for r in recall_per_class_all_folds.mean(axis=0)],
+            "f1_per_class": [float(f) for f in f1_per_class_all_folds.mean(axis=0)],
+            "precision_per_class_std": [float(p) for p in precision_per_class_all_folds.std(axis=0)],
+            "recall_per_class_std": [float(r) for r in recall_per_class_all_folds.std(axis=0)],
+            "f1_per_class_std": [float(f) for f in f1_per_class_all_folds.std(axis=0)],
+        }
 
     print("=== QSAR Classification Cross-Validation Summary ===")
     print(f"Classes: {n_classes} | Binary: {is_binary}")
@@ -2684,110 +2687,31 @@ def save_experiment(
             model, X_train, X_test, y_train, y_test, experiment_name="exp_v1"
         )
     """
-    # Crear carpeta con timestamp
+    from pharmatoxai.model_persistence import save_model
+
     if experiment_name is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         experiment_name = f"qsar_experiment_{timestamp}"
 
-    full_path = os.path.join(output_dir, experiment_name)
-    os.makedirs(full_path, exist_ok=True)
-
-    saved_files = {}
-
-    # 1. MODELO
-    model_path = os.path.join(full_path, "model.pkl")
-    joblib.dump(model, model_path)
-    saved_files["model"] = model_path
-
-    # 2. DATOS (CSVs para fácil inspección)
-    X_train.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
-    X_test.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
-    pd.DataFrame({"y_train": y_train}).to_csv(
-        os.path.join(full_path, "y_train.csv"), index=False
-    )
-    pd.DataFrame({"y_test": y_test}).to_csv(
-        os.path.join(full_path, "y_test.csv"), index=False
+    saved_files = save_model(
+        model=model,
+        X_train=X_train,
+        X_test=X_test,
+        y_train=y_train,
+        y_test=y_test,
+        output_path=output_dir,
+        model_name=experiment_name,
+        scaler=scaler,
+        cv_results=cv_results,
+        ad_flags=ad_flags,
+        ad_thresholds=thresholds,
+        feature_names=feature_names,
+        compress=compress,
     )
 
-    saved_files["X_train"] = f"{full_path}/X_train.csv"
-    saved_files["X_test"] = f"{full_path}/X_test.csv"
-    saved_files["y_train"] = f"{full_path}/y_train.csv"
-    saved_files["y_test"] = f"{full_path}/y_test.csv"
-
-    # 3. SCALER
-    if scaler is not None:
-        scaler_path = os.path.join(full_path, "scaler.pkl")
-        joblib.dump(scaler, scaler_path)
-        saved_files["scaler"] = scaler_path
-
-    # 4. CROSS-VALIDATION RESULTS
-    if cv_results is not None:
-        cv_path = os.path.join(full_path, "cv_results.pkl")
-        with open(cv_path, "wb") as f:
-            pickle.dump(cv_results, f)
-        saved_files["cv_results"] = cv_path
-
-    # 5. APPLICABILITY DOMAIN
-    if ad_flags is not None:
-        ad_flags.to_csv(os.path.join(full_path, "ad_flags.csv"), index=False)
-        saved_files["ad_flags"] = f"{full_path}/ad_flags.csv"
-
-    if thresholds is not None:
-        thresholds_path = os.path.join(full_path, "thresholds.pkl")
-        with open(thresholds_path, "wb") as f:
-            pickle.dump(thresholds, f)
-        saved_files["thresholds"] = thresholds_path
-
-    # 6. METADATA (enhanced with versions and params)
-    # Extract model parameters if available
-    model_params = {}
-    if hasattr(model, "get_params"):
-        try:
-            model_params = model.get_params()
-        except (AttributeError, TypeError, ValueError):
-            # Some models may not support get_params properly
-            pass
-
-    # Get best params if GridSearchCV
-    if hasattr(model, "best_params_"):
-        model_params["best_params"] = model.best_params_
-
-    metadata = {
-        "experiment_name": experiment_name,
-        "model_type": type(model).__name__,
-        "n_features": X_train.shape[1],
-        "n_train": len(X_train),
-        "n_test": len(X_test),
-        "features_selected": X_train.columns.tolist(),
-        "timestamp": datetime.now().isoformat(),
-        "sklearn_version": sklearn.__version__,
-        "numpy_version": np.__version__,
-        "pandas_version": pd.__version__,
-        "random_state": 42,  # default used throughout
-        "model_params": model_params,
-        "saved_files": saved_files,
-    }
-
-    meta_path = os.path.join(full_path, "metadata.json")
-    with open(meta_path, "w") as f:
-        json.dump(metadata, f, indent=2, default=str)
-
-    saved_files["metadata"] = meta_path
-
-    if compress:
-        zip_path = f"{full_path}.zip"
-        with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-            for root, dirs, files in os.walk(full_path):
-                for file in files:
-                    file_path = os.path.join(root, file)
-                    arcname = os.path.relpath(file_path, start=full_path)
-                    zipf.write(file_path, arcname)
-        print(f"Experiment compressed to: {zip_path}")
-
-    # REPORTE
-    print(f"EXPERIMENTO COMPLETO guardado en: {full_path}")
-    print(f"Archivos: {len(saved_files)}")
-    print(f"Train: {X_train.shape}, Test: {X_test.shape}")
+    # Legacy alias expected by training.save_experiment callers.
+    if "ad_thresholds" in saved_files and "thresholds" not in saved_files:
+        saved_files["thresholds"] = saved_files["ad_thresholds"]
 
     return saved_files
 
@@ -2806,44 +2730,42 @@ def load_experiment(experiment_path: str, print_info: bool = False) -> Dict[str,
     Example:
         loaded = load_experiment('experiment_complete/permeability_model_v1')
     """
-    # Read metadata
-    meta_path = os.path.join(experiment_path, "metadata.json")
-    with open(meta_path, "r") as f:
-        metadata = json.load(f)
+    from pharmatoxai.model_persistence import load_model
 
-    loaded = {}
+    loaded_raw = load_model(
+        model_path=experiment_path,
+        load_data=True,
+        load_scaler=True,
+        load_cv_results=True,
+        load_ad_info=True,
+        load_metrics=False,
+        verbose=False,
+    )
 
-    # Load model
-    model_path = metadata["saved_files"]["model"]
-    loaded["model"] = joblib.load(model_path)
+    loaded: Dict[str, Any] = {
+        "model": loaded_raw["model"],
+        "X_train": loaded_raw.get("X_train"),
+        "X_test": loaded_raw.get("X_test"),
+        "y_train": loaded_raw.get("y_train"),
+        "y_test": loaded_raw.get("y_test"),
+    }
 
-    # Load data
-    loaded["X_train"] = pd.read_csv(metadata["saved_files"]["X_train"])
-    loaded["X_test"] = pd.read_csv(metadata["saved_files"]["X_test"])
-    loaded["y_train"] = pd.read_csv(metadata["saved_files"]["y_train"])["y_train"]
-    loaded["y_test"] = pd.read_csv(metadata["saved_files"]["y_test"])["y_test"]
+    if "scaler" in loaded_raw:
+        loaded["scaler"] = loaded_raw["scaler"]
+    if "cv_results" in loaded_raw:
+        loaded["cv_results"] = loaded_raw["cv_results"]
+    if "ad_flags" in loaded_raw:
+        loaded["ad_flags"] = loaded_raw["ad_flags"]
+    if "ad_thresholds" in loaded_raw:
+        loaded["thresholds"] = loaded_raw["ad_thresholds"]
 
-    # Scaler si existe
-    if "scaler" in metadata["saved_files"]:
-        loaded["scaler"] = joblib.load(metadata["saved_files"]["scaler"])
-
-    # CV results si existe
-    if "cv_results" in metadata["saved_files"]:
-        with open(metadata["saved_files"]["cv_results"], "rb") as f:
-            loaded["cv_results"] = pickle.load(f)
-
-    # AD si existe
-    ad_path = os.path.join(experiment_path, "ad_flags.csv")
-    if os.path.exists(ad_path):
-        loaded["ad_flags"] = pd.read_csv(ad_path)
-
-    if "thresholds" in metadata["saved_files"]:
-        with open(metadata["saved_files"]["thresholds"], "rb") as f:
-            loaded["thresholds"] = pickle.load(f)
-
+    metadata = loaded_raw.get("metadata", {})
     if print_info:
-        print(f"✅ Experimento cargado: {metadata['experiment_name']}")
-        print(f"📊 {metadata['n_train']} train, {metadata['n_test']} test samples")
+        experiment_label = metadata.get("model_name", os.path.basename(experiment_path))
+        n_train = metadata.get("n_train_samples", metadata.get("n_train", "Unknown"))
+        n_test = metadata.get("n_test_samples", metadata.get("n_test", "Unknown"))
+        print(f"✅ Experimento cargado: {experiment_label}")
+        print(f"📊 {n_train} train, {n_test} test samples")
 
     print(f"Modelo: {type(loaded['model']).__name__}")
 
@@ -3404,10 +3326,10 @@ def refine_classification_model(
         >>> print(f"Best params: {refinement['best_params']}")
         >>> print(f"Best score: {refinement['best_score']:.4f}")
     """
-    import pandas as pd
     import numpy as np
-    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, StratifiedKFold, cross_validate
+    import pandas as pd
     from sklearn.preprocessing import LabelEncoder
+    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, StratifiedKFold, cross_validate
     
     if verbose:
         print("=" * 70)
@@ -3600,10 +3522,10 @@ def refine_pretrained_model(
         ... )
         >>> refined_model = refinement["model"]
     """
-    import pandas as pd
     import numpy as np
-    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, StratifiedKFold, cross_validate
+    import pandas as pd
     from sklearn.preprocessing import LabelEncoder
+    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, StratifiedKFold, cross_validate
     
     if verbose:
         print("=" * 70)

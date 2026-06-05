@@ -8,10 +8,10 @@ and exploration of new datasets.
 Inspired by the workflow patterns in first_code_idea notebooks.
 """
 
-from typing import Dict, Any, Optional, List
-import pandas as pd
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
+from typing import Dict, Any, Optional, List
 
 
 def quick_qsar_workflow(
@@ -98,12 +98,13 @@ def quick_qsar_workflow(
         print(f"Split method: {split_method} (test_size={test_size})")
         print("=" * 70)
     
+    from rdkit.Chem.Scaffolds import MurckoScaffold
     # Import required modules
     from pharmatoxai.curation import standard_smiles
-    from pharmatoxai.featurization import generate_fingerprints_dataframe
-    from pharmatoxai.splitting import stratified_split, scaffold_split
     from pharmatoxai.training import train_qsar_model
-    from pharmatoxai.evaluation import evaluate_regression_model
+    from pharmatoxai.evaluation import evaluate_model
+    from pharmatoxai.splitting import stratified_split, scaffold_split
+    from pharmatoxai.featurization import generate_fingerprints_dataframe
     
     # Step 1: SMILES Standardization
     if verbose:
@@ -152,9 +153,13 @@ def quick_qsar_workflow(
             random_state=random_state,
         )
     elif split_method == "scaffold":
+        df_clean = df_clean.copy()
+        df_clean["_workflow_scaffold"] = df_clean[f"{smiles_col}_clean"].apply(
+            lambda s: MurckoScaffold.MurckoScaffoldSmilesFromSmiles(s)
+        )
         train_idx, test_idx, train_df, test_df = scaffold_split(
             df_clean,
-            smiles_col=f"{smiles_col}_clean",
+            scaffold_col="_workflow_scaffold",
             test_size=test_size,
             random_state=random_state,
         )
@@ -195,9 +200,15 @@ def quick_qsar_workflow(
     if verbose:
         print(f"\n[5/5] Evaluating model...")
     
-    metrics, y_pred = evaluate_regression_model(
-        model, X_test, y_test, return_predictions=True
-    )
+    raw_metrics = evaluate_model(model, X_test, y_test)
+    y_pred = model.predict(X_test)
+    metrics = {
+        "r2": raw_metrics["R2"],
+        "rmse": raw_metrics["RMSE"],
+        "mae": raw_metrics["MAE"],
+        "mape": raw_metrics["MAPE"],
+        "max_error": float(np.max(np.abs(y_test.values - y_pred))),
+    }
     
     if verbose:
         print("\n" + "=" * 70)
@@ -364,7 +375,6 @@ def compare_models_visual(
         >>> comparison = compare_models_visual(models, X_test, y_test)
         >>> print(comparison)
     """
-    from pharmatoxai.evaluation import evaluate_regression_model
     from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
     
     if metrics is None:

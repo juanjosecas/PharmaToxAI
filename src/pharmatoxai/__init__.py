@@ -10,8 +10,8 @@ PharmaToxAI is designed to be flexible and extensible, allowing users to build
 custom QSAR/ADMET modeling pipelines with ease.
 """
 
-from importlib import import_module
 from typing import Dict
+from importlib import import_module
 
 
 _EXPORTS: Dict[str, str] = {
@@ -93,21 +93,14 @@ _EXPORTS: Dict[str, str] = {
     "split_dataset": "pharmatoxai.splitting",
     "scaffold_overlap": "pharmatoxai.splitting",
     "tanimoto_distance": "pharmatoxai.splitting",
-    "get_default_params": "pharmatoxai.training",
     "train_model": "pharmatoxai.training",  # Legacy name, kept for backward compatibility
     "train_regression_model": "pharmatoxai.training",
     "train_qsar_model": "pharmatoxai.training",
-    "train_multiple_models": "pharmatoxai.training",
     "create_ensemble": "pharmatoxai.training",
     "ensemble_predict_with_interval": "pharmatoxai.training",
     "train_classification_model": "pharmatoxai.training",
     "train_model_classification": "pharmatoxai.training",
-    "get_default_params_classification": "pharmatoxai.training",
-    "grid_search_cv_classification": "pharmatoxai.training",
     "cross_validate_classification": "pharmatoxai.training",
-    "save_classification_experiment": "pharmatoxai.training",
-    "load_classification_experiment": "pharmatoxai.training",
-    "ClassifierWithLabelEncoder": "pharmatoxai.training",
     "concordance_correlation_coefficient": "pharmatoxai.evaluation",
     "calculate_metrics": "pharmatoxai.evaluation",
     "evaluate_model": "pharmatoxai.evaluation",

@@ -316,6 +316,7 @@ def kennard_stone_split(
 
     n_test = int(len(df) * test_size)
     n_samples = len(df)
+    index_labels = df.index.to_numpy()
 
     # Normalizar descriptores (distance es sensible a escala)
     from sklearn.preprocessing import StandardScaler
@@ -330,7 +331,6 @@ def kennard_stone_split(
     distances_to_center = np.linalg.norm(X_scaled - center, axis=1)
 
     # 1. Seleccionar el punto más cercano al centroide (para comenzar el algoritmo)
-    rng = np.random.RandomState(random_state)
     selected = [np.argmin(distances_to_center)]
     unselected = set(range(n_samples)) - set(selected)
 
@@ -349,8 +349,8 @@ def kennard_stone_split(
         selected.append(best_idx)
         unselected.remove(best_idx)
 
-    test_indices = np.array(selected)
-    train_indices = np.array(list(unselected))
+    test_indices = index_labels[np.array(selected)]
+    train_indices = index_labels[np.array(list(unselected))]
 
     return _get_return_values(df, train_indices, test_indices)
 
@@ -399,7 +399,7 @@ def butina_clustering_split(
     from rdkit import Chem
     from rdkit import DataStructs
     from rdkit.Chem import rdFingerprintGenerator
-    from rdkit.Chem.Clusterers import EuclideanHierarchicalClustering
+    from rdkit.ML.Cluster import Butina
 
     df = df.copy()
     df = df.dropna(subset=[smiles_col])
@@ -412,7 +412,7 @@ def butina_clustering_split(
     fps = []
     valid_indices = []
 
-    for idx, smiles in enumerate(df[smiles_col]):
+    for idx, smiles in df[smiles_col].items():
         mol = Chem.MolFromSmiles(smiles)
         if mol is not None:
             fp = gen.GetFingerprint(mol)
@@ -422,41 +422,35 @@ def butina_clustering_split(
     if not fps:
         raise ValueError(f"No se generaron fingerprints válidos desde '{smiles_col}'.")
 
-    # Matriz de distancia (1 - similitud Tanimoto)
+    # Distancias condensadas para Butina (1 - similitud Tanimoto)
     n_mols = len(fps)
-    distance_matrix = np.zeros((n_mols, n_mols))
+    dists = []
+    for i in range(1, n_mols):
+        similarities = DataStructs.BulkTanimotoSimilarity(fps[i], fps[:i])
+        dists.extend((1.0 - sim) for sim in similarities)
 
-    for i in range(n_mols):
-        for j in range(i + 1, n_mols):
-            tanimoto_sim = DataStructs.TanimotoSimilarity(fps[i], fps[j])
-            distance = 1.0 - tanimoto_sim
-            distance_matrix[i, j] = distance
-            distance_matrix[j, i] = distance
-
-    # Clustering de Butina
-    clusters = EuclideanHierarchicalClustering.HierarchicalClustering(
-        distance_matrix, distance_cutoff
+    # Clustering Butina real de RDKit
+    clusters = Butina.ClusterData(
+        dists,
+        n_mols,
+        distance_cutoff,
+        isDistData=True,
     )
-
-    # Agrupar índices originales por cluster
-    cluster_to_indices = {}
-    for mol_idx, cluster_id in enumerate(clusters):
-        if cluster_id not in cluster_to_indices:
-            cluster_to_indices[cluster_id] = []
-        cluster_to_indices[cluster_id].append(valid_indices[mol_idx])
+    cluster_sets = [
+        [valid_indices[mol_idx] for mol_idx in cluster]
+        for cluster in clusters
+    ]
 
     # Shuffle clusters reproducible
     rng = np.random.RandomState(random_state)
-    cluster_ids = list(cluster_to_indices.keys())
-    rng.shuffle(cluster_ids)
+    rng.shuffle(cluster_sets)
 
     # Greedy packing: asignar clusters enteros a train/test
     train_indices = []
     test_indices = []
     n_train_target = int(len(df) * (1 - test_size))
 
-    for cluster_id in cluster_ids:
-        cluster_samples = cluster_to_indices[cluster_id]
+    for cluster_samples in cluster_sets:
         if len(train_indices) + len(cluster_samples) <= n_train_target:
             train_indices.extend(cluster_samples)
         else:

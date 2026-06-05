@@ -1580,6 +1580,7 @@ def train_qsar_regression(
     steps: list[tuple[str, object]] = []
     variance_threshold = 0.01
     steps.append(("variance", VarianceThreshold(threshold=variance_threshold)))
+    model_input_features = selected_features.copy()
 
     if _needs_scaling_regression(model_type):
         scaler = _select_scaler(Xc)
@@ -1758,7 +1759,7 @@ def train_qsar_regression(
     y_pred = fitted_model.predict(Xc)
     performance = {
         "r2": float(sklearn.metrics.r2_score(yc, y_pred)),
-        "rmse": float(sklearn.metrics.mean_squared_error(yc, y_pred)),
+        "rmse": float(np.sqrt(sklearn.metrics.mean_squared_error(yc, y_pred))),
         "mae": float(sklearn.metrics.mean_absolute_error(yc, y_pred)),
         "mape": float(sklearn.metrics.mean_absolute_percentage_error(yc, y_pred)),
     }
@@ -1773,13 +1774,16 @@ def train_qsar_regression(
         "task": "regression",
         "features": {
             "original_features": original_features,
+            "input_features_required_by_pipeline": model_input_features,
             "selected_features": selected_features,
             "final_features_used": final_features_used,  # ← Features ACTUALLY used by model
             "n_original": len(original_features),
+            "n_input": len(model_input_features),
             "n_selected": len(selected_features),
             "n_final": len(final_features_used),
             "feature_reduction_method": "rfe" if run_rfe else "variance",
         },
+        "input_features_required_by_pipeline": model_input_features,
         "selected_features": final_features_used,  # ← Use final features for top-level key
         "final_features_used": final_features_used,  # ← Explicit final features
         "feature_selection": {
@@ -3060,6 +3064,7 @@ def train_qsar_classification(
     # --- Build pipeline ---
     variance_threshold = 0.01
     steps = [("variance", VarianceThreshold(variance_threshold))]
+    model_input_features = selected_features.copy()
     if _needs_scaling_classification(model_type):
         scaler = _select_scaler(Xc)
         steps.append(("scaler", scaler))
@@ -3096,13 +3101,16 @@ def train_qsar_classification(
         X_train, X_val, y_train, y_val = train_test_split(
             Xc, y_fit, test_size=0.2, stratify=y_fit, random_state=random_state
         )
-        pipe.fit(
-            X_train,
-            y_train,
-            classifier__eval_set=[(X_val, y_val)],
-            classifier__early_stopping_rounds=early_stopping_rounds,
-            classifier__verbose=False,
-        )
+        try:
+            pipe.fit(
+                X_train,
+                y_train,
+                classifier__eval_set=[(X_val, y_val)],
+                classifier__early_stopping_rounds=early_stopping_rounds,
+                classifier__verbose=False,
+            )
+        except (TypeError, ValueError):
+            pipe.fit(Xc, y_fit)
     else:
         pipe.fit(Xc, y_fit)
 
@@ -3141,6 +3149,8 @@ def train_qsar_classification(
 
     training_time = time.time() - start_time
     fitted_model = pipe.best_estimator_ if hasattr(pipe, "best_estimator_") else pipe
+    fitted_model.label_encoder = le
+    fitted_model.classes_original_ = le.classes_
     fitted_pipeline = fitted_model
 
     variance_step = (
@@ -3220,11 +3230,14 @@ def train_qsar_classification(
         "task": "classification",
         "features": {
             "original_features": original_features,
+            "input_features_required_by_pipeline": model_input_features,
             "selected_features": selected_features,
             "n_original": len(original_features),
+            "n_input": len(model_input_features),
             "n_selected": len(selected_features),
             "feature_reduction_method": "rfe" if run_rfe else "variance",
         },
+        "input_features_required_by_pipeline": model_input_features,
         "selected_features": selected_features,
         "feature_selection": {
             "used": bool(run_rfe),

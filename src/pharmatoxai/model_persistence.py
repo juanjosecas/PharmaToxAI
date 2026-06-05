@@ -93,6 +93,7 @@ def save_model(
     # 2. Save data
     X_train_df = pd.DataFrame(X_train) if not isinstance(X_train, pd.DataFrame) else X_train
     X_test_df = pd.DataFrame(X_test) if not isinstance(X_test, pd.DataFrame) else X_test
+    input_feature_names = X_train_df.columns.tolist()
     
     X_train_df.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
     X_test_df.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
@@ -188,6 +189,8 @@ def save_model(
         "n_train_samples": len(X_train),
         "n_test_samples": len(X_test),
         "feature_names": feature_names if feature_names else X_train_df.columns.tolist(),
+        "input_features_required_by_pipeline": input_feature_names,
+        "output_features_after_selection": feature_names if feature_names else input_feature_names,
         "timestamp": datetime.now().isoformat(),
         "sklearn_version": sklearn.__version__,
         "numpy_version": np.__version__,

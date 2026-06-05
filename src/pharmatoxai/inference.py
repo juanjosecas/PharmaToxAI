@@ -15,6 +15,64 @@ from typing import Dict, Any, Optional, Union, List, Tuple
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
+
+def _prediction_feature_names(metadata: Dict[str, Any]) -> list:
+    return (
+        metadata.get("input_features_required_by_pipeline")
+        or metadata.get("feature_names", [])
+    )
+
+
+def _is_pipeline_like(model: Any) -> bool:
+    if hasattr(model, "steps"):
+        return True
+    best = getattr(model, "best_estimator_", None)
+    if best is not None and hasattr(best, "steps"):
+        return True
+    regressor = getattr(model, "regressor_", None)
+    return regressor is not None and hasattr(regressor, "steps")
+
+
+def _select_expected_features(X_new: pd.DataFrame, expected_features: list) -> pd.DataFrame:
+    if expected_features:
+        if not all(feat in X_new.columns for feat in expected_features):
+            missing = [f for f in expected_features if f not in X_new.columns]
+            raise ValueError(
+                f"Input data missing {len(missing)} required features. "
+                f"First few missing: {missing[:5]}"
+            )
+        return X_new[expected_features]
+    return X_new
+
+
+def _apply_saved_scaler_if_needed(
+    model_path: str,
+    metadata: Dict[str, Any],
+    model: Any,
+    X_new: pd.DataFrame,
+):
+    if _is_pipeline_like(model) or not metadata.get("has_scaler"):
+        return X_new
+
+    scaler_path = os.path.join(model_path, "scaler.pkl")
+    if not os.path.exists(scaler_path):
+        return X_new
+
+    scaler = joblib.load(scaler_path)
+    X_scaled = scaler.transform(X_new)
+    return pd.DataFrame(X_scaled, columns=X_new.columns, index=X_new.index)
+
+
+def _decode_predictions_if_possible(model: Any, predictions):
+    label_encoder = getattr(model, "label_encoder", None)
+    if label_encoder is None:
+        return predictions
+    try:
+        return label_encoder.inverse_transform(np.asarray(predictions, dtype=int))
+    except Exception:
+        return predictions
+
+
 def predict(
     model_path: str,
     X_new: pd.DataFrame,
@@ -71,20 +129,9 @@ def predict(
     
     model = joblib.load(model_file)
     
-    # Get expected feature names from metadata
-    expected_features = metadata.get("feature_names", [])
-    
-    # Validate features
-    if expected_features:
-        if not all(feat in X_new.columns for feat in expected_features):
-            missing = [f for f in expected_features if f not in X_new.columns]
-            raise ValueError(
-                f"Input data missing {len(missing)} required features. "
-                f"First few missing: {missing[:5]}"
-            )
-        
-        # Reorder columns to match training data
-        X_new = X_new[expected_features]
+    expected_features = _prediction_feature_names(metadata)
+    X_new = _select_expected_features(X_new, expected_features)
+    X_new = _apply_saved_scaler_if_needed(model_path, metadata, model, X_new)
     
     if verbose:
         task_type = metadata.get("task_type", "Unknown")
@@ -94,6 +141,8 @@ def predict(
     
     # Make predictions
     predictions = model.predict(X_new)
+    if metadata.get("task_type") == "classification":
+        predictions = _decode_predictions_if_possible(model, predictions)
     
     if verbose:
         print(f"[predict] Predictions generated: {len(predictions)} samples")
@@ -266,7 +315,7 @@ def load_and_predict(
     
     # Extract features (assuming features are already in the data)
     # If SMILES column is provided, user should featurize separately
-    expected_features = metadata.get("feature_names", [])
+    expected_features = _prediction_feature_names(metadata)
     
     if expected_features and all(feat in data.columns for feat in expected_features):
         X_predict = data[expected_features]
@@ -591,7 +640,7 @@ def validate_features(
     with open(meta_path, "r") as f:
         metadata = json.load(f)
     
-    expected_features = metadata.get("feature_names", [])
+    expected_features = _prediction_feature_names(metadata)
     
     if not expected_features:
         return {
@@ -692,7 +741,7 @@ def load_ensemble_models(
         ref_metadata = json.load(f)
     
     ref_task_type = ref_metadata.get("task_type")
-    ref_features = ref_metadata.get("feature_names", [])
+    ref_features = _prediction_feature_names(ref_metadata)
     
     # Load all models and validate compatibility
     for i, model_path in enumerate(model_paths):
@@ -713,7 +762,7 @@ def load_ensemble_models(
             )
         
         # Validate features
-        features = metadata.get("feature_names", [])
+        features = _prediction_feature_names(metadata)
         if features and ref_features and features != ref_features:
             raise ValueError(
                 f"Incompatible features: model 0 has {len(ref_features)} features, "

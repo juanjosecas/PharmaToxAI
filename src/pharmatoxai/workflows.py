@@ -113,11 +113,10 @@ def quick_qsar_workflow(
     df_clean = standard_smiles(
         df,
         smiles_col=smiles_col,
-        output_col=f"{smiles_col}_clean",
         keep_stereo=True,
-        neutralize=False,
-        remove_invalid=True,
+        neutral=False,
     )
+    clean_smiles_col = "SMILES_clean"
     
     if verbose:
         print(f"  [OK] Valid SMILES: {len(df_clean)}/{len(df)} ({100*len(df_clean)/len(df):.1f}%)")
@@ -128,7 +127,7 @@ def quick_qsar_workflow(
     
     df_feat = generate_fingerprints_dataframe(
         df_clean,
-        smiles_col=f"{smiles_col}_clean",
+        smiles_col=clean_smiles_col,
         radius=fp_radius,
         n_bits=fp_n_bits,
         fp_type=fingerprint_type,
@@ -154,7 +153,7 @@ def quick_qsar_workflow(
         )
     elif split_method == "scaffold":
         df_clean = df_clean.copy()
-        df_clean["_workflow_scaffold"] = df_clean[f"{smiles_col}_clean"].apply(
+        df_clean["_workflow_scaffold"] = df_clean[clean_smiles_col].apply(
             lambda s: MurckoScaffold.MurckoScaffoldSmilesFromSmiles(s)
         )
         train_idx, test_idx, train_df, test_df = scaffold_split(
@@ -184,17 +183,16 @@ def quick_qsar_workflow(
     if verbose:
         print(f"\n[4/5] Training {model_type} model...")
     
-    model = train_qsar_model(
+    train_result = train_qsar_model(
         X=X_train,
         y=y_train,
         model_type=model_type,
         tune=tune,
-        transform_target=transform_target,
-        transform_method=transform_method,
+        target_transform=transform_method if transform_target else None,
         run_rfe=False,
         random_state=random_state,
-        verbose=verbose,
     )
+    model = train_result["model"] if isinstance(train_result, dict) else train_result
     
     # Step 5: Evaluation
     if verbose:

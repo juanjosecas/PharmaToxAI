@@ -55,10 +55,7 @@ def _merge_features(
     df_base: pd.DataFrame,
     df_feat: pd.DataFrame,
 ) -> pd.DataFrame:
-    return pd.concat(
-        [df_base.reset_index(drop=True), df_feat.reset_index(drop=True)],
-        axis=1,
-    )
+    return pd.concat([df_base.copy(), df_feat.copy()], axis=1)
 
 
 def _prefix_columns(
@@ -212,16 +209,24 @@ def calculate_2d_descriptors(smiles: str, custom_descriptors: bool = False) -> O
         frac_oxygens = sum(a.GetAtomicNum() == 8 for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
         frac_phenol = sum(a.GetAtomicNum() == 6 and a.GetIsAromatic() and any(n.GetAtomicNum() == 8 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
         frac_anilines = sum(a.GetAtomicNum() == 6 and a.GetIsAromatic() and any(n.GetAtomicNum() == 7 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_alcohols = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_ethers = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_ketones = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_aldehydes = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_carboxylic_acids = sum(a.GetAtomicNum() == 8 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_amines = sum(a.GetAtomicNum() == 7 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_amides = sum(a.GetAtomicNum() == 7 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_sulfonamides = sum(a.GetAtomicNum() == 16 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_sulfonyls = sum(a.GetAtomicNum() == 16 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
-        frac_phosphates = sum(a.GetAtomicNum() == 15 and any(n.GetAtomicNum() == 6 for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
+        n_atoms = mol.GetNumAtoms()
+
+        def _smarts_fraction(smarts: str) -> float:
+            patt = Chem.MolFromSmarts(smarts)
+            if patt is None or not n_atoms:
+                return 0.0
+            return len(mol.GetSubstructMatches(patt, uniquify=True)) / n_atoms
+
+        frac_alcohols = _smarts_fraction("[OX2H][#6;!$(C=O)]")
+        frac_ethers = _smarts_fraction("[OD2]([#6])[#6]")
+        frac_ketones = _smarts_fraction("[#6][CX3](=O)[#6]")
+        frac_aldehydes = _smarts_fraction("[CX3H1](=O)[#6]")
+        frac_carboxylic_acids = _smarts_fraction("[CX3](=O)[OX2H1]")
+        frac_amines = _smarts_fraction("[NX3;H2,H1,H0;!$(NC=O)][#6]")
+        frac_amides = _smarts_fraction("[NX3][CX3](=O)[#6]")
+        frac_sulfonamides = _smarts_fraction("[SX4](=O)(=O)[NX3]")
+        frac_sulfonyls = _smarts_fraction("[SX4](=O)(=O)")
+        frac_phosphates = _smarts_fraction("[PX4](=O)([OX2H,OX1-])([OX2H,OX1-])")
         frac_halides = frac_fluorines + frac_chlorines + frac_bromines + frac_iodines
         frac_heteroatoms = frac_sulfur + frac_nitrogens + frac_oxygens
         frac_conjugated = sum(a.GetIsAromatic() or any(n.GetIsAromatic() for n in a.GetNeighbors()) for a in mol.GetAtoms()) / mol.GetNumAtoms() if mol.GetNumAtoms() else 0.0
@@ -389,7 +394,7 @@ def calculate_custom_descriptors_dataframe(
 
     rows, idxs = [], []
 
-    for i, smi in enumerate(df[smiles_col]):
+    for idx, smi in df[smiles_col].items():
         try:
             mol = _smiles_to_mol(smi)
             desc = calculate_custom_descriptors(mol) if mol is not None else None
@@ -398,10 +403,10 @@ def calculate_custom_descriptors_dataframe(
 
         if desc is not None:
             rows.append(desc)
-            idxs.append(i)
+            idxs.append(idx)
 
     desc_df = pd.DataFrame(rows, index=idxs)
-    result = _merge_features(df.iloc[idxs].copy(), desc_df)
+    result = _merge_features(df.loc[idxs].copy(), desc_df)
 
     logger.info(f"Custom descriptors calculated for {len(result)} molecules")
     return result
@@ -592,7 +597,10 @@ def calculate_padel_dataframe(
         logger.info("No PaDEL descriptors calculated")
         return df.copy()
 
-    result = _merge_features(df.iloc[padel_df.index].copy(), padel_df)
+    base = df.iloc[padel_df.index].copy()
+    padel_df = padel_df.copy()
+    padel_df.index = base.index
+    result = _merge_features(base, padel_df)
     logger.info(f"PaDEL descriptors calculated for {len(result)} molecules")
     return result
 
@@ -815,7 +823,7 @@ def generate_fingerprints_dataframe(
     """
     fps, idxs = [], []
 
-    for i, smi in enumerate(df[smiles_col]):
+    for idx, smi in df[smiles_col].items():
         fp = (
             generate_morgan_fingerprints(smi, radius, n_bits)
             if fp_type == "morgan"
@@ -823,7 +831,7 @@ def generate_fingerprints_dataframe(
         )
         if fp is not None:
             fps.append(fp)
-            idxs.append(i)
+            idxs.append(idx)
 
     cols = (
         [f"MorganFP_{i}" for i in range(n_bits)]
@@ -832,7 +840,7 @@ def generate_fingerprints_dataframe(
     )
 
     fp_df = pd.DataFrame(fps, columns=cols, index=idxs)
-    result = _merge_features(df.iloc[idxs].copy(), fp_df)
+    result = _merge_features(df.loc[idxs].copy(), fp_df)
 
     logger.info(f"Fingerprints generated for {len(result)} molecules")
     return result
@@ -1008,7 +1016,7 @@ def calculate_molfeat_dataframe(
     if n_unique_features < len(feat_df.columns):
         logger.warning("Duplicate feature columns detected in molfeat output")
     
-    result = _merge_features(df.iloc[idxs].copy(), feat_df)
+    result = _merge_features(df.loc[idxs].copy(), feat_df)
     
     # =========================================================================
     # STEP 5: Validate result and log summary

@@ -789,7 +789,7 @@ def applicability_domain(
         X_train,
         max_nan_ratio=max_nan_ratio,
         var_threshold=var_threshold,
-        manage_nan=manage_nan,
+        manage_nan=None,
     )
 
     # ------------------------
@@ -799,10 +799,21 @@ def applicability_domain(
     X_test_clean = X_test_clean.apply(lambda s: pd.to_numeric(s, errors="coerce"))
     X_test_clean = X_test_clean.replace([np.inf, -np.inf], np.nan)
 
-    # Impute remaining NaN using TRAIN medians
-    medians = X_train_clean.median()
-    X_train_clean = X_train_clean.fillna(medians)
-    X_test_clean = X_test_clean.fillna(medians)
+    # Impute remaining NaN using TRAIN-only values.
+    if manage_nan == "mean":
+        impute_values = X_train_clean.mean()
+    elif manage_nan == "median":
+        impute_values = X_train_clean.median()
+    elif manage_nan == "mode":
+        impute_values = X_train_clean.mode().iloc[0]
+    elif manage_nan is None:
+        impute_values = None
+    else:
+        raise ValueError(f"Invalid manage_nan option: {manage_nan}. Use 'mean', 'median', 'mode', or None.")
+
+    if impute_values is not None:
+        X_train_clean = X_train_clean.fillna(impute_values)
+        X_test_clean = X_test_clean.fillna(impute_values)
 
     # ------------------------
     # 3–4. Scale + PCA
@@ -857,6 +868,8 @@ def applicability_domain(
         "scaler": scaler,
         "pca": pca,
         "train_features": X_train_clean.columns.tolist(),
+        "impute_values": None if impute_values is None else impute_values.to_dict(),
+        "impute_strategy": manage_nan,
         "n_pca_components": Z_train.shape[1],
     }
 

@@ -606,14 +606,27 @@ def hotelling_T2(Z_ref: np.ndarray, Z: np.ndarray) -> np.ndarray:
     return np.einsum("ij,jk,ik->i", Z, cov_inv, Z)
 
 
-def mahalanobis2_robust(Z_ref: np.ndarray, Z: np.ndarray) -> np.ndarray:
+def fit_robust_mahalanobis(
+    Z_ref: np.ndarray,
+    random_state: int | None = 42,
+) -> MinCovDet:
+    return MinCovDet(random_state=random_state).fit(Z_ref)
+
+
+def mahalanobis2_robust(
+    Z_ref: np.ndarray,
+    Z: np.ndarray,
+    mcd: MinCovDet | None = None,
+    random_state: int | None = 42,
+) -> np.ndarray:
     """
     Compute robust Mahalanobis distance using MinCovDet.
 
     Example:
         md2 = mahalanobis2_robust(Z_train, Z_test)
     """
-    mcd = MinCovDet().fit(Z_ref)
+    if mcd is None:
+        mcd = fit_robust_mahalanobis(Z_ref, random_state=random_state)
     return mcd.mahalanobis(Z)
 
 
@@ -643,6 +656,8 @@ def calibrate_ad_thresholds(
     Z_train: np.ndarray,
     alpha: float = 0.975,
     k: int = 5,
+    mcd: MinCovDet | None = None,
+    random_state: int | None = 42,
 ) -> Dict[str, float]:
     """
     Calibrate AD thresholds from training data.
@@ -653,7 +668,7 @@ def calibrate_ad_thresholds(
     p = Z_train.shape[1]
 
     T2 = hotelling_T2(Z_train, Z_train)
-    MD2 = mahalanobis2_robust(Z_train, Z_train)
+    MD2 = mahalanobis2_robust(Z_train, Z_train, mcd=mcd, random_state=random_state)
     KNN = knn_mean_distance(Z_train, Z_train, k=k)
 
     return {
@@ -674,6 +689,8 @@ def applicability_domain_flags(
     Z_test: np.ndarray,
     thresholds: Dict[str, float],
     k: int = 5,
+    mcd: MinCovDet | None = None,
+    random_state: int | None = 42,
 ) -> pd.DataFrame:
     """
     Compute AD distances and binary flags for the test set.
@@ -682,7 +699,7 @@ def applicability_domain_flags(
         flags = applicability_domain_flags(Z_train, Z_test, thresholds, k=5)
     """
     T2 = hotelling_T2(Z_train, Z_test)
-    MD2 = mahalanobis2_robust(Z_train, Z_test)
+    MD2 = mahalanobis2_robust(Z_train, Z_test, mcd=mcd, random_state=random_state)
     KNN = knn_mean_distance(Z_train, Z_test, k=k)
 
     return pd.DataFrame(
@@ -755,6 +772,7 @@ def applicability_domain(
     max_nan_ratio: float = 0.2,
     var_threshold: float = 1e-6,
     manage_nan: str = "median", # "mean", "median", "mode" or None
+    random_state: int | None = 42,
     verbose: bool = True,
 ) -> Tuple[pd.DataFrame, Dict[str, float], Dict[str, Any]]:
     """
@@ -833,10 +851,13 @@ def applicability_domain(
     if verbose:
         logger.info("Calibrating AD thresholds...")
 
+    mcd = fit_robust_mahalanobis(Z_train, random_state=random_state)
     thresholds = calibrate_ad_thresholds(
         Z_train,
         alpha=alpha,
         k=k,
+        mcd=mcd,
+        random_state=random_state,
     )
 
     # ------------------------
@@ -850,6 +871,8 @@ def applicability_domain(
         Z_test,
         thresholds,
         k=k,
+        mcd=mcd,
+        random_state=random_state,
     )
     ad_flags.index = X_test_clean.index
 
@@ -867,13 +890,59 @@ def applicability_domain(
     artifacts = {
         "scaler": scaler,
         "pca": pca,
+        "mcd": mcd,
+        "Z_train": Z_train,
         "train_features": X_train_clean.columns.tolist(),
         "impute_values": None if impute_values is None else impute_values.to_dict(),
         "impute_strategy": manage_nan,
+        "alpha": alpha,
+        "k": k,
+        "n_components_requested": n_components,
         "n_pca_components": Z_train.shape[1],
+        "random_state": random_state,
     }
 
     return ad_flags, thresholds, artifacts
+
+
+def applicability_domain_from_artifacts(
+    X_test: pd.DataFrame,
+    thresholds: Dict[str, float],
+    artifacts: Dict[str, Any],
+    k: int | None = None,
+) -> pd.DataFrame:
+    """
+    Apply a previously calibrated AD space to new samples.
+
+    Uses the scaler, PCA projection, robust covariance estimator and training
+    projection saved by applicability_domain().
+    """
+    train_features = artifacts["train_features"]
+    X_test_clean = X_test.reindex(columns=train_features).copy()
+    X_test_clean = X_test_clean.apply(lambda s: pd.to_numeric(s, errors="coerce"))
+    X_test_clean = X_test_clean.replace([np.inf, -np.inf], np.nan)
+
+    impute_values = artifacts.get("impute_values")
+    if impute_values is not None:
+        X_test_clean = X_test_clean.fillna(pd.Series(impute_values))
+
+    scaler = artifacts["scaler"]
+    pca = artifacts["pca"]
+    Z_train = artifacts["Z_train"]
+    mcd = artifacts.get("mcd")
+    k = artifacts.get("k", 5) if k is None else k
+
+    Z_test = pca.transform(scaler.transform(X_test_clean))
+    ad_flags = applicability_domain_flags(
+        Z_train,
+        Z_test,
+        thresholds,
+        k=k,
+        mcd=mcd,
+        random_state=artifacts.get("random_state", 42),
+    )
+    ad_flags.index = X_test_clean.index
+    return ad_flags
 
 
 # ============================================================
@@ -2654,7 +2723,9 @@ def explain_with_shap(
         plt.show()
         plt.close(fig) # Evita fugas de memoria en loops largos
 
-        
+    # create a dataframe with the sample of shap values and the corresponding feature names
+    shap_df = pd.DataFrame(sv, columns=feature_names)
+    
 
     # ==========================================================
     # STEP 5. Feature importance summary
@@ -2676,6 +2747,8 @@ def explain_with_shap(
         "X_test_used": X_test_t,
         "actual_model": actual_model,
         "is_pipeline": is_pipeline,
+        "explanation": exp,
+        "shap_dataframe": shap_df,
     }
 
 

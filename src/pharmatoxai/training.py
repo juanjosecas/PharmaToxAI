@@ -2236,7 +2236,7 @@ def cross_validate_model(
     )
 
     if return_estimator:
-        print(f"Best estimator from CV: {cv_results['estimator'][0]}")
+        print(f"First fold estimator from CV: {cv_results['estimator'][0]}")
     
     # QSAR-specific metrics
     print("QSAR Quality Metrics:")

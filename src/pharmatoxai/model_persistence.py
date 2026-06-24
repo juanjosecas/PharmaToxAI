@@ -26,6 +26,21 @@ import sklearn
 import numpy as np
 import pandas as pd
 
+
+def _feature_names_from_fitted_model(model: Any) -> list:
+    candidates = [
+        model,
+        getattr(model, "best_estimator_", None),
+        getattr(model, "regressor_", None),
+        getattr(model, "estimator_", None),
+    ]
+    for candidate in candidates:
+        feature_names = getattr(candidate, "feature_names_in_", None)
+        if feature_names is not None:
+            return list(feature_names)
+    return []
+
+
 def save_model(
     model: Any,
     X_train: pd.DataFrame,
@@ -40,6 +55,7 @@ def save_model(
     cv_results: Dict = None,
     ad_flags: pd.DataFrame = None,
     ad_thresholds: Dict = None,
+    ad_artifacts: Dict = None,
     metrics: Dict[str, Any] = None,
     feature_names: list = None,
     metadata: Dict[str, Any] = None,
@@ -77,12 +93,10 @@ def save_model(
     supported = {"rdkit2d", "rdkit_full", "mordred", "padel", "morgan", "maccs"}
 
     if feature_generator is not None:
-        if feature_generator not in supported:
-            raise ValueError(f"Unsupported feature generator: {feature_generator}. Supported: {supported}")
-        else:
-            metadata = metadata or {}
-            metadata["feature_generator"] = feature_generator
-    
+        # feature_generator is a list of strings or a single string that indicates the type of feature generator used
+        if isinstance(feature_generator, str):
+            feature_generator = [feature_generator]
+
     saved_files = {}
     
     # 1. Save model
@@ -93,6 +107,27 @@ def save_model(
     # 2. Save data
     X_train_df = pd.DataFrame(X_train) if not isinstance(X_train, pd.DataFrame) else X_train
     X_test_df = pd.DataFrame(X_test) if not isinstance(X_test, pd.DataFrame) else X_test
+    original_input_feature_names = X_train_df.columns.tolist()
+    model_feature_names = _feature_names_from_fitted_model(model)
+    requested_feature_names = list(feature_names) if feature_names else []
+    final_feature_names = (
+        model_feature_names
+        or requested_feature_names
+        or original_input_feature_names
+    )
+
+    if final_feature_names and X_train_df.columns.tolist() != final_feature_names:
+        missing_train = [f for f in final_feature_names if f not in X_train_df.columns]
+        missing_test = [f for f in final_feature_names if f not in X_test_df.columns]
+        if missing_train or missing_test:
+            raise ValueError(
+                "Cannot align saved feature matrices with model features. "
+                f"Missing in X_train: {missing_train[:5]}; "
+                f"missing in X_test: {missing_test[:5]}"
+            )
+        X_train_df = X_train_df[final_feature_names]
+        X_test_df = X_test_df[final_feature_names]
+
     input_feature_names = X_train_df.columns.tolist()
     
     X_train_df.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
@@ -137,6 +172,11 @@ def save_model(
         with open(os.path.join(full_path, "ad_thresholds.pkl"), "wb") as f:
             pickle.dump(ad_thresholds, f)
         saved_files["ad_thresholds"] = os.path.join(full_path, "ad_thresholds.pkl")
+
+    if ad_artifacts is not None:
+        with open(os.path.join(full_path, "ad_artifacts.pkl"), "wb") as f:
+            pickle.dump(ad_artifacts, f)
+        saved_files["ad_artifacts"] = os.path.join(full_path, "ad_artifacts.pkl")
 
     if metrics is not None:
         metrics_path = os.path.join(full_path, "metrics.pkl")
@@ -188,9 +228,10 @@ def save_model(
         "n_features": X_train_df.shape[1],
         "n_train_samples": len(X_train),
         "n_test_samples": len(X_test),
-        "feature_names": feature_names if feature_names else X_train_df.columns.tolist(),
+        "feature_names": input_feature_names,
         "input_features_required_by_pipeline": input_feature_names,
-        "output_features_after_selection": feature_names if feature_names else input_feature_names,
+        "output_features_after_selection": input_feature_names,
+        "features_available_before_selection": original_input_feature_names,
         "timestamp": datetime.now().isoformat(),
         "sklearn_version": sklearn.__version__,
         "numpy_version": np.__version__,
@@ -208,12 +249,20 @@ def save_model(
         "saved_files": saved_files,
         "has_scaler": scaler is not None,
         "has_cv_results": cv_results is not None,
-        "has_ad_info": ad_flags is not None or ad_thresholds is not None,
+        "has_ad_info": ad_flags is not None or ad_thresholds is not None or ad_artifacts is not None,
         "has_metrics": metrics is not None,
     }
     
     if metadata:
         full_metadata.update(metadata)
+
+    full_metadata.update({
+        "n_features": X_train_df.shape[1],
+        "feature_names": input_feature_names,
+        "input_features_required_by_pipeline": input_feature_names,
+        "output_features_after_selection": input_feature_names,
+        "features_available_before_selection": original_input_feature_names,
+    })
     
     with open(meta_path, "w") as f:
         json.dump(full_metadata, f, indent=2, default=str)
@@ -368,7 +417,7 @@ def load_model_package(
         loaded["cv_results"] = components["cv_results"]
 
     if load_ad_info:
-        for key in ("ad_flags", "ad_thresholds"):
+        for key in ("ad_flags", "ad_thresholds", "ad_artifacts"):
             if key in components:
                 loaded[key] = components[key]
 
@@ -516,6 +565,11 @@ def load_model(
         if os.path.exists(ad_thresholds_path):
             with open(ad_thresholds_path, "rb") as f:
                 loaded["ad_thresholds"] = pickle.load(f)
+
+        ad_artifacts_path = os.path.join(model_path, "ad_artifacts.pkl")
+        if os.path.exists(ad_artifacts_path):
+            with open(ad_artifacts_path, "rb") as f:
+                loaded["ad_artifacts"] = pickle.load(f)
 
     if load_metrics:
         metrics_path = os.path.join(model_path, "metrics.pkl")

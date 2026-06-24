@@ -16,7 +16,24 @@ import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 
-def _prediction_feature_names(metadata: Dict[str, Any]) -> list:
+def _model_feature_names(model: Any) -> list:
+    candidates = [
+        model,
+        getattr(model, "best_estimator_", None),
+        getattr(model, "regressor_", None),
+        getattr(model, "estimator_", None),
+    ]
+    for candidate in candidates:
+        feature_names = getattr(candidate, "feature_names_in_", None)
+        if feature_names is not None:
+            return list(feature_names)
+    return []
+
+
+def _prediction_feature_names(metadata: Dict[str, Any], model: Any = None) -> list:
+    model_features = _model_feature_names(model)
+    if model_features:
+        return model_features
     return (
         metadata.get("input_features_required_by_pipeline")
         or metadata.get("feature_names", [])
@@ -76,7 +93,8 @@ def _decode_predictions_if_possible(model: Any, predictions):
 def predict(
     model_path: str,
     X_new: pd.DataFrame,
-    return_proba: bool = False,
+    return_proba: bool = True,
+    keep_original_columns: bool = False,
     verbose: bool = True,
 ) -> Union[np.ndarray, Tuple[np.ndarray, np.ndarray]]:
     """
@@ -90,6 +108,7 @@ def predict(
         model_path: Path to the saved model directory
         X_new: Feature matrix for prediction (pandas DataFrame)
         return_proba: If True and model is classifier, return class probabilities
+        keep_original_columns: If True, return predictions with original DataFrame columns
         verbose: If True, print prediction information
         
     Returns:
@@ -129,7 +148,7 @@ def predict(
     
     model = joblib.load(model_file)
     
-    expected_features = _prediction_feature_names(metadata)
+    expected_features = _prediction_feature_names(metadata, model)
     X_new = _select_expected_features(X_new, expected_features)
     X_new = _apply_saved_scaler_if_needed(model_path, metadata, model, X_new)
     
@@ -315,7 +334,12 @@ def load_and_predict(
     
     # Extract features (assuming features are already in the data)
     # If SMILES column is provided, user should featurize separately
-    expected_features = _prediction_feature_names(metadata)
+    model = None
+    model_file = os.path.join(model_path, "model.pkl")
+    if os.path.exists(model_file):
+        model = joblib.load(model_file)
+
+    expected_features = _prediction_feature_names(metadata, model)
     
     if expected_features and all(feat in data.columns for feat in expected_features):
         X_predict = data[expected_features]
@@ -640,7 +664,12 @@ def validate_features(
     with open(meta_path, "r") as f:
         metadata = json.load(f)
     
-    expected_features = _prediction_feature_names(metadata)
+    model = None
+    model_file = os.path.join(model_path, "model.pkl")
+    if os.path.exists(model_file):
+        model = joblib.load(model_file)
+
+    expected_features = _prediction_feature_names(metadata, model)
     
     if not expected_features:
         return {

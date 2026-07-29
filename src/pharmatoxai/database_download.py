@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 from calendar import c
 from io import StringIO
-from typing import Optional Optional
+from typing import Optional
 
 import pandas as pd
 

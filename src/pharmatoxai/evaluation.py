@@ -2270,7 +2270,8 @@ def explain_nn_shap(
     X_test: pd.DataFrame,
     feature_names: Optional[list] = None,
     task: str = "regression",
-    class_index: int = 1,
+    class_index: int | str | list = 1,
+    class_names: Optional[list] = None,
     background_size: int = 50,
     explain_size: int = 100,
     nsamples: str | int = "auto",
@@ -2292,6 +2293,14 @@ def explain_nn_shap(
     Uses KernelExplainer with predict_nn()/predict_proba_nn(), cleans NaN/inf
     feature values before explaining, and returns a feature-importance table.
     For classification, SHAP explains the probability of class_index.
+
+    class_index: for classification, which class's probability SHAP should
+        explain. Pass an int for a single class (original behavior), or
+        "all" / a list of ints to explain every class in one call. Each class
+        requires its own KernelExplainer run (the underlying explainer only
+        supports scalar outputs), so this loops internally and returns a
+        per-class breakdown under "results_by_class" / "feature_importance_by_class"
+        instead of a single plot averaged/collapsed across classes.
     """
     import os
     try:
@@ -2306,6 +2315,68 @@ def explain_nn_shap(
 
     if task not in {"regression", "classification"}:
         raise ValueError("task must be 'regression' or 'classification'")
+
+    if task == "classification" and (class_index == "all" or isinstance(class_index, (list, tuple))):
+        if class_index == "all":
+            probe = predict_proba_nn(
+                model,
+                _sample_rows_for_explanation(X_test, 1, random_state),
+                device=device,
+                use_amp=use_amp,
+                manage_nan=manage_nan,
+                nan_fill_values=nan_fill_values,
+            )
+            indices = list(range(np.asarray(probe).shape[1]))
+        else:
+            indices = list(class_index)
+
+        results_by_class = {}
+        importance_records = []
+        for idx in indices:
+            cname = (
+                str(class_names[idx])
+                if class_names is not None and idx < len(class_names)
+                else str(idx)
+            )
+            if verbose:
+                print(f"\n[explain_nn_shap] === Explaining class '{cname}' (index {idx}) ===")
+            res = explain_nn_shap(
+                model,
+                X_train,
+                X_test,
+                feature_names=feature_names,
+                task=task,
+                class_index=idx,
+                background_size=background_size,
+                explain_size=explain_size,
+                nsamples=nsamples,
+                manage_nan=manage_nan,
+                nan_fill_values=nan_fill_values,
+                device=device,
+                use_amp=use_amp,
+                batch_size=batch_size,
+                random_state=random_state,
+                max_display=max_display,
+                plot_types=plot_types,
+                figsize=figsize,
+                save_path=(f"{save_path}_class-{cname}" if save_path else None),
+                verbose=verbose,
+            )
+            results_by_class[cname] = res
+            fi = res["feature_importance"][["feature", "MeanAbsSHAP"]].copy()
+            fi["Class"] = cname
+            importance_records.append(fi)
+
+        importance_long = pd.concat(importance_records, ignore_index=True)
+        importance_wide = importance_long.pivot(index="feature", columns="Class", values="MeanAbsSHAP")
+
+        return {
+            "results_by_class": results_by_class,
+            "feature_importance_by_class": importance_long,
+            "feature_importance_wide": importance_wide,
+            "task": task,
+            "class_indices": indices,
+        }
 
     feature_names = _default_feature_names(X_train, feature_names)
     if len(feature_names) != np.asarray(X_train).shape[1]:
@@ -2761,11 +2832,22 @@ def explain_class_shap(
     max_display: int = 20,
     plot_types: list = ["summary", "bar", "waterfall"],
     n_samples_waterfall: int = 3,
+    classes_to_plot: Optional[list] = None,
     save_path: Optional[str] = None,
 ):
     """
     Generate SHAP explanations for a fitted QSAR classification pipeline.
     Compatible with SMOTE, RFE, and any imbalanced-learn pipeline.
+
+    Unlike a naive multiclass reduction (averaging |SHAP| across classes into
+    one plot), this keeps SHAP values separate per class so you can see which
+    features push toward each class specifically — this is what lets you read
+    the underlying QSAR mechanism instead of just an overall importance rank.
+    Binary models get class 0 ("pushes away") and class 1 ("pushes toward")
+    both reported, since they carry opposite-sign, equally valid information.
+
+    classes_to_plot: optional subset of class labels (matching classifier.classes_)
+        to restrict summary/bar plots to. Defaults to all classes.
     """
 
     import shap
@@ -2853,39 +2935,104 @@ def explain_class_shap(
         shap_values = explainer.shap_values(X_test_t[:sample_size])
 
     # =========================================
-    # STEP 4. Handle binary vs multiclass
+    # STEP 4. Normalize into per-class SHAP matrices (no averaging!)
     # =========================================
+    # SHAP's raw output shape differs by version/explainer:
+    #  - list of 2D arrays, one per class (older SHAP / some models)
+    #  - a single 3D array (n_samples, n_features, n_classes) (newer TreeExplainer)
+    #  - a single 2D array representing only the positive class (binary, some models)
     if isinstance(shap_values, list):
-        if len(shap_values) == 2:
-            shap_values = shap_values[1]
+        shap_by_class = {i: np.asarray(sv, dtype=float) for i, sv in enumerate(shap_values)}
+    else:
+        arr = np.asarray(shap_values, dtype=float)
+        if arr.ndim == 3:
+            shap_by_class = {i: arr[:, :, i] for i in range(arr.shape[2])}
         else:
-            shap_values = np.mean(np.abs(np.array(shap_values)), axis=0)
+            # Binary, single-output: array is the positive-class (1) contribution;
+            # class 0's contribution is exactly its negation (same decision boundary).
+            shap_by_class = {1: arr, 0: -arr}
 
-    shap_values = np.array(shap_values)
-    print(f" SHAP computed successfully! Shape: {shap_values.shape}\n")
+    class_labels = list(getattr(classifier, "classes_", []))
+    if len(class_labels) != len(shap_by_class):
+        class_labels = list(range(len(shap_by_class)))
+    class_names = {idx: str(class_labels[idx]) for idx in shap_by_class}
+
+    n_rows = next(iter(shap_by_class.values())).shape[0]
+    X_test_used = X_test_t[:n_rows]
+
+    expected_values = explainer.expected_value
+    if not isinstance(expected_values, (list, np.ndarray)):
+        expected_values = [expected_values]
+    expected_values = np.asarray(expected_values, dtype=float).reshape(-1)
+
+    def _base_value_for(idx: int) -> float:
+        if expected_values.size > idx:
+            return float(expected_values[idx])
+        return float(expected_values[0]) if expected_values.size == 1 else 0.0
+
+    print(
+        f" SHAP computed successfully for {len(shap_by_class)} class(es). "
+        f"Shapes: {{{', '.join(f'{class_names[i]}: {v.shape}' for i, v in shap_by_class.items())}}}\n"
+    )
+
+    classes_iter = sorted(shap_by_class)
+    if classes_to_plot is not None:
+        wanted = {str(c) for c in classes_to_plot}
+        classes_iter = [idx for idx in classes_iter if class_names[idx] in wanted]
 
     # =========================================
-    # STEP 5. Plots
+    # STEP 5. Plots — one per class, not averaged
     # =========================================
-    if "summary" in plot_types:
-        print(" Generating Summary Plot (Beeswarm)...")
-        shap.summary_plot(shap_values, X_test_t, feature_names=feature_names,
-                          max_display=max_display, show=True)
+    def _plot_path(kind: str, class_name: str) -> Optional[str]:
+        if save_path is None:
+            return None
+        return f"{save_path}_{kind}_class-{class_name}.png"
 
-    if "bar" in plot_types:
-        print(" Generating Bar Plot (Mean |SHAP|)...")
-        shap.summary_plot(shap_values, X_test_t, feature_names=feature_names,
-                          plot_type="bar", max_display=max_display, show=True)
+    for idx in classes_iter:
+        cname = class_names[idx]
+        sv = shap_by_class[idx]
+
+        if "summary" in plot_types:
+            print(f" Generating Summary Plot (Beeswarm) — class '{cname}'...")
+            shap.summary_plot(sv, X_test_used, feature_names=feature_names,
+                              max_display=max_display, show=False)
+            plt.title(f"SHAP Summary — Class {cname}")
+            path = _plot_path("summary", cname)
+            if path:
+                plt.savefig(path, dpi=150, bbox_inches="tight")
+            plt.show()
+            plt.close()
+
+        if "bar" in plot_types:
+            print(f" Generating Bar Plot (Mean |SHAP|) — class '{cname}'...")
+            shap.summary_plot(sv, X_test_used, feature_names=feature_names,
+                              plot_type="bar", max_display=max_display, show=False)
+            plt.title(f"Mean |SHAP| — Class {cname}")
+            path = _plot_path("bar", cname)
+            if path:
+                plt.savefig(path, dpi=150, bbox_inches="tight")
+            plt.show()
+            plt.close()
 
     if "waterfall" in plot_types:
-        print(f" Generating Waterfall Plots for {n_samples_waterfall} samples...")
-        n_show = min(n_samples_waterfall, len(X_test_t))
+        print(f" Generating Waterfall Plots for {n_samples_waterfall} samples (each sample's predicted class)...")
+        n_show = min(n_samples_waterfall, len(X_test_used))
+        try:
+            y_pred_for_waterfall = classifier.predict(X_test_used)
+        except Exception:
+            y_pred_for_waterfall = None
         for i in range(n_show):
+            idx = classes_iter[0]
+            if y_pred_for_waterfall is not None:
+                pred_label = str(y_pred_for_waterfall[i])
+                idx = next((k for k, v in class_names.items() if v == pred_label), idx)
+            sv = shap_by_class[idx]
+            print(f" Sample {i}: predicted class '{class_names[idx]}'")
             shap.plots.waterfall(
                 shap.Explanation(
-                    values=shap_values[i],
-                    base_values=explainer.expected_value,
-                    data=X_test_t[i],
+                    values=sv[i],
+                    base_values=_base_value_for(idx),
+                    data=X_test_used[i],
                     feature_names=feature_names,
                 ),
                 max_display=max_display,
@@ -2893,23 +3040,46 @@ def explain_class_shap(
             )
 
     # =========================================
-    # STEP 6. Feature importance summary
+    # STEP 6. Feature importance summary — per class
     # =========================================
-    abs_mean = np.abs(shap_values).mean(axis=0)
-    importance_df = pd.DataFrame({
-        "Feature": feature_names,
-        "MeanAbsSHAP": abs_mean,
-    }).sort_values(by="MeanAbsSHAP", ascending=False)
+    importance_records = []
+    for idx in sorted(shap_by_class):
+        abs_mean = np.abs(shap_by_class[idx]).mean(axis=0)
+        for feat, val in zip(feature_names, abs_mean):
+            importance_records.append({"Class": class_names[idx], "Feature": feat, "MeanAbsSHAP": val})
 
-    print("\n=== Top Features by Mean |SHAP| ===")
-    print(importance_df.head(max_display).to_string(index=False))
+    importance_df_long = pd.DataFrame(importance_records)
+    importance_df_long["Rank"] = (
+        importance_df_long.groupby("Class")["MeanAbsSHAP"].rank(ascending=False, method="first").astype(int)
+    )
+    importance_df_long = importance_df_long.sort_values(["Class", "Rank"]).reset_index(drop=True)
+    importance_wide = importance_df_long.pivot(index="Feature", columns="Class", values="MeanAbsSHAP")
+
+    print("\n=== Top Features by Mean |SHAP|, per class ===")
+    for idx in sorted(shap_by_class):
+        cname = class_names[idx]
+        top = importance_df_long[importance_df_long["Class"] == cname].head(max_display)
+        print(f"\n-- Class {cname} --")
+        print(top[["Feature", "MeanAbsSHAP"]].to_string(index=False))
+
+    # Backward-compatible single-table view (positive class if binary, else first class)
+    default_idx = 1 if 1 in shap_by_class else sorted(shap_by_class)[0]
+    importance_df = (
+        importance_df_long[importance_df_long["Class"] == class_names[default_idx]][["Feature", "MeanAbsSHAP"]]
+        .reset_index(drop=True)
+    )
 
     return {
         "explainer": explainer,
-        "shap_values": shap_values,
+        "shap_values": shap_by_class[default_idx],
+        "shap_values_by_class": shap_by_class,
+        "class_names": class_names,
+        "expected_value_by_class": {class_names[i]: _base_value_for(i) for i in shap_by_class},
         "feature_importance": importance_df,
+        "feature_importance_by_class": importance_df_long,
+        "feature_importance_wide": importance_wide,
         "classifier": classifier,
-        "X_test_transformed": X_test_t,
+        "X_test_transformed": X_test_used,
         "is_pipeline": True,
     }
 

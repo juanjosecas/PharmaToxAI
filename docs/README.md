@@ -1,5 +1,7 @@
 # PharmaToxAI Documentation
 
+- [Activity-cliff analysis](activity_cliffs.md)
+
 This directory contains comprehensive documentation for all PharmaToxAI modules.
 
 ## Quick Links

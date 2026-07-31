@@ -4804,6 +4804,180 @@ def suggest_descriptor_pruning(
     return result
 
 
+def evaluate_activity_cliff_predictions(
+    compounds_df: pd.DataFrame,
+    pairs_df: pd.DataFrame,
+    compound_id_col: str = "compound_id",
+    experimental_activity_col: str = "pactivity",
+    predicted_activity_col: str = "predicted_activity",
+    predicted_cliff_threshold: float = 1.5,
+    pair_subset: str | None = None,
+    pair_split_col: str = "pair_split",
+) -> Dict[str, Any]:
+    """Evaluate molecular predictions globally and on activity-cliff pairs.
+
+    Args:
+        compounds_df: Compound table containing identifiers, observations, and predictions.
+        pairs_df: Activity-cliff pair table produced by ``detect_activity_cliffs``.
+        compound_id_col: Identifier column in ``compounds_df``.
+        experimental_activity_col: Experimental pActivity column.
+        predicted_activity_col: Predicted pActivity column.
+        predicted_cliff_threshold: Predicted pair-difference threshold.
+        pair_subset: Optional ``Mtrain``, ``Minter``, ``Mtest``, or ``Mcores`` subset.
+        pair_split_col: Pair split annotation column.
+
+    Returns:
+        Dictionary with scalar metrics and an aligned evaluated-pair table.
+    """
+    required_compound_columns = {
+        compound_id_col,
+        experimental_activity_col,
+        predicted_activity_col,
+    }
+    missing_compounds = required_compound_columns.difference(compounds_df.columns)
+    if missing_compounds:
+        raise ValueError(f"Missing compound columns: {sorted(missing_compounds)}")
+    required_pair_columns = {"compound_id_1", "compound_id_2", "pair_class"}
+    missing_pairs = required_pair_columns.difference(pairs_df.columns)
+    if missing_pairs:
+        raise ValueError(f"Missing pair columns: {sorted(missing_pairs)}")
+    if compounds_df[compound_id_col].duplicated().any():
+        raise ValueError("Compound identifiers must be unique for prediction alignment.")
+
+    compounds = compounds_df.copy()
+    compounds[experimental_activity_col] = pd.to_numeric(
+        compounds[experimental_activity_col], errors="coerce"
+    )
+    compounds[predicted_activity_col] = pd.to_numeric(
+        compounds[predicted_activity_col], errors="coerce"
+    )
+    finite = np.isfinite(compounds[experimental_activity_col]) & np.isfinite(
+        compounds[predicted_activity_col]
+    )
+    finite_compounds = compounds.loc[finite].copy()
+    prediction_map = finite_compounds.set_index(compound_id_col)[predicted_activity_col]
+    experiment_map = finite_compounds.set_index(compound_id_col)[experimental_activity_col]
+
+    evaluated_pairs = pairs_df.copy()
+    if pair_subset is not None:
+        if pair_subset == "Mcores":
+            if "is_mcores" not in evaluated_pairs.columns:
+                raise ValueError("Mcores evaluation requires an 'is_mcores' column.")
+            evaluated_pairs = evaluated_pairs[evaluated_pairs["is_mcores"]]
+        else:
+            if pair_split_col not in evaluated_pairs.columns:
+                raise ValueError(f"Pair subset requires {pair_split_col!r}.")
+            evaluated_pairs = evaluated_pairs[evaluated_pairs[pair_split_col] == pair_subset]
+
+    evaluated_pairs["predicted_activity_1"] = evaluated_pairs["compound_id_1"].map(prediction_map)
+    evaluated_pairs["predicted_activity_2"] = evaluated_pairs["compound_id_2"].map(prediction_map)
+    evaluated_pairs["experimental_activity_1"] = evaluated_pairs["compound_id_1"].map(experiment_map)
+    evaluated_pairs["experimental_activity_2"] = evaluated_pairs["compound_id_2"].map(experiment_map)
+    pair_finite = np.isfinite(evaluated_pairs["predicted_activity_1"]) & np.isfinite(
+        evaluated_pairs["predicted_activity_2"]
+    )
+    evaluated_pairs = evaluated_pairs.loc[pair_finite].copy()
+    evaluated_pairs["predicted_delta"] = (
+        evaluated_pairs["predicted_activity_1"] - evaluated_pairs["predicted_activity_2"]
+    ).abs()
+    evaluated_pairs["predicted_cliff"] = (
+        evaluated_pairs["predicted_delta"] >= predicted_cliff_threshold
+    )
+    evaluated_pairs["predicted_more_active_compound_id"] = np.where(
+        evaluated_pairs["predicted_activity_1"] > evaluated_pairs["predicted_activity_2"],
+        evaluated_pairs["compound_id_1"],
+        np.where(
+            evaluated_pairs["predicted_activity_2"] > evaluated_pairs["predicted_activity_1"],
+            evaluated_pairs["compound_id_2"],
+            None,
+        ),
+    )
+    evaluated_pairs["predicted_potency_direction"] = evaluated_pairs[
+        "predicted_more_active_compound_id"
+    ].map(lambda value: "tie" if value is None else f"toward_{value}")
+
+    binary_classes = {"cliff", "confirmed_cliff", "noncliff", "confirmed_noncliff"}
+    binary_pairs = evaluated_pairs[evaluated_pairs["pair_class"].isin(binary_classes)].copy()
+    y_true = binary_pairs["pair_class"].isin({"cliff", "confirmed_cliff"}).astype(int)
+    y_pred = binary_pairs["predicted_cliff"].astype(int)
+    binary_pairs["cliff_classification_correct"] = y_true.eq(y_pred)
+    evaluated_pairs["cliff_classification_correct"] = pd.NA
+    evaluated_pairs.loc[binary_pairs.index, "cliff_classification_correct"] = binary_pairs[
+        "cliff_classification_correct"
+    ]
+
+    direction_available = evaluated_pairs["more_active_compound_id"].notna()
+    evaluated_pairs["potency_direction_correct"] = pd.NA
+    evaluated_pairs.loc[direction_available, "potency_direction_correct"] = (
+        evaluated_pairs.loc[direction_available, "predicted_more_active_compound_id"]
+        == evaluated_pairs.loc[direction_available, "more_active_compound_id"]
+    )
+
+    global_errors = (
+        finite_compounds[predicted_activity_col] - finite_compounds[experimental_activity_col]
+    ).to_numpy(dtype=float)
+    cliff_ids = set(
+        evaluated_pairs.loc[evaluated_pairs.get("is_cliff", False).astype(bool), "compound_id_1"]
+    ) | set(evaluated_pairs.loc[evaluated_pairs.get("is_cliff", False).astype(bool), "compound_id_2"])
+    cliff_compounds = finite_compounds[finite_compounds[compound_id_col].isin(cliff_ids)]
+    cliff_errors = (
+        cliff_compounds[predicted_activity_col] - cliff_compounds[experimental_activity_col]
+    ).to_numpy(dtype=float)
+
+    if len(binary_pairs):
+        tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+        precision = float(precision_score(y_true, y_pred, zero_division=0))
+        sensitivity = float(recall_score(y_true, y_pred, zero_division=0))
+        specificity = float(tn / (tn + fp)) if (tn + fp) else 0.0
+        balanced = float(balanced_accuracy_score(y_true, y_pred))
+        mcc = float(matthews_corrcoef(y_true, y_pred))
+    else:
+        tn = fp = fn = tp = 0
+        precision = sensitivity = specificity = balanced = mcc = np.nan
+
+    exact_delta = evaluated_pairs.get("delta_pactivity", pd.Series(index=evaluated_pairs.index, dtype=float))
+    delta_mask = np.isfinite(exact_delta)
+    delta_errors = (
+        evaluated_pairs.loc[delta_mask, "predicted_delta"] - exact_delta.loc[delta_mask]
+    ).to_numpy(dtype=float)
+
+    def direction_accuracy(mask: pd.Series) -> float:
+        values = evaluated_pairs.loc[mask & direction_available, "potency_direction_correct"]
+        return float(values.astype(bool).mean()) if len(values) else np.nan
+
+    metrics = {
+        "mae_global": float(np.mean(np.abs(global_errors))) if len(global_errors) else np.nan,
+        "rmse_global": float(np.sqrt(np.mean(global_errors**2))) if len(global_errors) else np.nan,
+        "mae_cliff_compounds": float(np.mean(np.abs(cliff_errors))) if len(cliff_errors) else np.nan,
+        "rmse_cliff_compounds": float(np.sqrt(np.mean(cliff_errors**2))) if len(cliff_errors) else np.nan,
+        "pair_delta_mae": float(np.mean(np.abs(delta_errors))) if len(delta_errors) else np.nan,
+        "pair_delta_rmse": float(np.sqrt(np.mean(delta_errors**2))) if len(delta_errors) else np.nan,
+        "mcc": mcc,
+        "precision": precision,
+        "sensitivity": sensitivity,
+        "recall": sensitivity,
+        "specificity": specificity,
+        "balanced_accuracy": balanced,
+        "confusion_matrix": [[int(tn), int(fp)], [int(fn), int(tp)]],
+        "potency_direction_accuracy_all": direction_accuracy(pd.Series(True, index=evaluated_pairs.index)),
+        "potency_direction_accuracy_experimental_cliffs": direction_accuracy(
+            evaluated_pairs.get("is_cliff", pd.Series(False, index=evaluated_pairs.index)).astype(bool)
+        ),
+        "potency_direction_accuracy_predicted_cliffs": direction_accuracy(
+            evaluated_pairs["predicted_cliff"].astype(bool)
+        ),
+        "coverage": float(len(evaluated_pairs) / len(pairs_df)) if len(pairs_df) else np.nan,
+        "n_evaluated_pairs": int(len(evaluated_pairs)),
+        "n_binary_pairs": int(len(binary_pairs)),
+        "n_positive_experimental_pairs": int(y_true.sum()),
+        "n_positive_predicted_pairs": int(y_pred.sum()),
+        "zero_predicted_positive_pairs": bool(len(binary_pairs) and y_pred.sum() == 0),
+        "predicted_cliff_threshold": float(predicted_cliff_threshold),
+        "pair_subset": pair_subset,
+    }
+    return {"metrics": metrics, "pairs": evaluated_pairs}
+
+
 def suggest_descriptor_pruning_from_shap_dict(
     shap_dict: dict,
     importance_df: pd.DataFrame | None = None,

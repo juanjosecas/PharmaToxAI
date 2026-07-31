@@ -1072,3 +1072,158 @@ def optimal_n_bins(y, method="auto", min_samples_per_bin=5, max_bins=10):
 
     # Clipping final para asegurar viabilidad en stratified splitting
     return max(4, min(n_bins, max_bins))
+
+
+def annotate_activity_cliff_pair_splits(
+    pairs_df: pd.DataFrame,
+    train_compound_ids,
+    test_compound_ids,
+    compound_id_1_col: str = "compound_id_1",
+    compound_id_2_col: str = "compound_id_2",
+    mmp_core_col: str = "mmp_core",
+) -> pd.DataFrame:
+    """Annotate activity-cliff pairs as Mtrain, Minter, Mtest, and Mcores.
+
+    Args:
+        pairs_df: Pair table containing two compound identifier columns.
+        train_compound_ids: Identifiers assigned to training.
+        test_compound_ids: Identifiers assigned to test.
+        compound_id_1_col: First pair identifier column.
+        compound_id_2_col: Second pair identifier column.
+        mmp_core_col: Optional matched-pair core column used for Mcores.
+
+    Returns:
+        Copy of the pair table with mutually exclusive ``pair_split`` labels
+        and a Boolean ``is_mcores`` column.
+    """
+    required = {compound_id_1_col, compound_id_2_col}
+    missing = required.difference(pairs_df.columns)
+    if missing:
+        raise ValueError(f"Missing pair identifier columns: {sorted(missing)}")
+
+    train_ids = set(train_compound_ids)
+    test_ids = set(test_compound_ids)
+    overlap = train_ids.intersection(test_ids)
+    if overlap:
+        preview = sorted(map(str, overlap))[:5]
+        raise ValueError(f"Train and test compound identifiers overlap: {preview}")
+
+    annotated = pairs_df.copy()
+    id_1 = annotated[compound_id_1_col]
+    id_2 = annotated[compound_id_2_col]
+    in_train_1 = id_1.isin(train_ids)
+    in_train_2 = id_2.isin(train_ids)
+    in_test_1 = id_1.isin(test_ids)
+    in_test_2 = id_2.isin(test_ids)
+    unknown = ~(in_train_1 | in_test_1) | ~(in_train_2 | in_test_2)
+    if unknown.any():
+        raise ValueError("Every pair identifier must belong to exactly one of train or test.")
+
+    annotated["pair_split"] = np.select(
+        [in_train_1 & in_train_2, in_test_1 & in_test_2],
+        ["Mtrain", "Mtest"],
+        default="Minter",
+    )
+    annotated["is_mcores"] = False
+    if mmp_core_col in annotated.columns:
+        seen_core_mask = annotated["pair_split"].isin(["Mtrain", "Minter"])
+        seen_cores = set(annotated.loc[seen_core_mask, mmp_core_col].dropna())
+        annotated["is_mcores"] = (
+            annotated["pair_split"].eq("Mtest")
+            & annotated[mmp_core_col].notna()
+            & ~annotated[mmp_core_col].isin(seen_cores)
+        )
+    return annotated
+
+
+def activity_cliff_split_diagnostics(
+    compounds_df: pd.DataFrame,
+    annotated_pairs_df: pd.DataFrame,
+    train_compound_ids,
+    test_compound_ids,
+    compound_id_col: str = "compound_id",
+    smiles_col: str = "canonical_isomeric_smiles",
+    scaffold_col: str = "scaffold_smiles",
+    radius: int = 2,
+    n_bits: int = 2048,
+) -> dict:
+    """Calculate non-label and cliff-prevalence diagnostics for a train/test split.
+
+    Args:
+        compounds_df: Compound summary with identifiers and structures.
+        annotated_pairs_df: Pair table annotated by ``annotate_activity_cliff_pair_splits``.
+        train_compound_ids: Training identifiers.
+        test_compound_ids: Test identifiers.
+        compound_id_col: Compound identifier column.
+        smiles_col: Isomeric SMILES column.
+        scaffold_col: Bemis-Murcko scaffold column.
+        radius: Morgan radius for nearest-neighbor similarity.
+        n_bits: Morgan fingerprint size.
+
+    Returns:
+        Dictionary with coverage, scaffold, MMP-core, and cliff prevalence diagnostics.
+    """
+    from rdkit import Chem
+
+    required = {compound_id_col, smiles_col}
+    if missing := required.difference(compounds_df.columns):
+        raise ValueError(f"Missing compound diagnostic columns: {sorted(missing)}")
+    train_ids = set(train_compound_ids)
+    test_ids = set(test_compound_ids)
+    if train_ids.intersection(test_ids):
+        raise ValueError("Train and test compound identifiers must be disjoint.")
+
+    compounds = compounds_df.copy()
+    train = compounds[compounds[compound_id_col].isin(train_ids)].copy()
+    test = compounds[compounds[compound_id_col].isin(test_ids)].copy()
+    if train.empty or test.empty:
+        raise ValueError("Both train and test must contain at least one compound.")
+    train["_diagnostic_mol"] = train[smiles_col].map(Chem.MolFromSmiles)
+    test["_diagnostic_mol"] = test[smiles_col].map(Chem.MolFromSmiles)
+    if train["_diagnostic_mol"].isna().any() or test["_diagnostic_mol"].isna().any():
+        raise ValueError("All diagnostic SMILES must be valid.")
+    distances = tanimoto_distance(
+        train,
+        test,
+        mol_col="_diagnostic_mol",
+        radius=radius,
+        n_bits=n_bits,
+    )
+
+    train_pairs = annotated_pairs_df[annotated_pairs_df["pair_split"] == "Mtrain"]
+    test_pairs = annotated_pairs_df[annotated_pairs_df["pair_split"] == "Mtest"]
+
+    def prevalence(pairs: pd.DataFrame) -> float:
+        return float(pairs["is_cliff"].astype(bool).mean()) if len(pairs) else np.nan
+
+    train_prevalence = prevalence(train_pairs)
+    test_prevalence = prevalence(test_pairs)
+    if scaffold_col in compounds:
+        train_scaffolds = set(train[scaffold_col].dropna())
+        test_scaffolds = test[scaffold_col].dropna()
+        unseen_scaffold_fraction = float((~test_scaffolds.isin(train_scaffolds)).mean()) if len(test_scaffolds) else np.nan
+    else:
+        unseen_scaffold_fraction = np.nan
+
+    mmp_pairs = annotated_pairs_df[annotated_pairs_df.get("is_mmp", False).astype(bool)] if "is_mmp" in annotated_pairs_df else annotated_pairs_df.iloc[0:0]
+    train_cores = set(mmp_pairs.loc[mmp_pairs["pair_split"].isin(["Mtrain", "Minter"]), "mmp_core"].dropna()) if "mmp_core" in mmp_pairs else set()
+    test_cores = mmp_pairs.loc[mmp_pairs["pair_split"] == "Mtest", "mmp_core"].dropna() if "mmp_core" in mmp_pairs else pd.Series(dtype=object)
+    unseen_core_fraction = float((~test_cores.isin(train_cores)).mean()) if len(test_cores) else np.nan
+    return {
+        "train_eSIM": np.nan,
+        "test_eSIM": np.nan,
+        "delta_eSIM": np.nan,
+        "train_eSALI": np.nan,
+        "test_eSALI": np.nan,
+        "delta_eSALI": np.nan,
+        "train_cliff_prevalence": train_prevalence,
+        "test_cliff_prevalence": test_prevalence,
+        "delta_cliff_prevalence": test_prevalence - train_prevalence if np.isfinite(train_prevalence) and np.isfinite(test_prevalence) else np.nan,
+        "test_to_train_nearest_neighbor_similarity": float(np.mean(1.0 - distances)),
+        "unseen_test_scaffold_fraction": unseen_scaffold_fraction,
+        "unseen_test_mmp_core_fraction": unseen_core_fraction,
+        "n_train_compounds": int(len(train)),
+        "n_test_compounds": int(len(test)),
+        "label_informed": False,
+        "extended_similarity_available": False,
+    }

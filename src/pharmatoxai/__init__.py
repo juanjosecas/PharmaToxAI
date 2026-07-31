@@ -15,6 +15,9 @@ from importlib import import_module
 
 
 _EXPORTS: Dict[str, str] = {
+    # ── activity_cliffs ──────────────────────────────────────────────────────
+    "detect_activity_cliffs": "pharmatoxai.activity_cliffs",
+    "summarize_activity_cliffs": "pharmatoxai.activity_cliffs",
     # ── database_download ────────────────────────────────────────────────────
     "fetch_pubchem_compound_properties": "pharmatoxai.database_download",
     "fetch_pubchem_bioassay": "pharmatoxai.database_download",
@@ -104,6 +107,7 @@ _EXPORTS: Dict[str, str] = {
     "concordance_correlation_coefficient": "pharmatoxai.evaluation",
     "calculate_metrics": "pharmatoxai.evaluation",
     "evaluate_model": "pharmatoxai.evaluation",
+    "evaluate_activity_cliff_predictions": "pharmatoxai.evaluation",
     "plot_predictions_vs_actual": "pharmatoxai.evaluation",
     "plot_residuals": "pharmatoxai.evaluation",
     "plot_residuals_histogram": "pharmatoxai.evaluation",

@@ -11,6 +11,7 @@ matplotlib plots.
 import math
 import numpy as np
 import pandas as pd
+import seaborn as sns
 from rdkit import Chem
 from rdkit.Chem import Crippen
 import matplotlib.pyplot as plt
@@ -985,6 +986,229 @@ def visualize_descriptor_distribution(
     
     plt.tight_layout()
     return fig, axes
+
+
+def plot_sas_map(
+    pairs_df: pd.DataFrame,
+    similarity_threshold: float = 0.8,
+    cliff_delta: float = 2.0,
+    ax: Optional[Axes] = None,
+    highlight_mmp: bool = True,
+) -> Tuple[Figure, Axes]:
+    """Plot a structure-activity similarity map from a calculated pair table.
+
+    Args:
+        pairs_df: Pair table with similarity and delta-pActivity columns.
+        similarity_threshold: Vertical boundary between low and high similarity.
+        cliff_delta: Horizontal activity-cliff boundary.
+        ax: Optional matplotlib axes.
+        highlight_mmp: Draw matched molecular pairs with distinct markers.
+
+    Returns:
+        Matplotlib figure and axes.
+    """
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(7, 5))
+    else:
+        fig = ax.figure
+    classes = pairs_df.get("pair_class", pd.Series("pair", index=pairs_df.index))
+    palette = {"cliff": "#c44e52", "confirmed_cliff": "#c44e52", "intermediate": "#dd8452", "noncliff": "#4c72b0", "confirmed_noncliff": "#4c72b0"}
+    colors = classes.map(palette).fillna("#777777")
+    ax.scatter(pairs_df["similarity"], pairs_df["delta_pactivity"], c=colors, alpha=0.7, s=28)
+    if highlight_mmp and "is_mmp" in pairs_df:
+        mmp = pairs_df[pairs_df["is_mmp"]]
+        ax.scatter(mmp["similarity"], mmp["delta_pactivity"], facecolors="none", edgecolors="black", s=70, label="MMP")
+    ax.axvline(similarity_threshold, color="black", linestyle="--", linewidth=1)
+    ax.axhline(cliff_delta, color="black", linestyle="--", linewidth=1)
+    ax.set(xlabel="Tanimoto similarity", ylabel="|Δ pActivity|", title="Structure-activity similarity map")
+    ax.text(0.02, 0.02, "scaffold hopping", transform=ax.transAxes)
+    ax.text(0.72, 0.02, "smooth", transform=ax.transAxes)
+    ax.text(0.72, 0.94, "activity cliff", transform=ax.transAxes, va="top")
+    ax.text(0.02, 0.94, "uncertain", transform=ax.transAxes, va="top")
+    if highlight_mmp and "is_mmp" in pairs_df and pairs_df["is_mmp"].any():
+        ax.legend()
+    return fig, ax
+
+
+def plot_activity_cliff_distribution(
+    pairs_df: pd.DataFrame,
+    noncliff_delta: float = 1.0,
+    cliff_delta: float = 2.0,
+    bins: int = 30,
+    ax: Optional[Axes] = None,
+) -> Tuple[Figure, Axes]:
+    """Plot the distribution of exact pair activity differences.
+
+    Args:
+        pairs_df: Activity-cliff pair table.
+        noncliff_delta: Noncliff threshold shown on the plot.
+        cliff_delta: Cliff threshold shown on the plot.
+        bins: Histogram bin count.
+        ax: Optional matplotlib axes.
+
+    Returns:
+        Matplotlib figure and axes.
+    """
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(7, 4))
+    else:
+        fig = ax.figure
+    values = pd.to_numeric(pairs_df["delta_pactivity"], errors="coerce").dropna()
+    ax.hist(values, bins=bins, color="#4c72b0", alpha=0.75, edgecolor="white")
+    ax.axvline(noncliff_delta, color="#55a868", linestyle="--", label="noncliff threshold")
+    ax.axvline(cliff_delta, color="#c44e52", linestyle="--", label="cliff threshold")
+    ax.set(xlabel="|Δ pActivity|", ylabel="Pair count", title="Activity-difference distribution")
+    ax.legend()
+    return fig, ax
+
+
+def plot_activity_cliff_generators(
+    compounds_df: pd.DataFrame,
+    top_n: int = 20,
+    ax: Optional[Axes] = None,
+) -> Tuple[Figure, Axes]:
+    """Rank compounds by cliff degree while displaying cliff fraction.
+
+    Args:
+        compounds_df: Compound summary table.
+        top_n: Maximum compounds shown.
+        ax: Optional matplotlib axes.
+
+    Returns:
+        Matplotlib figure and axes.
+    """
+    required = {"compound_id", "cliff_degree", "cliff_fraction"}
+    if missing := required.difference(compounds_df.columns):
+        raise ValueError(f"Missing generator columns: {sorted(missing)}")
+    ranked = compounds_df.sort_values(["cliff_degree", "cliff_fraction"], ascending=False).head(top_n)
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(8, max(3, 0.35 * len(ranked))))
+    else:
+        fig = ax.figure
+    bars = ax.barh(ranked["compound_id"].astype(str), ranked["cliff_degree"], color="#c44e52")
+    ax.invert_yaxis()
+    for bar, fraction in zip(bars, ranked["cliff_fraction"]):
+        ax.text(bar.get_width(), bar.get_y() + bar.get_height() / 2, f" {fraction:.2f}", va="center")
+    ax.set(xlabel="Cliff degree (labels show cliff fraction)", ylabel="Compound", title="Activity-cliff generators")
+    return fig, ax
+
+
+def plot_activity_cliff_pair_grid(
+    pairs_df: pd.DataFrame,
+    max_pairs: int = 12,
+    sort_by: str = "sali",
+) -> Tuple[Figure, Axes]:
+    """Draw selected activity-cliff pairs with stereochemistry and pair metrics.
+
+    Args:
+        pairs_df: Pair table with isomeric SMILES and pair statistics.
+        max_pairs: Explicit maximum number of pairs drawn.
+        sort_by: Column used to rank pairs before drawing.
+
+    Returns:
+        Matplotlib figure and axes containing the RDKit grid image.
+    """
+    if max_pairs < 1 or max_pairs > 30:
+        raise ValueError("max_pairs must be between 1 and 30.")
+    selected = pairs_df.sort_values(sort_by, ascending=False, na_position="last").head(max_pairs)
+    mols = []
+    legends = []
+    for _, row in selected.iterrows():
+        mols.extend([Chem.MolFromSmiles(row["canonical_isomeric_smiles_1"]), Chem.MolFromSmiles(row["canonical_isomeric_smiles_2"])])
+        text = f"Δ={row.get('delta_pactivity', np.nan):.2f}  T={row.get('similarity', np.nan):.2f}  SALI={row.get('sali', np.nan):.2f}"
+        legends.extend([f"{row['compound_id_1']}\n{text}", f"{row['compound_id_2']}\n{row.get('mmp_transformation', '')}"])
+    image = Draw.MolsToGridImage(mols, molsPerRow=4, subImgSize=(260, 220), legends=legends)
+    fig, ax = plt.subplots(figsize=(10, max(3, 2.7 * int(np.ceil(len(mols) / 4)))))
+    ax.imshow(image)
+    ax.axis("off")
+    return fig, ax
+
+
+def plot_sali_heatmap(
+    pairs_df: pd.DataFrame,
+    max_compounds: int = 50,
+    ax: Optional[Axes] = None,
+) -> Tuple[Figure, Axes]:
+    """Plot a dense SALI heatmap only for an explicitly small compound set.
+
+    Args:
+        pairs_df: Pair table containing identifiers and SALI.
+        max_compounds: Maximum unique compounds allowed.
+        ax: Optional matplotlib axes.
+
+    Returns:
+        Matplotlib figure and axes.
+    """
+    compound_ids = sorted(set(pairs_df["compound_id_1"]) | set(pairs_df["compound_id_2"]), key=str)
+    if len(compound_ids) > max_compounds:
+        raise ValueError(f"SALI heatmap has {len(compound_ids)} compounds; max_compounds={max_compounds}.")
+    matrix = pd.DataFrame(np.nan, index=compound_ids, columns=compound_ids, dtype=float)
+    for _, row in pairs_df.iterrows():
+        matrix.loc[row["compound_id_1"], row["compound_id_2"]] = row["sali"]
+        matrix.loc[row["compound_id_2"], row["compound_id_1"]] = row["sali"]
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(max(5, 0.35 * len(compound_ids)), max(4, 0.35 * len(compound_ids))))
+    else:
+        fig = ax.figure
+    sns.heatmap(matrix, cmap="magma", ax=ax, mask=matrix.isna(), square=True)
+    ax.set_title("SALI heatmap (undefined values remain masked)")
+    return fig, ax
+
+
+def plot_cliff_aware_model_performance(
+    metrics: Dict[str, Any],
+    ax: Optional[Axes] = None,
+) -> Tuple[Figure, Axes]:
+    """Compare global and cliff-compound prediction errors.
+
+    Args:
+        metrics: Metric dictionary from ``evaluate_activity_cliff_predictions``.
+        ax: Optional matplotlib axes.
+
+    Returns:
+        Matplotlib figure and axes.
+    """
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(7, 4))
+    else:
+        fig = ax.figure
+    names = ["MAE global", "MAE cliff", "RMSE global", "RMSE cliff"]
+    values = [metrics.get("mae_global"), metrics.get("mae_cliff_compounds"), metrics.get("rmse_global"), metrics.get("rmse_cliff_compounds")]
+    ax.bar(names, values, color=["#4c72b0", "#c44e52", "#4c72b0", "#c44e52"])
+    ax.set(ylabel="pActivity error", title=f"Cliff-aware performance (precision={metrics.get('precision', np.nan):.2f}, sensitivity={metrics.get('sensitivity', np.nan):.2f})")
+    ax.tick_params(axis="x", rotation=20)
+    return fig, ax
+
+
+def plot_split_landscape_diagnostics(
+    diagnostics_df: pd.DataFrame,
+    ax: Optional[Axes] = None,
+) -> Tuple[Figure, Axes]:
+    """Plot available cliff prevalence and structural coverage by split.
+
+    Args:
+        diagnostics_df: One row per split with diagnostic metric columns.
+        ax: Optional matplotlib axes.
+
+    Returns:
+        Matplotlib figure and axes.
+    """
+    metric_columns = [
+        column
+        for column in ["train_cliff_prevalence", "test_cliff_prevalence", "unseen_test_scaffold_fraction", "unseen_test_mmp_core_fraction"]
+        if column in diagnostics_df.columns
+    ]
+    if not metric_columns:
+        raise ValueError("No supported split diagnostic columns were provided.")
+    plot_data = diagnostics_df.set_index("split") if "split" in diagnostics_df.columns else diagnostics_df
+    if ax is None:
+        fig, ax = plt.subplots(figsize=(8, 4))
+    else:
+        fig = ax.figure
+    plot_data[metric_columns].plot(kind="bar", ax=ax)
+    ax.set(ylabel="Fraction", title="Activity-cliff split diagnostics")
+    ax.legend(title="Diagnostic")
+    return fig, ax
 
 
 def descriptor_heatmap(

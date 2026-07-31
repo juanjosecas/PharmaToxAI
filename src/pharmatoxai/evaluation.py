@@ -2264,6 +2264,393 @@ def _select_shap_expected_value(expected_value, output_index: int, n_rows: int) 
     return np.full(n_rows, value, dtype=float)
 
 
+# ============================================================
+# SHAP Explainability Helpers — Feature Direction & Statistics
+# ============================================================
+
+def compute_feature_shap_statistics(
+    shap_by_class: Dict[int, np.ndarray],
+    feature_names: list,
+) -> pd.DataFrame:
+    """
+    Compute distribution statistics of SHAP values per feature per class.
+    
+    Generates: positive/negative counts, variability, mean/std/median absolute SHAP.
+    Helps identify which features have consistent directional impact vs. noisy impact.
+    
+    Args:
+        shap_by_class: dict mapping class index to SHAP matrix (n_samples, n_features)
+        feature_names: list of feature names
+    
+    Returns:
+        DataFrame with columns: Feature, Class, PositiveCount, NegativeCount, Variability,
+        MeanAbsSHAP, StdSHAP, MedianAbsSHAP, ConsistencyPercent
+    """
+    records = []
+    for class_idx in sorted(shap_by_class.keys()):
+        sv = shap_by_class[class_idx]
+        for feat_idx, fname in enumerate(feature_names):
+            shap_col = sv[:, feat_idx]
+            abs_shap = np.abs(shap_col)
+            
+            pos_count = np.sum(shap_col > 0)
+            neg_count = np.sum(shap_col < 0)
+            zero_count = np.sum(shap_col == 0)
+            total_finite = np.sum(np.isfinite(shap_col))
+            
+            mean_abs = float(np.mean(abs_shap))
+            std_abs = float(np.std(abs_shap))
+            median_abs = float(np.median(abs_shap))
+            variability = std_abs / (mean_abs + 1e-8)
+            
+            if total_finite > 0:
+                consistency_pct = 100.0 * max(pos_count, neg_count) / total_finite
+            else:
+                consistency_pct = 0.0
+            
+            records.append({
+                "Feature": fname,
+                "Class": str(class_idx),
+                "PositiveCount": int(pos_count),
+                "NegativeCount": int(neg_count),
+                "ZeroCount": int(zero_count),
+                "Variability": float(variability),
+                "MeanAbsSHAP": mean_abs,
+                "StdSHAP": std_abs,
+                "MedianAbsSHAP": median_abs,
+                "ConsistencyPercent": float(consistency_pct),
+            })
+    
+    df = pd.DataFrame(records)
+    return df.sort_values(["Class", "MeanAbsSHAP"], ascending=[True, False]).reset_index(drop=True)
+
+
+def compute_shap_direction_consistency(
+    shap_by_class: Dict[int, np.ndarray],
+    X_test: np.ndarray,
+    feature_names: list,
+) -> pd.DataFrame:
+    """
+    Measure correlation between descriptor value and SHAP sign per feature per class.
+    
+    For QSAR: identifies if high logP always correlates with positive SHAP (consistent)
+    or if it's noisy (variable direction). High correlation → "descriptor value drives impact".
+    
+    Args:
+        shap_by_class: dict mapping class index to SHAP matrix (n_samples, n_features)
+        X_test: feature matrix (n_samples, n_features)
+        feature_names: list of feature names
+    
+    Returns:
+        DataFrame with columns: Feature, Class, Correlation (value-SHAP sign),
+        ConsistencyScore, DominantDirection, MeanSHAPSign
+    """
+    records = []
+    for class_idx in sorted(shap_by_class.keys()):
+        sv = shap_by_class[class_idx]
+        for feat_idx, fname in enumerate(feature_names):
+            X_col = X_test[:, feat_idx]
+            shap_col = sv[:, feat_idx]
+            
+            # Only use finite values
+            mask = np.isfinite(X_col) & np.isfinite(shap_col)
+            if mask.sum() < 2:
+                continue
+            
+            X_clean = X_col[mask]
+            shap_clean = shap_col[mask]
+            
+            # Correlation: do high descriptor values align with high SHAP values?
+            try:
+                if np.std(X_clean) > 1e-8 and np.std(shap_clean) > 1e-8:
+                    correlation = float(np.corrcoef(X_clean, shap_clean)[0, 1])
+                else:
+                    correlation = 0.0
+            except Exception:
+                correlation = 0.0
+            
+            # Consistency: how many samples have the same sign?
+            pos_shap = shap_clean > 0
+            mean_shap_sign = float(np.mean(shap_clean))
+            consistency_pct = 100.0 * max(pos_shap.sum(), (~pos_shap).sum()) / len(shap_clean)
+            
+            # Combine: if correlation is strong AND consistent direction → high consistency score
+            consistency_score = abs(correlation) * (consistency_pct / 100.0)
+            dominant_direction = "positive" if mean_shap_sign >= 0 else "negative"
+            
+            records.append({
+                "Feature": fname,
+                "Class": str(class_idx),
+                "Correlation": float(correlation),
+                "ConsistencyScore": float(consistency_score),
+                "ConsistencyPercent": float(consistency_pct),
+                "DominantDirection": dominant_direction,
+                "MeanSHAPSign": mean_shap_sign,
+            })
+    
+    df = pd.DataFrame(records)
+    return df.sort_values(["Class", "ConsistencyScore"], ascending=[True, False]).reset_index(drop=True)
+
+
+def analyze_sample_shap_drivers(
+    sample_idx: int,
+    shap_by_class: Dict[int, np.ndarray],
+    X_test: np.ndarray,
+    feature_names: list,
+    class_names: Dict[int, str],
+    predicted_class: int | str | None = None,
+    top_n: int = 10,
+) -> Dict[str, Any]:
+    """
+    Extract top SHAP drivers for a single test sample's prediction.
+    
+    Returns: sample index, predicted class, top positive/negative drivers,
+    their actual descriptor values, and SHAP contributions.
+    
+    Args:
+        sample_idx: which test sample to analyze
+        shap_by_class: dict mapping class index to SHAP matrix
+        X_test: feature matrix
+        feature_names: list of feature names
+        class_names: dict mapping class index to class label (string)
+        predicted_class: which class's SHAP to use. If None, uses class 1 (for binary)
+        top_n: number of top drivers to return
+    
+    Returns:
+        Dict with keys: sample_index, predicted_class, top_positive_drivers,
+        top_negative_drivers, sample_features, sample_shap_values
+    """
+    if predicted_class is None:
+        predicted_class = 1 if 1 in shap_by_class else sorted(shap_by_class.keys())[0]
+    
+    if isinstance(predicted_class, str):
+        predicted_class = next((k for k, v in class_names.items() if v == predicted_class), 1)
+    
+    if predicted_class not in shap_by_class:
+        raise ValueError(f"Class {predicted_class} not in shap_by_class keys: {list(shap_by_class.keys())}")
+    
+    sv = shap_by_class[predicted_class]
+    if sample_idx >= len(sv):
+        raise ValueError(f"sample_idx {sample_idx} out of range for {len(sv)} samples")
+    
+    sample_shap = sv[sample_idx, :]
+    sample_features = X_test[sample_idx, :]
+    
+    # Rank by absolute SHAP value
+    ranks = np.argsort(np.abs(sample_shap))[::-1]
+    top_indices = ranks[:top_n]
+    
+    top_positive = []
+    top_negative = []
+    for idx in top_indices:
+        fname = feature_names[idx]
+        fvalue = float(sample_features[idx])
+        shap_val = float(sample_shap[idx])
+        
+        entry = {
+            "feature": fname,
+            "value": fvalue,
+            "shap_contribution": shap_val,
+            "abs_shap": float(np.abs(shap_val)),
+        }
+        
+        if shap_val >= 0:
+            top_positive.append(entry)
+        else:
+            top_negative.append(entry)
+    
+    top_positive = sorted(top_positive, key=lambda x: x["shap_contribution"], reverse=True)[:top_n]
+    top_negative = sorted(top_negative, key=lambda x: x["shap_contribution"])[:top_n]
+    
+    return {
+        "sample_index": int(sample_idx),
+        "predicted_class": str(class_names.get(predicted_class, predicted_class)),
+        "top_positive_drivers": top_positive,
+        "top_negative_drivers": top_negative,
+        "sample_features_all": {fname: float(val) for fname, val in zip(feature_names, sample_features)},
+        "sample_shap_all": {fname: float(val) for fname, val in zip(feature_names, sample_shap)},
+    }
+
+
+def print_shap_summary_by_class(
+    stat_df: pd.DataFrame,
+    class_names: Dict[int, str] | None = None,
+    max_features: int = 15,
+) -> None:
+    """
+    Print human-readable summary of SHAP statistics per class.
+    
+    Shows top features by consistency and variability for each class.
+    Helps identify which features work reliably in your QSAR model.
+    
+    Args:
+        stat_df: output from compute_feature_shap_statistics()
+        class_names: optional dict mapping class index to label (for readable output)
+        max_features: number of top features to display per class
+    """
+    print("\n" + "=" * 80)
+    print(" SHAP STATISTICS SUMMARY (Per-Class)")
+    print("=" * 80)
+    
+    for class_label in sorted(stat_df["Class"].unique()):
+        class_data = stat_df[stat_df["Class"] == class_label].head(max_features)
+        class_name = class_names.get(int(class_label), class_label) if class_names else class_label
+        
+        print(f"\n--- Class {class_name} ---")
+        print(f" {'Feature':<25} {'Consistency':<12} {'MeanAbsSHAP':<12} {'Variability':<12} {'Pos/Neg':<10}")
+        print(" " + "-" * 75)
+        
+        for _, row in class_data.iterrows():
+            consistency = f"{row['ConsistencyPercent']:.1f}%"
+            mean_abs = f"{row['MeanAbsSHAP']:.4f}"
+            variability = f"{row['Variability']:.3f}"
+            pos_neg = f"{row['PositiveCount']}/{row['NegativeCount']}"
+            
+            print(f" {row['Feature']:<25} {consistency:<12} {mean_abs:<12} {variability:<12} {pos_neg:<10}")
+
+
+# ============================================================
+# SHAP Explainability Plots — Feature Consistency & Per-Sample
+# ============================================================
+
+def plot_feature_consistency_by_class(
+    consistency_df: pd.DataFrame,
+    max_features: int = 15,
+    figsize: tuple = (14, 6),
+    save_path: str | None = None,
+) -> None:
+    """
+    Visualize feature direction consistency scores per class as heatmap.
+    
+    Green (high score) = feature direction predictable; Red (low) = noisy/inconsistent.
+    Helps identify which descriptors reliably drive class predictions.
+    
+    Args:
+        consistency_df: output from compute_shap_direction_consistency()
+        max_features: max features to display per class
+        figsize: figure size
+        save_path: optional path to save figure
+    """
+    import matplotlib.pyplot as plt
+    import seaborn as sns
+    
+    fig, ax = plt.subplots(figsize=figsize)
+    
+    # Prepare data: top features per class
+    pivot_data = []
+    class_labels = sorted(consistency_df["Class"].unique())
+    
+    for class_label in class_labels:
+        class_df = consistency_df[consistency_df["Class"] == class_label].head(max_features)
+        for _, row in class_df.iterrows():
+            pivot_data.append({
+                "Feature": row["Feature"],
+                "Class": class_label,
+                "ConsistencyScore": row["ConsistencyScore"],
+                "Direction": row["DominantDirection"],
+            })
+    
+    pivot_df = pd.DataFrame(pivot_data).pivot_table(
+        index="Feature", columns="Class", values="ConsistencyScore", fill_value=0.0
+    )
+    
+    # Heatmap
+    sns.heatmap(
+        pivot_df,
+        annot=True,
+        fmt=".3f",
+        cmap="RdYlGn",
+        center=0.5,
+        cbar_kws={"label": "Consistency Score"},
+        ax=ax,
+        linewidths=0.5,
+        linecolor="gray",
+    )
+    
+    ax.set_title("SHAP Feature Consistency by Class\n(Green=Predictable, Red=Noisy)", fontsize=12, fontweight="bold")
+    ax.set_xlabel("Class", fontsize=11)
+    ax.set_ylabel("Feature", fontsize=11)
+    
+    plt.tight_layout()
+    if save_path:
+        plt.savefig(save_path, dpi=150, bbox_inches="tight")
+    plt.show()
+    plt.close()
+
+
+def plot_sample_shap_force_alternative(
+    sample_data: Dict[str, Any],
+    class_name: str,
+    top_n: int = 15,
+    figsize: tuple = (10, 6),
+    save_path: str | None = None,
+) -> None:
+    """
+    Plot SHAP contributions for a single sample as stacked bars.
+    
+    Shows top positive (blue) and negative (red) drivers with actual descriptor values.
+    Simpler than SHAP's force plot; avoids library quirks; fully interpretable for QSAR.
+    
+    Args:
+        sample_data: output from analyze_sample_shap_drivers()
+        class_name: class label (for title)
+        top_n: max features to display
+        figsize: figure size
+        save_path: optional path to save
+    """
+    import matplotlib.pyplot as plt
+    
+    pos_drivers = sample_data["top_positive_drivers"][:top_n]
+    neg_drivers = sample_data["top_negative_drivers"][:top_n]
+    
+    # Interleave positive and negative for visual balance
+    drivers_ordered = pos_drivers + neg_drivers
+    if not drivers_ordered:
+        print(" No drivers found for this sample.")
+        return
+    
+    fig, ax = plt.subplots(figsize=figsize)
+    
+    features = [d["feature"] for d in drivers_ordered]
+    shap_vals = [d["shap_contribution"] for d in drivers_ordered]
+    fvalues = [d["value"] for d in drivers_ordered]
+    
+    colors = ["steelblue" if sv >= 0 else "coral" for sv in shap_vals]
+    x_pos = np.arange(len(features))
+    
+    bars = ax.barh(x_pos, shap_vals, color=colors, alpha=0.7, edgecolor="black", linewidth=0.8)
+    
+    # Annotate with actual feature values
+    for i, (feat, val, shap_val) in enumerate(zip(features, fvalues, shap_vals)):
+        label_x = shap_val + (0.01 if shap_val >= 0 else -0.01)
+        ax.text(
+            label_x,
+            i,
+            f" {val:.3f}",
+            va="center",
+            ha="left" if shap_val >= 0 else "right",
+            fontsize=9,
+        )
+    
+    ax.set_yticks(x_pos)
+    ax.set_yticklabels(features, fontsize=10)
+    ax.set_xlabel("SHAP Contribution", fontsize=11)
+    ax.axvline(x=0, color="black", linestyle="-", linewidth=1)
+    ax.set_title(
+        f"SHAP Force Plot (Alternative) — Sample {sample_data['sample_index']} → Class {sample_data['predicted_class']}\n"
+        f"Blue: pushes toward class | Red: pushes away",
+        fontsize=11,
+        fontweight="bold",
+    )
+    ax.grid(axis="x", alpha=0.3, linestyle="--")
+    
+    plt.tight_layout()
+    if save_path:
+        plt.savefig(save_path, dpi=150, bbox_inches="tight")
+    plt.show()
+    plt.close()
+
+
 def explain_nn_shap(
     model: Any,
     X_train: pd.DataFrame,

@@ -866,6 +866,7 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int, regulariza
             bootstrap=True,
             random_state=random_state,
             n_jobs=n_jobs,
+            class_weight=None,  # Will be set by _calculate_imbalance_params if needed
         )
         return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
@@ -880,6 +881,7 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int, regulariza
             bootstrap=False,
             random_state=random_state,
             n_jobs=n_jobs,
+            class_weight=None,  # Will be set by _calculate_imbalance_params if needed
         )
         return _apply_regularization_to_classifier(model, model_type, regularization_strength)
 
@@ -1005,6 +1007,68 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int, regulariza
     else:
         raise ValueError(f"Unknown classifier: {model_type}")
 
+
+
+def _calculate_imbalance_params(
+    y_fit: np.ndarray,
+    model_type: str,
+    balance_classes: bool = True,
+) -> tuple[dict, str]:
+    """
+    Calculate model-specific parameters to handle class imbalance.
+    
+    Returns:
+        Tuple of (params_dict, info_string) where:
+        - params_dict: parameters to apply via set_params()
+        - info_string: human-readable description of what will be applied
+    """
+    params = {}
+    info = ""
+    
+    if not balance_classes:
+        return params, "No class balancing"
+    
+    unique_classes, counts = np.unique(y_fit, return_counts=True)
+    n_classes = len(unique_classes)
+    imbalance_ratio = counts.max() / (counts.min() + 1e-10)
+    
+    mt = model_type.lower()
+    
+    # XGBoost: use scale_pos_weight for binary classification
+    if mt == "xgboost" and n_classes == 2:
+        # scale_pos_weight = count_of_negatives / count_of_positives
+        scale_pos_weight = counts[0] / (counts[1] + 1e-10)
+        params["scale_pos_weight"] = float(scale_pos_weight)
+        info = f"XGBoost (binary): scale_pos_weight={scale_pos_weight:.2f} (ratio {imbalance_ratio:.1f}:1)"
+    elif mt == "xgboost" and n_classes > 2:
+        # For multiclass, XGBoost doesn't have scale_pos_weight
+        info = f"XGBoost (multiclass {n_classes} classes): No scale_pos_weight (ratio {imbalance_ratio:.1f}:1)"
+    
+    # LightGBM: use is_unbalance=True for automatic handling
+    elif mt == "lgbm":
+        params["is_unbalance"] = True
+        info = f"LightGBM: is_unbalance=True (ratio {imbalance_ratio:.1f}:1)"
+    
+    # RandomForest/ExtraTree: use balanced_subsample for better handling
+    elif mt in {"random_forest", "extra_trees"}:
+        params["class_weight"] = "balanced_subsample"
+        info = f"{mt.replace('_', ' ').title()}: class_weight='balanced_subsample' (ratio {imbalance_ratio:.1f}:1)"
+    
+    # GradientBoosting: use min_samples_leaf to favor minority class
+    elif mt == "gradient_boosting":
+        info = f"GradientBoosting: No native imbalance param (ratio {imbalance_ratio:.1f}:1)"
+    
+    # LogisticRegression, SVC: set class_weight='balanced'
+    elif mt in {"logistic", "svc", "svm"}:
+        params["class_weight"] = "balanced"
+        info = f"{mt.title()}: class_weight='balanced' (ratio {imbalance_ratio:.1f}:1)"
+    
+    # Default: try class_weight='balanced' if supported
+    else:
+        # Will be set if hasattr check passes
+        info = f"{mt.title()}: Attempting class_weight='balanced' (ratio {imbalance_ratio:.1f}:1)"
+    
+    return params, info
 
 
 def _needs_scaling_regression(model_type: str) -> bool:
@@ -3031,8 +3095,18 @@ def train_qsar_classification(
 
     # --- Base estimator ---
     estimator = _make_classifier(model_type, random_state, n_jobs, regularization_strength)
-    if balance_classes and hasattr(estimator, "class_weight"):
+    
+    # --- Apply imbalance handling (QSAR-specific for class balance) ---
+    imbalance_params, imbalance_info = _calculate_imbalance_params(
+        y_fit, model_type, balance_classes=balance_classes
+    )
+    if imbalance_params:
+        estimator.set_params(**imbalance_params)
+    
+    # Fallback: apply class_weight='balanced' if no specific params but balance_classes=True
+    if balance_classes and not imbalance_params and hasattr(estimator, "class_weight"):
         estimator.set_params(class_weight=class_weight)
+        imbalance_info = f"{model_type}: class_weight='{class_weight}'"
 
     # --- Optional RFE outside pipeline ---
     rfe_metadata = {}
@@ -3219,6 +3293,10 @@ def train_qsar_classification(
     print(f"\n=== Training Summary ({model_type.upper()}) ===")
     print(f"CV folds: {cv} | Time: {training_time:.2f}s")
     print(f"Features used: {Xc.shape[1]}")
+    print(f"Samples: {Xc.shape[0]} | Classes: {n_classes}")
+    print(f"Class balance: {imbalance_info}")
+    if use_smote:
+        print("Oversampling: SMOTE applied in pipeline")
     print(f"Mean Accuracy: {summary.loc[summary['Metric']=='accuracy','Test_Mean'].values[0]:.4f}")
     print(f"Weighted F1: {summary.loc[summary['Metric']=='f1_weighted','Test_Mean'].values[0]:.4f}")
     print(f"ROC-AUC: {summary.loc[summary['Metric']=='roc_auc','Test_Mean'].values[0]:.4f}")

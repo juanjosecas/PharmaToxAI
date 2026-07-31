@@ -369,7 +369,7 @@ def collapse_descriptor_families(
 
     import numpy as np
     from scipy.stats import spearmanr
-    from collections import defaultdict
+    from collections import defaultdictfrom collections import defaultdict
 
     groups = defaultdict(list)
     for col in train.columns:
@@ -681,9 +681,240 @@ class DataCleaner:
         return df_clean, results
 
 
-# -----------------------------------------------------------------------------
+# =============================================================================
+# Feature selection and ranking
+# =============================================================================
+
+
+def select_features_by_importance(
+    X: pd.DataFrame,
+    y: pd.Series,
+    method: str = "rf",
+    n_features: Optional[int] = None,
+    percentile: Optional[float] = None,
+    random_state: int = 42,
+    n_jobs: int = -1,
+) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    """
+    Select features based on importance scores from Random Forest or permutation.
+
+    Uses machine learning to rank features by their predictive importance,
+    then filters the feature matrix to keep only the top-ranked features.
+
+    Args:
+        X: Feature matrix (DataFrame or array)
+        y: Target vector (regression or classification)
+        method: Importance method - "rf" (Random Forest) or "permutation"
+        n_features: Keep exactly this many top features. If None, uses percentile.
+        percentile: Keep top percentile of features (0-100). Ignored if n_features is set.
+        random_state: Random seed for reproducibility
+        n_jobs: Number of parallel jobs (-1 uses all cores)
+
+    Returns:
+        Tuple of (X_selected, info_dict) where:
+        - X_selected: DataFrame with selected features only
+        - info_dict: Contains feature_names, importances, ranking, n_removed
+
+    Raises:
+        ValueError: If method is invalid or all features would be removed
+
+    Example:
+        >>> from pharmatoxai.feature_cleaning import select_features_by_importance
+        >>> X_selected, info = select_features_by_importance(
+        ...     X, y, method='rf', n_features=20
+        ... )
+        >>> print(f"Selected {len(info['selected_features'])} features")
+        >>> print(info['importances'][:5])
+    """
+    from sklearn.inspection import permutation_importance
+    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifiermble import RandomForestRegressor, RandomForestClassifier
+
+    X_df = X.copy() if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
+    original_features = list(X_df.columns)
+
+    if X_df.empty or len(y) == 0:
+        raise ValueError("X and y cannot be empty")
+
+    if len(X_df) != len(y):
+        raise ValueError(f"X and y length mismatch: {len(X_df)} vs {len(y)}")
+
+    # Determine task type
+    if pd.api.types.is_numeric_dtype(y):
+        is_regression = y.nunique() > 20
+    else:
+        is_regression = False
+
+    # Train model for importance
+    if method == "rf":
+        if is_regression:
+            model = RandomForestRegressor(
+                n_estimators=100,
+                random_state=random_state,
+                n_jobs=n_jobs,
+                max_depth=10,
+            )
+        else:
+            model = RandomForestClassifier(
+                n_estimators=100,
+                random_state=random_state,
+                n_jobs=n_jobs,
+                max_depth=10,
+            )
+        model.fit(X_df, y)
+        importances = model.feature_importances_
+
+    elif method == "permutation":
+        if is_regression:
+            model = RandomForestRegressor(
+                n_estimators=50,
+                random_state=random_state,
+                n_jobs=n_jobs,
+                max_depth=8,
+            )
+        else:
+            model = RandomForestClassifier(
+                n_estimators=50,
+                random_state=random_state,
+                n_jobs=n_jobs,
+                max_depth=8,
+            )
+        model.fit(X_df, y)
+        perm = permutation_importance(
+            model, X_df, y, n_repeats=10, random_state=random_state, n_jobs=n_jobs
+        )
+        importances = perm.importances_mean
+
+    else:
+        raise ValueError(f"Unknown method: {method}. Use 'rf' or 'permutation'")
+
+    # Rank features
+    ranking = np.argsort(-importances)
+    ranked_features = [original_features[i] for i in ranking]
+    ranked_importances = importances[ranking]
+
+    # Determine number of features to keep
+    if n_features is not None:
+        if n_features < 1 or n_features > len(original_features):
+            raise ValueError(
+                f"n_features must be in [1, {len(original_features)}], got {n_features}"
+            )
+        n_keep = n_features
+    elif percentile is not None:
+        if not (0 < percentile <= 100):
+            raise ValueError("percentile must be in (0, 100]")
+        n_keep = max(1, int(len(original_features) * percentile / 100))
+    else:
+        # Default: keep features with cumulative importance >= 90%
+        cumsum = np.cumsum(ranked_importances)
+        cumsum_normalized = cumsum / cumsum[-1]
+        n_keep = np.argmax(cumsum_normalized >= 0.90) + 1
+        n_keep = max(1, n_keep)
+
+    selected_features = ranked_features[:n_keep]
+    X_selected = X_df[selected_features].copy()
+
+    info = {
+        "method": method,
+        "selected_features": selected_features,
+        "feature_importances": dict(zip(ranked_features, ranked_importances)),
+        "n_removed": len(original_features) - len(selected_features),
+        "n_selected": len(selected_features),
+        "importances": ranked_importances,
+        "ranking": ranking,
+    }
+
+    return X_selected, info
+
+
+def robust_scale_features(
+    X_train: pd.DataFrame,
+    X_test: pd.DataFrame,
+    method: str = "robust",
+) -> Tuple[pd.DataFrame, pd.DataFrame, Any]:
+    """
+    Scale features using train statistics, safe for regression with outliers.
+
+    Fits scaler on training data only, then applies to test data to prevent
+    information leakage. Supports multiple scaling methods.
+
+    Args:
+        X_train: Training feature matrix
+        X_test: Test feature matrix (must have same columns as X_train)
+        method: Scaling method - "robust", "standard", "minmax", "yeo-johnson", "quantile"
+                - robust: RobustScaler (resists outliers)
+                - standard: StandardScaler (zero mean, unit variance)
+                - minmax: MinMaxScaler (scales to [0,1])
+                - yeo-johnson: PowerTransformer (variance stabilization)
+                - quantile: QuantileTransformer (maps to uniform/normal)
+
+    Returns:
+        Tuple of (X_train_scaled, X_test_scaled, scaler) where:
+        - X_train_scaled: Scaled training features
+        - X_test_scaled: Scaled test features
+        - scaler: Fitted scaler object for future use
+
+    Raises:
+        ValueError: If X_train and X_test have different columns or method is invalid
+
+    Example:
+        >>> from pharmatoxai.feature_cleaning import robust_scale_features
+        >>> X_tr_scaled, X_te_scaled, scaler = robust_scale_features(
+        ...     X_train, X_test, method='robust'
+        ... )
+    """
+    from sklearn.preprocessing import (
+        RobustScaler,
+        MinMaxScaler,
+        StandardScaler,
+        PowerTransformer,
+        QuantileTransformer,
+    )
+
+    if not isinstance(X_train, pd.DataFrame):
+        X_train = pd.DataFrame(X_train)
+    if not isinstance(X_test, pd.DataFrame):
+        X_test = pd.DataFrame(X_test)
+
+    if list(X_train.columns) != list(X_test.columns):
+        raise ValueError("X_train and X_test must have the same columns")
+
+    if X_train.empty or X_test.empty:
+        raise ValueError("X_train and X_test cannot be empty")
+
+    # Select scaler
+    if method == "robust":
+        scaler = RobustScaler()
+    elif method == "standard":
+        scaler = StandardScaler()
+    elif method == "minmax":
+        scaler = MinMaxScaler()
+    elif method == "yeo-johnson":
+        scaler = PowerTransformer(method="yeo-johnson")
+    elif method == "quantile":
+        scaler = QuantileTransformer(output_distribution="normal")
+    else:
+        raise ValueError(
+            f"Unknown method: {method}. "
+            "Use 'robust', 'standard', 'minmax', 'yeo-johnson', or 'quantile'"
+        )
+
+    # Fit on training data only
+    scaler.fit(X_train)
+
+    # Transform both
+    X_train_scaled = pd.DataFrame(
+        scaler.transform(X_train), columns=X_train.columns, index=X_train.index
+    )
+    X_test_scaled = pd.DataFrame(
+        scaler.transform(X_test), columns=X_test.columns, index=X_test.index
+    )
+
+    return X_train_scaled, X_test_scaled, scaler
+
+
+# =============================================================================
 # Example usage (kept as a comment)
-# -----------------------------------------------------------------------------
+# =============================================================================
 """
 from pharmatoxai.feature_cleaning import DataCleaner, clean_descriptors
 
@@ -712,3 +943,251 @@ df_clean, results = cleaner.run_pipeline(
 X_train_clean = results["train_clean"]
 X_test_clean  = results["test_clean"]
 """
+
+
+# =============================================================================
+# Feature selection with budget constraints and descriptor analysis
+# =============================================================================
+
+
+def select_features_fixed_budget(
+    X: pd.DataFrame,
+    y: pd.Series,
+    n_features: int,
+    method: str = "rf",
+    random_state: int = 42,
+    n_jobs: int = -1,
+) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    """
+    Select exactly N features based on importance, enforcing a strict budget.
+
+    Useful for deployment scenarios where the number of features is constrained
+    by computational, regulatory, or cost limits. Ranks features by importance
+    and selects the top N, ensuring reproducibility.
+
+    Args:
+        X: Feature matrix (DataFrame or array)
+        y: Target vector (regression or classification)
+        n_features: Exact number of features to select (must be > 0 and <= n_total_features)
+        method: Importance method - "rf" (Random Forest) or "permutation"
+        random_state: Random seed for reproducibility
+        n_jobs: Number of parallel jobs (-1 uses all cores)
+
+    Returns:
+        Tuple of (X_selected, info_dict) where:
+        - X_selected: DataFrame with exactly n_features selected features
+        - info_dict: Contains selected_features, importances, dropped_features, method
+
+    Raises:
+        ValueError: If n_features is invalid or all features would be removed
+
+    Example:
+        >>> from pharmatoxai.feature_cleaning import select_features_fixed_budget
+        >>> X_final, info = select_features_fixed_budget(
+        ...     X, y, n_features=15, method='rf'
+        ... )
+        >>> print(f"Selected exactly {len(info['selected_features'])} features")
+        >>> print(f"Dropped features: {info['dropped_features']}")
+    """
+    from sklearn.inspection import permutation_importance
+    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifierimport permutation_importance
+
+    X_df = X.copy() if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
+    total_features = len(X_df.columns)
+    original_features = list(X_df.columns)
+
+    if n_features < 1 or n_features > total_features:
+        raise ValueError(
+            f"n_features must be in [1, {total_features}], got {n_features}"
+        )
+
+    if len(X_df) != len(y):
+        raise ValueError(f"X and y length mismatch: {len(X_df)} vs {len(y)}")
+
+    # Determine task type
+    is_regression = y.nunique() > 20 if pd.api.types.is_numeric_dtype(y) else False
+
+    # Train model for importance
+    if method == "rf":
+        n_est = 100 if n_features >= 20 else 50
+        if is_regression:
+            model = RandomForestRegressor(
+                n_estimators=n_est,
+                random_state=random_state,
+                n_jobs=n_jobs,
+                max_depth=10,
+            )
+        else:
+            model = RandomForestClassifier(
+                n_estimators=n_est,
+                random_state=random_state,
+                n_jobs=n_jobs,
+                max_depth=10,
+            )
+        model.fit(X_df, y)
+        importances = model.feature_importances_
+
+    elif method == "permutation":
+        if is_regression:
+            model = RandomForestRegressor(
+                n_estimators=50,
+                random_state=random_state,
+                n_jobs=n_jobs,
+                max_depth=8,
+            )
+        else:
+            model = RandomForestClassifier(
+                n_estimators=50,
+                random_state=random_state,
+                n_jobs=n_jobs,
+                max_depth=8,
+            )
+        model.fit(X_df, y)
+        perm = permutation_importance(
+            model, X_df, y, n_repeats=10, random_state=random_state, n_jobs=n_jobs
+        )
+        importances = perm.importances_mean
+
+    else:
+        raise ValueError(f"Unknown method: {method}. Use 'rf' or 'permutation'")
+
+    # Rank and select top N
+    ranking = np.argsort(-importances)
+    ranked_features = [original_features[i] for i in ranking]
+    ranked_importances = importances[ranking]
+
+    selected_features = ranked_features[:n_features]
+    dropped_features = ranked_features[n_features:]
+    X_selected = X_df[selected_features].copy()
+
+    info = {
+        "selected_features": selected_features,
+        "dropped_features": dropped_features,
+        "feature_importances": dict(zip(ranked_features, ranked_importances)),
+        "method": method,
+        "n_features_requested": n_features,
+        "n_features_selected": len(selected_features),
+        "importances": ranked_importances[:n_features],
+    }
+
+    return X_selected, info
+
+
+def analyze_descriptor_distribution(
+    X: pd.DataFrame,
+    y: Optional[pd.Series] = None,
+    percentile_threshold: float = 0.95,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    """
+    Analyze statistical distribution of descriptors for quality assessment.
+
+    Provides comprehensive statistics on descriptor ranges, skewness, kurtosis,
+    and variance to identify potential outliers or distributions issues that
+    may impact model performance.
+
+    Args:
+        X: Feature matrix (descriptors)
+        y: Optional target vector for correlation analysis
+        percentile_threshold: Percentile for outlier detection (0-1). Default 0.95 = top 5%
+        verbose: If True, print summary statistics
+
+    Returns:
+        Dictionary with keys:
+        - descriptors: Descriptor-level statistics (mean, std, min, max, skewness, kurtosis)
+        - outlier_features: Features with outliers beyond percentile threshold
+        - high_variance_features: Features with variance > mean
+        - skewed_features: Features with |skewness| > 1.0 (moderately skewed)
+        - feature_ranges: (min, max, 5th percentile, 95th percentile) for each feature
+
+    Example:
+        >>> from pharmatoxai.feature_cleaning import analyze_descriptor_distribution
+        >>> stats = analyze_descriptor_distribution(X_descriptors, verbose=True)
+        >>> print(f"Skewed features: {stats['skewed_features']}")
+        >>> print(f"Outlier count by feature: {stats['outlier_features']}")
+    """
+    from scipy.stats import skew, kurtosis
+
+    X_array = np.asarray(X)
+    feature_names = list(X.columns) if isinstance(X, pd.DataFrame) else [f"feat_{i}" for i in range(X_array.shape[1])]
+
+    n_samples, n_features = X_array.shape
+    descriptors = {}
+    outlier_features = {}
+    high_variance_features = []
+    skewed_features = []
+    feature_ranges = {}
+
+    lower_percentile = (1 - percentile_threshold) * 100
+    upper_percentile = percentile_threshold * 100
+
+    for i, fname in enumerate(feature_names):
+        col = X_array[:, i]
+        col_clean = col[~np.isnan(col) & ~np.isinf(col)]
+
+        if len(col_clean) == 0:
+            continue
+
+        mean_val = np.mean(col_clean)
+        std_val = np.std(col_clean)
+        min_val = np.min(col_clean)
+        max_val = np.max(col_clean)
+        skew_val = skew(col_clean)
+        kurt_val = kurtosis(col_clean)
+        p5 = np.percentile(col_clean, lower_percentile)
+        p95 = np.percentile(col_clean, upper_percentile)
+
+        descriptors[fname] = {
+            "mean": float(mean_val),
+            "std": float(std_val),
+            "min": float(min_val),
+            "max": float(max_val),
+            "skewness": float(skew_val),
+            "kurtosis": float(kurt_val),
+            "cv": float(std_val / abs(mean_val)) if mean_val != 0 else np.inf,
+        }
+
+        feature_ranges[fname] = (float(min_val), float(max_val), float(p5), float(p95))
+
+        # Identify outliers beyond percentile range
+        n_below = np.sum(col_clean < p5)
+        n_above = np.sum(col_clean > p95)
+        if n_below > 0 or n_above > 0:
+            outlier_features[fname] = {"below": int(n_below), "above": int(n_above)}
+
+        # Identify high variance features
+        if std_val > abs(mean_val):
+            high_variance_features.append(fname)
+
+        # Identify skewed features
+        if abs(skew_val) > 1.0:
+            skewed_features.append(fname)
+
+    result = {
+        "descriptors": descriptors,
+        "outlier_features": outlier_features,
+        "high_variance_features": high_variance_features,
+        "skewed_features": skewed_features,
+        "feature_ranges": feature_ranges,
+        "n_samples": n_samples,
+        "n_features": n_features,
+    }
+
+    if verbose:
+        print(f"\n{'='*70}")
+        print(f"DESCRIPTOR DISTRIBUTION ANALYSIS")
+        print(f"{'='*70}")
+        print(f"Samples: {n_samples} | Features: {n_features}")
+        print(f"\nOutlier Features (beyond {lower_percentile:.1f}-{upper_percentile:.1f}%): {len(outlier_features)}")
+        if outlier_features:
+            for fname, counts in list(outlier_features.items())[:5]:
+                print(f"  {fname:20s}: {counts['below']:3d} below, {counts['above']:3d} above")
+        print(f"\nHigh Variance Features (std > mean): {len(high_variance_features)}")
+        if high_variance_features:
+            print(f"  {', '.join(high_variance_features[:5])}")
+        print(f"\nSkewed Features (|skewness| > 1.0): {len(skewed_features)}")
+        if skewed_features:
+            print(f"  {', '.join(skewed_features[:5])}")
+        print(f"{'='*70}\n")
+
+    return result

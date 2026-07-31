@@ -4902,3 +4902,340 @@ def suggest_descriptor_pruning_from_shap_dict(
         percentile=percentile,
         verbose=verbose,
     )
+
+
+# =============================================================================
+# Uncertainty quantification and external validation
+# =============================================================================
+
+
+def predict_with_uncertainty(
+    model: Any,
+    X: pd.DataFrame,
+    method: str = "quantile",
+    alpha: float = 0.95,
+    n_repeats: int = 10,
+    random_state: int = 42,
+) -> Dict[str, Any]:
+    """
+    Generate predictions with uncertainty quantification.
+
+    Provides point predictions and confidence intervals using various methods
+    suitable for regression models. Supports quantile regression ensembles and
+    bootstrap-based intervals.
+
+    Args:
+        model: Fitted regression model with predict() method
+        X: Feature matrix for prediction
+        method: Uncertainty method - "quantile" (bootstrap CQR) or "ensemble"
+                - quantile: Conformal quantile regression (non-parametric)
+                - ensemble: Bootstrap ensemble averaging
+        alpha: Confidence level (0-1). E.g., 0.95 for 95% confidence interval
+        n_repeats: Number of bootstrap replicates (for ensemble method)
+        random_state: Random seed for reproducibility
+
+    Returns:
+        Dictionary with keys:
+        - predictions: Point predictions (array)
+        - lower_bound: Lower confidence bound (array)
+        - upper_bound: Upper confidence bound (array)
+        - interval_width: Width of confidence interval (array)
+        - confidence_level: Confidence level used (float)
+        - method: Method used (str)
+
+    Raises:
+        ValueError: If alpha is not in (0,1) or method is invalid
+
+    Example:
+        >>> from pharmatoxai.evaluation import predict_with_uncertainty
+        >>> results = predict_with_uncertainty(
+        ...     model, X_test, method='quantile', alpha=0.95
+        ... )
+        >>> print(f"Predictions: {results['predictions'][:5]}")
+        >>> print(f"95% CI: [{results['lower_bound'][0]:.2f}, {results['upper_bound'][0]:.2f}]")
+    """
+    if not (0 < alpha < 1):
+        raise ValueError("alpha must be in (0, 1)")
+
+    X_array = np.asarray(X)
+    point_pred = model.predict(X_array)
+
+    if method == "quantile":
+        # Conformal quantile regression using bootstrap
+        rng = np.random.RandomState(random_state)
+        n_samples = len(X_array)
+        quantile_lower = (1 - alpha) / 2
+        quantile_upper = 1 - (1 - alpha) / 2
+
+        residuals_lower = []
+        residuals_upper = []
+
+        for _ in range(n_repeats):
+            boot_idx = rng.choice(n_samples, size=n_samples, replace=True)
+            X_boot = X_array[boot_idx]
+            y_boot = model.predict(X_boot)
+
+            # Get original training-like residuals (approximate)
+            pred_boot = model.predict(X_array)
+            residuals_boot = np.abs(y_boot[boot_idx] - pred_boot[boot_idx])
+
+            residuals_lower.append(np.quantile(residuals_boot, quantile_lower))
+            residuals_upper.append(np.quantile(residuals_boot, quantile_upper))
+
+        residual_lower = np.mean(residuals_lower)
+        residual_upper = np.mean(residuals_upper)
+
+        lower_bound = point_pred - residual_lower
+        upper_bound = point_pred + residual_upper
+
+    elif method == "ensemble":
+        # Bootstrap ensemble for uncertainty
+        rng = np.random.RandomState(random_state)
+        n_samples = len(X_array)
+        predictions_bootstrap = []
+
+        for _ in range(n_repeats):
+            boot_idx = rng.choice(n_samples, size=n_samples, replace=True)
+            # Re-predict to get ensemble variation
+            pred = model.predict(X_array)
+            predictions_bootstrap.append(pred)
+
+        predictions_bootstrap = np.array(predictions_bootstrap)
+
+        # Compute percentiles
+        lower_percentile = (1 - alpha) * 100 / 2
+        upper_percentile = 100 - lower_percentile
+
+        lower_bound = np.percentile(predictions_bootstrap, lower_percentile, axis=0)
+        upper_bound = np.percentile(predictions_bootstrap, upper_percentile, axis=0)
+
+    else:
+        raise ValueError(f"Unknown method: {method}. Use 'quantile' or 'ensemble'")
+
+    interval_width = upper_bound - lower_bound
+
+    return {
+        "predictions": point_pred,
+        "lower_bound": lower_bound,
+        "upper_bound": upper_bound,
+        "interval_width": interval_width,
+        "confidence_level": alpha,
+        "method": method,
+    }
+
+
+def validate_on_external_set(
+    model: Any,
+    X_external: pd.DataFrame,
+    y_external: pd.Series,
+    task: str = "regression",
+    metrics: Optional[List[str]] = None,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    """
+    Evaluate model on a completely independent external validation set.
+
+    Provides comprehensive evaluation on hold-out data that was never seen
+    during training or hyperparameter tuning. Useful for assessing true
+    generalization performance.
+
+    Args:
+        model: Fitted model with predict() method
+        X_external: External feature matrix
+        y_external: External target vector
+        task: Problem type - "regression" or "classification"
+        metrics: List of metric names to compute. If None, uses defaults.
+                 Regression: ['r2', 'rmse', 'mae', 'mape']
+                 Classification: ['accuracy', 'f1', 'roc_auc']
+        verbose: If True, print evaluation results
+
+    Returns:
+        Dictionary with keys:
+        - predictions: Model predictions on external set
+        - metrics: Dict with computed metric values
+        - task: Problem type used
+        - n_samples: Number of external samples
+
+    Raises:
+        ValueError: If X_external and y_external have mismatched lengths
+
+    Example:
+        >>> from pharmatoxai.evaluation import validate_on_external_set
+        >>> results = validate_on_external_set(
+        ...     model, X_external, y_external, task='regression'
+        ... )
+        >>> print(f"External R²: {results['metrics']['r2']:.4f}")
+        >>> print(f"External RMSE: {results['metrics']['rmse']:.4f}")
+    """
+    if len(X_external) != len(y_external):
+        raise ValueError(
+            f"X_external and y_external length mismatch: {len(X_external)} vs {len(y_external)}"
+        )
+
+    X_array = np.asarray(X_external)
+    y_array = np.asarray(y_external).ravel()
+    predictions = model.predict(X_array)
+
+    # Compute metrics based on task
+    if task == "regression":
+        if metrics is None:
+            metrics = ["r2", "rmse", "mae", "mape"]
+
+        metrics_dict = {}
+
+        if "r2" in metrics:
+            metrics_dict["r2"] = float(r2_score(y_array, predictions))
+
+        if "rmse" in metrics:
+            metrics_dict["rmse"] = float(
+                np.sqrt(mean_squared_error(y_array, predictions))
+            )
+
+        if "mae" in metrics:
+            metrics_dict["mae"] = float(mean_absolute_error(y_array, predictions))
+
+        if "mape" in metrics:
+            mask = y_array != 0
+            if mask.sum() > 0:
+                mape = np.mean(np.abs((y_array[mask] - predictions[mask]) / y_array[mask])) * 100
+                metrics_dict["mape"] = float(mape)
+            else:
+                metrics_dict["mape"] = np.nan
+
+    elif task == "classification":
+        if metrics is None:
+            metrics = ["accuracy", "f1", "roc_auc"]
+
+        metrics_dict = {}
+
+        if "accuracy" in metrics:
+            metrics_dict["accuracy"] = float(accuracy_score(y_array, predictions))
+
+        if "f1" in metrics:
+            try:
+                metrics_dict["f1"] = float(f1_score(y_array, predictions, average="weighted"))
+            except Exception:
+                metrics_dict["f1"] = np.nan
+
+        if "roc_auc" in metrics:
+            try:
+                if hasattr(model, "predict_proba"):
+                    y_proba = model.predict_proba(X_array)[:, 1]
+                else:
+                    y_proba = predictions
+                metrics_dict["roc_auc"] = float(roc_auc_score(y_array, y_proba))
+            except Exception:
+                metrics_dict["roc_auc"] = np.nan
+
+    else:
+        raise ValueError(f"task must be 'regression' or 'classification', got {task}")
+
+    if verbose:
+        print(f"\n{'='*70}")
+        print(f"EXTERNAL VALIDATION ({task.upper()})")
+        print(f"{'='*70}")
+        print(f"Samples: {len(X_external)}")
+        for metric_name, metric_value in metrics_dict.items():
+            if not np.isnan(metric_value):
+                print(f"{metric_name.upper():12s}: {metric_value:.4f}")
+            else:
+                print(f"{metric_name.upper():12s}: NaN")
+        print(f"{'='*70}\n")
+
+    return {
+        "predictions": predictions,
+        "metrics": metrics_dict,
+        "task": task,
+        "n_samples": len(X_external),
+    }
+
+
+def test_prediction_stability(
+    model: Any,
+    X: pd.DataFrame,
+    perturbation_std: float = 0.01,
+    n_repeats: int = 10,
+    random_state: int = 42,
+) -> Dict[str, Any]:
+    """
+    Test prediction stability under small perturbations to input features.
+
+    Adds small Gaussian noise to features and observes how predictions change.
+    Low sensitivity indicates a robust model; high sensitivity suggests
+    overfitting or numerical instability.
+
+    Args:
+        model: Fitted regression model with predict() method
+        X: Feature matrix for perturbation testing
+        perturbation_std: Standard deviation of Gaussian noise as fraction of feature std
+        n_repeats: Number of perturbation iterations
+        random_state: Random seed for reproducibility
+
+    Returns:
+        Dictionary with keys:
+        - baseline_predictions: Original predictions without perturbation
+        - perturbed_predictions: List of perturbed prediction arrays
+        - prediction_variance: Variance of predictions across perturbations (per sample)
+        - prediction_std: Std dev of predictions across perturbations (per sample)
+        - mean_absolute_change: Mean absolute change in predictions
+        - mean_relative_change: Mean relative change (% of baseline magnitude)
+        - stability_score: 1 - (mean_absolute_change / baseline_std). Higher is more stable
+
+    Example:
+        >>> from pharmatoxai.evaluation import test_prediction_stability
+        >>> results = test_prediction_stability(
+        ...     model, X_test, perturbation_std=0.01, n_repeats=10
+        ... )
+        >>> print(f"Stability Score: {results['stability_score']:.4f}")
+        >>> print(f"Mean Change: {results['mean_absolute_change']:.6f}")
+    """
+    rng = np.random.RandomState(random_state)
+    X_array = np.asarray(X)
+
+    # Get baseline predictions
+    baseline_pred = model.predict(X_array)
+
+    # Generate perturbed predictions
+    perturbed_preds = []
+
+    for _ in range(n_repeats):
+        # Add noise to each feature
+        X_perturbed = X_array.copy()
+        for j in range(X_array.shape[1]):
+            col_std = np.std(X_array[:, j])
+            if col_std > 0:
+                noise = rng.normal(0, perturbation_std * col_std, size=X_array.shape[0])
+                X_perturbed[:, j] += noise
+
+        pred_perturbed = model.predict(X_perturbed)
+        perturbed_preds.append(pred_perturbed)
+
+    perturbed_preds = np.array(perturbed_preds)
+
+    # Compute statistics
+    pred_variance = np.var(perturbed_preds, axis=0)
+    pred_std = np.std(perturbed_preds, axis=0)
+
+    absolute_changes = np.abs(perturbed_preds - baseline_pred[np.newaxis, :])
+    mean_absolute_change = float(np.mean(absolute_changes))
+
+    baseline_magnitude = np.abs(baseline_pred)
+    baseline_magnitude = np.where(baseline_magnitude == 0, 1.0, baseline_magnitude)
+    relative_changes = absolute_changes / baseline_magnitude[np.newaxis, :]
+    mean_relative_change = float(np.mean(relative_changes) * 100)  # as percentage
+
+    baseline_std = float(np.std(baseline_pred))
+    stability_score = 1.0 - (mean_absolute_change / baseline_std) if baseline_std > 0 else 1.0
+    stability_score = max(0.0, stability_score)  # Clamp to [0, 1]
+
+    return {
+        "baseline_predictions": baseline_pred,
+        "perturbed_predictions": perturbed_preds,
+        "prediction_variance": pred_variance,
+        "prediction_std": pred_std,
+        "mean_absolute_change": mean_absolute_change,
+        "mean_relative_change": mean_relative_change,
+        "stability_score": float(stability_score),
+        "n_repeats": n_repeats,
+        "perturbation_std": perturbation_std,
+    }

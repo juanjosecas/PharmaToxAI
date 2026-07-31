@@ -3807,3 +3807,229 @@ def refine_pretrained_model(
         "search_type": search_type,
         "n_candidates": len(searcher.cv_results_["params"]) if hasattr(searcher, "cv_results_") else None,
     }
+
+
+# =============================================================================
+# Nested cross-validation and ensemble methods
+# =============================================================================
+
+
+def nested_cv_evaluate(
+    X: pd.DataFrame,
+    y: pd.Series,
+    model_type: str = "xgboost",
+    task: str = "regression",
+    cv_outer: int = 5,
+    cv_inner: int = 3,
+    scoring: Optional[str] = None,
+    random_state: int = 42,
+    n_jobs: int = -1,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    """
+    Perform nested cross-validation for unbiased model evaluation.
+
+    Uses an outer CV loop for evaluation and inner CV loop for hyperparameter
+    tuning. Prevents optimistic bias from hyperparameter selection by keeping
+    test folds completely separate from tuning.
+
+    Args:
+        X: Feature matrix
+        y: Target vector
+        model_type: Model class - "xgboost", "lgbm", "random_forest", "svm", "lasso", etc.
+        task: Problem type - "regression" or "classification"
+        cv_outer: Number of outer CV folds (for evaluation)
+        cv_inner: Number of inner CV folds (for hyperparameter tuning)
+        scoring: Metric name ("r2", "rmse", "mae" for regression; "accuracy", "f1", "roc_auc" for classification)
+        random_state: Random seed for reproducibility
+        n_jobs: Number of parallel jobs (-1 uses all cores)
+        verbose: If True, print per-fold results
+
+    Returns:
+        Dictionary with keys:
+        - fold_scores: List of test scores for each outer fold
+        - mean_score: Mean test score across folds
+        - std_score: Std dev of test scores
+        - fold_params: List of best params found in each fold
+        - task: Problem type
+        - model_type: Model type used
+        - cv_outer: Number of outer folds
+        - cv_inner: Number of inner folds
+
+    Raises:
+        ValueError: If model_type is not supported or cv_outer/cv_inner are invalid
+
+    Example:
+        >>> from pharmatoxai.training import nested_cv_evaluate
+        >>> results = nested_cv_evaluate(
+        ...     X, y, model_type='xgboost', task='regression',
+        ...     cv_outer=5, cv_inner=3
+        ... )
+        >>> print(f"Mean R²: {results['mean_score']:.4f} ± {results['std_score']:.4f}")
+    """
+    from sklearn.model_selection import KFold, StratifiedKFold
+
+    if cv_outer < 2 or cv_inner < 2:
+        raise ValueError("cv_outer and cv_inner must be >= 2")
+
+    if task not in ["regression", "classification"]:
+        raise ValueError("task must be 'regression' or 'classification'")
+
+    # Prepare outer CV splitter
+    if task == "regression":
+        outer_cv = KFold(n_splits=cv_outer, shuffle=True, random_state=random_state)
+    else:
+        outer_cv = StratifiedKFold(n_splits=cv_outer, shuffle=True, random_state=random_state)
+
+    fold_scores = []
+    fold_params = []
+
+    X_array = np.asarray(X)
+    y_array = np.asarray(y).ravel()
+
+    for fold_idx, (train_idx, test_idx) in enumerate(outer_cv.split(X_array, y_array)):
+        X_train_fold = X_array[train_idx]
+        y_train_fold = y_array[train_idx]
+        X_test_fold = X_array[test_idx]
+        y_test_fold = y_array[test_idx]
+
+        # Inner CV for hyperparameter tuning
+        result = train_qsar_model(
+            X=X_train_fold,
+            y=y_train_fold,
+            model_type=model_type,
+            task=task,
+            tune=True,
+            cv=cv_inner,
+            scoring=scoring,
+            random_state=random_state,
+            n_jobs=n_jobs,
+        )
+
+        best_model = result["model"]
+
+        # Evaluate on outer test fold
+        y_pred = best_model.predict(X_test_fold)
+
+        if task == "regression":
+            score = float(sklearn.metrics.r2_score(y_test_fold, y_pred))
+        else:
+            score = float(sklearn.metrics.accuracy_score(y_test_fold, y_pred))
+
+        fold_scores.append(score)
+        fold_params.append(result.get("best_params", {}))
+
+        if verbose:
+            print(
+                f"Fold {fold_idx + 1}/{cv_outer}: "
+                f"Test {'R²' if task == 'regression' else 'Accuracy'} = {score:.4f}"
+            )
+
+    mean_score = float(np.mean(fold_scores))
+    std_score = float(np.std(fold_scores))
+
+    if verbose:
+        print(f"\n{'='*70}")
+        print(f"NESTED CV RESULTS ({task.upper()})")
+        print(f"{'='*70}")
+        print(f"Mean Score: {mean_score:.4f} ± {std_score:.4f}")
+        print(f"Min Score:  {np.min(fold_scores):.4f}")
+        print(f"Max Score:  {np.max(fold_scores):.4f}")
+        print(f"{'='*70}\n")
+
+    return {
+        "fold_scores": fold_scores,
+        "mean_score": mean_score,
+        "std_score": std_score,
+        "fold_params": fold_params,
+        "task": task,
+        "model_type": model_type,
+        "cv_outer": cv_outer,
+        "cv_inner": cv_inner,
+    }
+
+
+def build_ensemble_model(
+    X: pd.DataFrame,
+    y: pd.Series,
+    model_types: Optional[List[str]] = None,
+    task: str = "regression",
+    weights: Optional[List[float]] = None,
+    random_state: int = 42,
+    n_jobs: int = -1,
+) -> Dict[str, Any]:
+    """
+    Build a simple ensemble by averaging predictions from multiple models.
+
+    Trains multiple model types on the same data and combines their predictions
+    via weighted averaging. Useful for improving robustness and generalization.
+
+    Args:
+        X: Feature matrix
+        y: Target vector
+        model_types: List of model types to ensemble. If None, uses ["xgboost", "lgbm", "random_forest"]
+        task: Problem type - "regression" or "classification"
+        weights: Weights for averaging predictions. If None, uses equal weights.
+                 Must sum to 1.0 or will be normalized.
+        random_state: Random seed for reproducibility
+        n_jobs: Number of parallel jobs (-1 uses all cores)
+
+    Returns:
+        Dictionary with keys:
+        - models: List of fitted individual models
+        - model_types: Types of models in ensemble
+        - weights: Weights used for averaging
+        - task: Problem type
+        - n_models: Number of models in ensemble
+
+    Raises:
+        ValueError: If model_types is empty or weights don't match n_models
+
+    Example:
+        >>> from pharmatoxai.training import build_ensemble_model
+        >>> ensemble = build_ensemble_model(
+        ...     X_train, y_train,
+        ...     model_types=["xgboost", "lgbm"],
+        ...     task="regression"
+        ... )
+        >>> models = ensemble["models"]
+        >>> preds = [m.predict(X_test) for m in models]
+        >>> ensemble_pred = np.average(preds, axis=0, weights=ensemble["weights"])
+    """
+    if model_types is None:
+        model_types = ["xgboost", "lgbm", "random_forest"]
+
+    if len(model_types) == 0:
+        raise ValueError("model_types must not be empty")
+
+    if weights is None:
+        weights = [1.0 / len(model_types)] * len(model_types)
+    else:
+        if len(weights) != len(model_types):
+            raise ValueError(
+                f"weights must match model_types length: {len(weights)} vs {len(model_types)}"
+            )
+        # Normalize weights
+        weight_sum = sum(weights)
+        weights = [w / weight_sum for w in weights]
+
+    models = []
+    for model_type in model_types:
+        result = train_qsar_model(
+            X=X,
+            y=y,
+            model_type=model_type,
+            task=task,
+            tune=False,
+            random_state=random_state,
+            n_jobs=n_jobs,
+        )
+        models.append(result["model"])
+
+    return {
+        "models": models,
+        "model_types": model_types,
+        "weights": weights,
+        "task": task,
+        "n_models": len(models),
+    }

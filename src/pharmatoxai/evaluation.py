@@ -5239,3 +5239,111 @@ def test_prediction_stability(
         "n_repeats": n_repeats,
         "perturbation_std": perturbation_std,
     }
+
+
+def compute_prediction_calibration(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    y_lower: Optional[np.ndarray] = None,
+    y_upper: Optional[np.ndarray] = None,
+    n_bins: int = 10,
+    task: str = "regression",
+) -> Dict[str, Any]:
+    """
+    Compute prediction calibration and interval coverage metrics.
+
+    Assesses whether predicted confidence intervals and probabilities match
+    observed frequencies. Well-calibrated models have coverage near the
+    stated confidence level.
+
+    Args:
+        y_true: True target values
+        y_pred: Predicted target values or probabilities
+        y_lower: Lower prediction bounds (for interval coverage analysis)
+        y_upper: Upper prediction bounds (must be provided with y_lower)
+        n_bins: Number of bins for calibration curve (regression only)
+        task: Problem type - "regression" or "classification"
+
+    Returns:
+        Dictionary with keys:
+        - coverage_fraction: Actual fraction of y_true within [y_lower, y_upper]
+        - interval_width: Mean width of prediction intervals
+        - calibration_error: Expected Calibration Error (ECE) for classification
+        - bin_statistics: Per-bin accuracy and sample count (classification)
+
+    Example:
+        >>> from pharmatoxai.evaluation import compute_prediction_calibration
+        >>> calib = compute_prediction_calibration(
+        ...     y_test, y_pred, y_lower, y_upper, task='regression'
+        ... )
+        >>> print(f"Coverage: {calib['coverage_fraction']:.2%}")
+    """
+    y_true = np.asarray(y_true).ravel()
+    y_pred = np.asarray(y_pred).ravel()
+
+    result = {"task": task, "n_samples": len(y_true)}
+
+    if task == "regression":
+        if y_lower is not None and y_upper is not None:
+            y_lower = np.asarray(y_lower).ravel()
+            y_upper = np.asarray(y_upper).ravel()
+
+            in_interval = (y_true >= y_lower) & (y_true <= y_upper)
+            coverage = float(np.mean(in_interval))
+            interval_width = float(np.mean(y_upper - y_lower))
+
+            result["coverage_fraction"] = coverage
+            result["interval_width"] = interval_width
+            result["predicted_uncertainty"] = True
+        else:
+            result["coverage_fraction"] = np.nan
+            result["interval_width"] = np.nan
+            result["predicted_uncertainty"] = False
+
+        rmse = float(np.sqrt(mean_squared_error(y_true, y_pred)))
+        result["rmse"] = rmse
+
+    elif task == "classification":
+        n_classes = len(np.unique(y_true))
+
+        if n_classes == 2 and np.all((y_pred >= 0) & (y_pred <= 1)):
+            bins = np.linspace(0, 1, n_bins + 1)
+            bin_stats = []
+
+            total_ece = 0.0
+            total_samples = 0
+
+            for i in range(len(bins) - 1):
+                mask = (y_pred >= bins[i]) & (y_pred < bins[i + 1])
+                if np.sum(mask) == 0:
+                    continue
+
+                bin_pred = y_pred[mask]
+                bin_true = y_true[mask]
+
+                avg_confidence = np.mean(bin_pred)
+                accuracy = np.mean(bin_pred.round() == bin_true)
+
+                bin_stats.append(
+                    {
+                        "bin": f"[{bins[i]:.2f}, {bins[i+1]:.2f})",
+                        "accuracy": float(accuracy),
+                        "confidence": float(avg_confidence),
+                        "n_samples": int(np.sum(mask)),
+                    }
+                )
+
+                total_ece += abs(accuracy - avg_confidence) * np.sum(mask)
+                total_samples += np.sum(mask)
+
+            ece = total_ece / total_samples if total_samples > 0 else np.nan
+            result["calibration_error"] = float(ece)
+            result["bin_statistics"] = bin_stats
+        else:
+            result["calibration_error"] = np.nan
+            result["bin_statistics"] = []
+
+        accuracy = float(accuracy_score(y_true, y_pred.round()))
+        result["accuracy"] = accuracy
+
+    return result

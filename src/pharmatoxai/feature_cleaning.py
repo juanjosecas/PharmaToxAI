@@ -990,7 +990,7 @@ def select_features_fixed_budget(
         >>> print(f"Dropped features: {info['dropped_features']}")
     """
     from sklearn.inspection import permutation_importance
-    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifierimport permutation_importance
+    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifierport RandomForestRegressor, RandomForestClassifier
 
     X_df = X.copy() if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
     total_features = len(X_df.columns)
@@ -1191,3 +1191,94 @@ def analyze_descriptor_distribution(
         print(f"{'='*70}\n")
 
     return result
+
+
+def extract_feature_importance_summary(
+    importance_dicts: List[Dict[str, float]],
+    method: str = "mean",
+    top_n: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Aggregate feature importances from multiple models or runs.
+
+    Combines importance scores from multiple models or cross-validation folds
+    to identify robust, consistently important features. Useful for ensemble
+    stability assessment and feature consensus.
+
+    Args:
+        importance_dicts: List of dicts mapping feature names to importance scores.
+                         Each dict typically from one model or CV fold.
+        method: Aggregation method - "mean", "median", "min", "max", or "std"
+        top_n: Return only top N features by aggregated importance. If None, return all.
+
+    Returns:
+        Dictionary with keys:
+        - feature_rankings: List of (feature_name, aggregated_importance) sorted descending
+        - aggregated_importances: Dict of feature -> aggregated importance
+        - method: Aggregation method used
+        - n_models: Number of models/runs combined
+        - robustness: Stability of importance ranks (lower std = more robust)
+
+    Example:
+        >>> from pharmatoxai.feature_cleaning import extract_feature_importance_summary
+        >>> fold_importances = [fold1_imp, fold2_imp, fold3_imp]
+        >>> summary = extract_feature_importance_summary(
+        ...     fold_importances, method='mean', top_n=20
+        ... )
+        >>> print(f"Top features: {summary['feature_rankings'][:5]}")
+    """
+    if not importance_dicts or len(importance_dicts) == 0:
+        raise ValueError("importance_dicts cannot be empty")
+
+    if method not in ["mean", "median", "min", "max", "std"]:
+        raise ValueError(
+            f"method must be one of ['mean', 'median', 'min', 'max', 'std'], got {method}"
+        )
+
+    all_features = set()
+    for imp_dict in importance_dicts:
+        all_features.update(imp_dict.keys())
+
+    aggregated = {}
+    importance_arrays = {}
+
+    for feature in all_features:
+        importances_for_feature = [
+            imp_dict.get(feature, 0.0) for imp_dict in importance_dicts
+        ]
+        importance_arrays[feature] = np.array(importances_for_feature)
+
+        if method == "mean":
+            aggregated[feature] = float(np.mean(importances_for_feature))
+        elif method == "median":
+            aggregated[feature] = float(np.median(importances_for_feature))
+        elif method == "min":
+            aggregated[feature] = float(np.min(importances_for_feature))
+        elif method == "max":
+            aggregated[feature] = float(np.max(importances_for_feature))
+        elif method == "std":
+            aggregated[feature] = float(np.std(importances_for_feature))
+
+    ranked = sorted(aggregated.items(), key=lambda x: x[1], reverse=True)
+
+    if top_n is not None:
+        ranked = ranked[:top_n]
+
+    if len(ranked) > 0:
+        top_features_for_robustness = [
+            importance_arrays[feat] for feat, _ in ranked[:min(10, len(ranked))]
+        ]
+        robustness = float(
+            np.mean([np.std(arr) for arr in top_features_for_robustness])
+        )
+    else:
+        robustness = 0.0
+
+    return {
+        "feature_rankings": ranked,
+        "aggregated_importances": aggregated,
+        "method": method,
+        "n_models": len(importance_dicts),
+        "robustness": robustness,
+        "n_features": len(aggregated),
+    }

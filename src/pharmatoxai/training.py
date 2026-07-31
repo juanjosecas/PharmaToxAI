@@ -4033,3 +4033,131 @@ def build_ensemble_model(
         "task": task,
         "n_models": len(models),
     }
+
+
+def suggest_hyperparameters_from_cv(
+    cv_results: Dict[str, Any],
+    percentile: float = 75.0,
+    verbose: bool = True,
+) -> Dict[str, Any]:
+    """
+    Extract and analyze hyperparameter importance from cross-validation results.
+
+    Suggests promising hyperparameter ranges based on CV performance patterns.
+    Identifies which parameters most influence model performance and recommends
+    values that tend to yield higher scores.
+
+    Args:
+        cv_results: Dictionary from GridSearchCV.cv_results_ or train_qsar_model() result
+        percentile: Top percentile of scores to analyze for parameter suggestions
+        verbose: If True, print analysis and suggestions
+
+    Returns:
+        Dictionary with keys:
+        - suggested_params: Most common params in top percentile of scores
+        - param_importance: Impact of each parameter on mean score
+        - best_score: Best observed CV score
+        - param_importance_rank: Ranked parameters by impact
+        - recommendations: Human-readable suggestions
+
+    Example:
+        >>> from pharmatoxai.training import suggest_hyperparameters_from_cv
+        >>> suggestions = suggest_hyperparameters_from_cv(
+        ...     grid_search.cv_results_, percentile=75.0
+        ... )
+        >>> print(suggestions['recommendations'])
+    """
+    if not isinstance(cv_results, dict):
+        raise ValueError("cv_results must be a dictionary")
+
+    if "mean_test_score" not in cv_results:
+        raise ValueError("cv_results must contain 'mean_test_score' key")
+
+    mean_scores = cv_results["mean_test_score"]
+    best_score = float(np.max(mean_scores))
+    score_threshold = np.percentile(mean_scores, percentile)
+
+    top_mask = mean_scores >= score_threshold
+    top_scores = mean_scores[top_mask]
+
+    param_importance = {}
+
+    if "params" in cv_results:
+        top_params = [cv_results["params"][i] for i in np.where(top_mask)[0]]
+
+        all_param_names = set()
+        for param_dict in top_params:
+            all_param_names.update(param_dict.keys())
+
+        for param_name in all_param_names:
+            param_values = []
+            param_scores = []
+
+            for i, param_dict in enumerate(cv_results["params"]):
+                if param_name in param_dict:
+                    param_values.append(param_dict[param_name])
+                    param_scores.append(mean_scores[i])
+
+            if len(set(param_values)) > 1:
+                try:
+                    unique_values = sorted(set(param_values))
+                    param_numeric = np.array(
+                        [unique_values.index(v) for v in param_values]
+                    )
+                    correlation = float(
+                        np.abs(np.corrcoef(param_numeric, param_scores)[0, 1])
+                    )
+                except (ValueError, TypeError):
+                    correlation = 0.0
+
+                param_importance[param_name] = correlation
+
+    param_importance_rank = sorted(
+        param_importance.items(), key=lambda x: x[1], reverse=True
+    )
+
+    suggested_params = {}
+    if "params" in cv_results:
+        for param_dict in top_params:
+            for key, value in param_dict.items():
+                if key not in suggested_params:
+                    suggested_params[key] = []
+                suggested_params[key].append(value)
+
+        for key in suggested_params:
+            counter = {}
+            for val in suggested_params[key]:
+                counter[val] = counter.get(val, 0) + 1
+            most_common = max(counter.items(), key=lambda x: x[1])[0]
+            suggested_params[key] = most_common
+
+    recommendations = []
+    recommendations.append(f"Best CV Score: {best_score:.4f}")
+    recommendations.append("\nParameter Importance Ranking:")
+
+    for param_name, importance in param_importance_rank[:5]:
+        recommendations.append(f"  {param_name:20s}: {importance:.3f}")
+
+    if suggested_params:
+        recommendations.append("\nSuggested Parameters:")
+        for param_name, value in suggested_params.items():
+            recommendations.append(f"  {param_name:20s}: {value}")
+
+    if verbose:
+        print(f"\n{'='*70}")
+        print("HYPERPARAMETER SUGGESTIONS FROM CV")
+        print(f"{'='*70}")
+        for line in recommendations:
+            print(line)
+        print(f"{'='*70}\n")
+
+    return {
+        "suggested_params": suggested_params,
+        "param_importance": param_importance,
+        "param_importance_rank": param_importance_rank,
+        "top_scores": top_scores,
+        "best_score": best_score,
+        "score_threshold": float(score_threshold),
+        "n_top_folds": int(np.sum(top_mask)),
+        "recommendations": "\n".join(recommendations),
+    }

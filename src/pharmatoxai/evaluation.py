@@ -1188,6 +1188,8 @@ def evaluate_classification_model(
     plot: bool = False,
     plot_types: tuple = ("confusion_matrix", "roc_curves"),
     figsize: tuple = (14, 5),
+    plot_dpi: int = 300,
+    transparent_bg: bool = False,
     save_path: str | None = None,
 ) -> dict:
     """
@@ -1345,7 +1347,7 @@ def evaluate_classification_model(
                 figures["confusion_matrix"] = fig
                 
                 if save_path:
-                    fig.savefig(f"{save_path}_confusion_matrix.png", dpi=150, bbox_inches="tight")
+                    fig.savefig(f"{save_path}_confusion_matrix.png", dpi=plot_dpi, bbox_inches="tight", transparent=transparent_bg)
                     print(f"✓ Saved: {save_path}_confusion_matrix.png")
                 plt.close()
 
@@ -1367,7 +1369,7 @@ def evaluate_classification_model(
                     figures["roc_curves"] = fig
                     
                     if save_path:
-                        fig.savefig(f"{save_path}_roc_curve.png", dpi=150, bbox_inches="tight")
+                        fig.savefig(f"{save_path}_roc_curve.png", dpi=plot_dpi, bbox_inches="tight", transparent=transparent_bg)
                         print(f"✓ Saved: {save_path}_roc_curve.png")
                     plt.close()
                 else:
@@ -1395,7 +1397,7 @@ def evaluate_classification_model(
                     figures["roc_curves"] = fig
                     
                     if save_path:
-                        fig.savefig(f"{save_path}_roc_curves_multiclass.png", dpi=150, bbox_inches="tight")
+                        fig.savefig(f"{save_path}_roc_curves_multiclass.png", dpi=plot_dpi, bbox_inches="tight", transparent=transparent_bg)
                         print(f"✓ Saved: {save_path}_roc_curves_multiclass.png")
                     plt.close()
 
@@ -1419,7 +1421,7 @@ def evaluate_classification_model(
                     figures["precision_recall_curves"] = fig
                     
                     if save_path:
-                        fig.savefig(f"{save_path}_precision_recall_curve.png", dpi=150, bbox_inches="tight")
+                        fig.savefig(f"{save_path}_precision_recall_curve.png", dpi=plot_dpi, bbox_inches="tight", transparent=transparent_bg)
                         print(f"✓ Saved: {save_path}_precision_recall_curve.png")
                     plt.close()
                 else:
@@ -1449,7 +1451,7 @@ def evaluate_classification_model(
                     figures["precision_recall_curves"] = fig
                     
                     if save_path:
-                        fig.savefig(f"{save_path}_precision_recall_curves_multiclass.png", dpi=150, bbox_inches="tight")
+                        fig.savefig(f"{save_path}_precision_recall_curves_multiclass.png", dpi=plot_dpi, bbox_inches="tight", transparent=transparent_bg)
                         print(f"✓ Saved: {save_path}_precision_recall_curves_multiclass.png")
                     plt.close()
         
@@ -2531,8 +2533,8 @@ def plot_feature_consistency_by_class(
         figsize: figure size
         save_path: optional path to save figure
     """
-    import matplotlib.pyplot as plt
     import seaborn as sns
+    import matplotlib.pyplot as plt
     
     fig, ax = plt.subplots(figsize=figsize)
     

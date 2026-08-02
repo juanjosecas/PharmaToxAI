@@ -3014,7 +3014,7 @@ def train_qsar_classification(
     y: pd.Series,
     model_type: str = "xgboost", # 'xgboost', 'lgbm', 'random_forest', 'elasticnet', 'svc'
     *,
-    tune: bool = True, # Whether to perform hyperparameter tuning with GridSearchCV
+    tune: bool = False, # Whether to perform hyperparameter tuning with GridSearchCV
     cv: int = 5, # Number of CV folds,the greater the better but more time consuming. For quick tests, use cv=3.
     cv_repeats: int = 1, # Number of CV repeats (for RepeatedStratifiedKFold)
     cv_shuffle: bool = True, # Whether to shuffle data before CV splitting

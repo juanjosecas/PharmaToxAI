@@ -19,6 +19,7 @@ dependencies:
   - pyarrow>=14.0
   - pytables>=3.9
   - psutil>=5.9
+  - scienceplots>=0.1.2
 
   # =========================
   # GPU Stack (Sincronizado con Driver 580)
@@ -67,6 +68,8 @@ dependencies:
   - pillow
   - graphviz
   - ipywidgets
+  - streamlit>=1.38
+  - pytest>=8.0
 
   # =========================
   # pip-only packages

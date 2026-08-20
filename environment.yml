@@ -63,6 +63,7 @@ dependencies:
   - graphviz
   - ipywidgets
   - streamlit>=1.38
+  - pytest>=8.0
 
   # =========================
   # pip-only packages (PharmaToxAI specific)

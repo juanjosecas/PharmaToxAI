@@ -59,10 +59,16 @@ def save_model_bundle(
     source of truth; an intermediate model directory is created in a temporary
     location and removed automatically after the bundle is written.
 
-    Parameters are the same as ``save_model()`` for the persisted components.
-    ``bundle_path`` can be used to choose the exact output filename. If omitted,
-    the file is written as ``<output_path>/<model_name>.pkl``.
+    Parameters are largely the same as ``save_model()`` for the persisted components.
 
+    Additional parameters
+    ---------------------
+    output_path : str
+        Directory where the bundle is written when ``bundle_path`` is not provided.
+    model_name : str
+        Name used for metadata and the intermediate directory produced by ``save_model()``.
+    bundle_path : str
+        Optional explicit output filename; must end with ``.pkl`` or ``.pickle``.
     Returns
     -------
     str

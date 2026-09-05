@@ -727,7 +727,7 @@ def select_features_by_importance(
         >>> print(info['importances'][:5])
     """
     from sklearn.inspection import permutation_importance
-    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifiermble import RandomForestRegressor, RandomForestClassifier
+    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
 
     X_df = X.copy() if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
     original_features = list(X_df.columns)

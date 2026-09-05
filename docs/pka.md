@@ -38,6 +38,7 @@ The returned table includes:
 
 - `pka_acidic` and `pka_basic`;
 - `pka_in_ad`, `pka_ad_index` and `pka_confidence_index`;
+- `pka_status` (one of `predicted`, `invalid_smiles`, `not_ionizable_or_failed`);
 - `pka_acid_fraction_ionized_ph_*`;
 - `pka_base_fraction_ionized_ph_*`.
 

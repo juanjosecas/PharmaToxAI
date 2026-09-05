@@ -9,7 +9,7 @@ dependencies:
   # Python & Core (Estabilidad RDKit/Mordred)
   # =========================
   - python=3.11
-  - numpy>=1.26.0,<2.0
+  - numpy>=1.26,<2.0
   - pandas>=2.2.2
   - scipy>=1.11
   - statsmodels>=0.14
@@ -24,8 +24,6 @@ dependencies:
   # GPU Stack (Sincronizado con Driver 580)
   # =========================
   - pytorch>=2.2.0
-  - torchvision
-  - torchaudio
   - pytorch-cuda=12.1
 
   # =========================
@@ -42,8 +40,6 @@ dependencies:
   # Chemistry core & Quantum
   # =========================
   - rdkit>=2023.9.5
-  - openbabel>=3.1.1
-  - cclib>=1.8
   - openjdk>=11       # Requerido por PaDEL
 
   # =========================
@@ -53,31 +49,22 @@ dependencies:
   - matplotlib>=3.7
   - seaborn>=0.13
   - py3dmol>=2.4
+  - scienceplots>=0.1.2
 
   # =========================
   # Jupyter & Utils
   # =========================
   - jupyter
   - ipykernel>=6.25
-  - pyyaml
-  - requests
-  - black
-  - flake8
-  - isort
+  - requests>=2.31
   - pillow
-  - graphviz
-  - ipywidgets
+  - streamlit>=1.38
 
   # =========================
   # pip-only packages
   # =========================
   - pip
   - pip:
-      - onnx>=1.15.0
-      - onnxruntime-gpu==1.17.1
-      - transformers>=4.30.0
-      - pytorch-lightning>=2.1
-      - torchmetrics>=1.0
       - mordredcommunity[full]>=2.0.6
       - padelpy>=0.1.16
       - chembl_webresource_client>=0.10.9

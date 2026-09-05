@@ -221,9 +221,20 @@ def pka_features_from_predictions(
 ) -> pd.DataFrame:
     """Create fixed-width pKa and ionization features for QSAR/QSPR models.
 
-    The Henderson-Hasselbalch features describe the strongest acidic and basic
-    sites independently. They are not a microstate population model for
-    polyprotic or amphoteric molecules.
+    Parameters
+    ----------
+    predictions
+        DataFrame containing ``pka_acidic`` and ``pka_basic`` columns (and
+        optionally OPERA metadata such as ``pka_in_ad``).
+    ph_values
+        Iterable of pH values at which to compute ionized-fraction features.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Copy of the input pKa columns (when present) plus fixed-width columns
+        ``pka_acid_fraction_ionized_ph_*`` and ``pka_base_fraction_ionized_ph_*``.
+        Missing pKa values remain missing in the derived features.
     """
     required = {"pka_acidic", "pka_basic"}
     missing = sorted(required - set(predictions.columns))

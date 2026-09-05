@@ -308,14 +308,22 @@ def _normalize_column_name(value: object) -> str:
 def _coerce_ad_value(value: object) -> object:
     if pd.isna(value):
         return pd.NA
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
     if isinstance(value, str):
         normalized = value.strip().lower()
         if normalized in {"1", "true", "yes", "in", "inside"}:
             return True
         if normalized in {"0", "false", "no", "out", "outside"}:
             return False
+
     numeric = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
-    return bool(numeric) if pd.notna(numeric) else pd.NA
+    if pd.isna(numeric):
+        return pd.NA
+    if numeric in {0, 1}:
+        return bool(int(numeric))
+
+    raise ValueError(f"Unexpected applicability-domain flag value: {value!r}")
 
 
 def _build_opera_command(

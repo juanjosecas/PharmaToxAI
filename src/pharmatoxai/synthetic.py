@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import MinMaxScaler
-from sklearn.datasets import make_classification, make_regressionm sklearn.preprocessing import MinMaxScaler
+from sklearn.datasets import make_classification, make_regression
 
 
 def generate_synthetic_qsar_dataset(

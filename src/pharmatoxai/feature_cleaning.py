@@ -990,7 +990,7 @@ def select_features_fixed_budget(
         >>> print(f"Dropped features: {info['dropped_features']}")
     """
     from sklearn.inspection import permutation_importance
-    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifierport RandomForestRegressor, RandomForestClassifier
+    from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
 
     X_df = X.copy() if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
     total_features = len(X_df.columns)

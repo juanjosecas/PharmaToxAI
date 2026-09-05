@@ -2,26 +2,25 @@ import importlib
 import sys
 from pathlib import Path
 
-MODULES = [
-    "pharmatoxai.data_io",
-    "pharmatoxai.curation",
-    "pharmatoxai.featurization",
-    "pharmatoxai.feature_cleaning",
-    "pharmatoxai.splitting",
-    "pharmatoxai.training",
-    "pharmatoxai.evaluation",
-    "pharmatoxai.eda",
-    "pharmatoxai.alerts",
-]
+
+def discover_modules(package_dir: Path) -> list[str]:
+    modules = ["pharmatoxai"]
+    modules.extend(
+        f"pharmatoxai.{path.stem}"
+        for path in sorted(package_dir.glob("*.py"))
+        if path.name != "__init__.py"
+    )
+    return modules
 
 
 def main() -> int:
     repo_root = Path(__file__).resolve().parents[1]
     src_path = repo_root / "src"
+    package_dir = src_path / "pharmatoxai"
     sys.path.insert(0, str(src_path))
 
     failed = []
-    for module in MODULES:
+    for module in discover_modules(package_dir):
         try:
             importlib.import_module(module)
             print(f"OK: {module}")

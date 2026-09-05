@@ -230,9 +230,13 @@ def pka_features_from_predictions(
     if missing:
         raise KeyError(f"Missing pKa prediction columns: {missing}")
 
-    features = predictions[
-        [column for column in OPERA_PKA_COLUMNS if column in predictions.columns]
-    ].copy()
+    base_columns = [
+        column for column in OPERA_PKA_COLUMNS if column in predictions.columns
+    ]
+    if "pka_status" in predictions.columns:
+        base_columns.append("pka_status")
+
+    features = predictions[base_columns].copy()
     acidic = pd.to_numeric(features["pka_acidic"], errors="coerce")
     basic = pd.to_numeric(features["pka_basic"], errors="coerce")
 

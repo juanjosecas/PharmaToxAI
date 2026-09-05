@@ -83,6 +83,14 @@ def parse_opera_pka_output(
                 normalized["molecule_id"].duplicated(), "molecule_id"
             ].tolist()
             raise ValueError(f"Duplicate molecule identifiers in OPERA output: {duplicates[:5]}")
+        expected_ids = set(molecule_ids)
+        unexpected = sorted(
+            set(normalized["molecule_id"].dropna().tolist()) - expected_ids
+        )
+        if unexpected:
+            raise ValueError(
+                f"Unexpected molecule identifiers in OPERA output: {unexpected[:5]}"
+            )
         normalized = expected.merge(
             normalized,
             on="molecule_id",

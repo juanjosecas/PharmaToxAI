@@ -19,6 +19,25 @@ def read_requirements():
     return requirements
 
 
+EXTRAS_REQUIRE = {
+    "sql": ["SQLAlchemy>=2.0"],
+    "molfeat": ["molfeat>=0.10.0", "datamol>=0.12.0"],
+    "pint": ["pint>=0.23", "periodictable>=1.7"],
+    "reports": ["python-docx>=1.1"],
+    "notebooks": [
+        "jupyter>=1.0",
+        "ipykernel>=6.25",
+        "ipython>=8.0",
+        "ipywidgets>=8.0",
+        "scienceplots>=0.1.2",
+    ],
+    "test": ["pytest>=8.0"],
+}
+EXTRAS_REQUIRE["all"] = sorted(
+    {dependency for dependencies in EXTRAS_REQUIRE.values() for dependency in dependencies}
+)
+
+
 setup(
     name="pharmatoxai",
     version="0.3.0",
@@ -32,6 +51,7 @@ setup(
     packages=find_packages(where="src"),
     python_requires=">=3.11",
     install_requires=read_requirements(),
+    extras_require=EXTRAS_REQUIRE,
     classifiers=[
         "Development Status :: 3 - Alpha",
         "Intended Audience :: Science/Research",

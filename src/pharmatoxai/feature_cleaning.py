@@ -369,7 +369,7 @@ def collapse_descriptor_families(
 
     import numpy as np
     from scipy.stats import spearmanr
-    from collections import defaultdictfrom collections import defaultdict
+    from collections import defaultdict
 
     groups = defaultdict(list)
     for col in train.columns:

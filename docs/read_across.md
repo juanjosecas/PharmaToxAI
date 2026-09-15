@@ -7,10 +7,8 @@
 PharmaToxAI already contains generic PubChem property and identifier helpers in `pharmatoxai.database_download`. The new module therefore adds only the missing server-side 2D similarity search.
 
 ```python
-from pharmatoxai import (
-    fetch_pubchem_compound_properties,
-    pubchem_similarity_search,
-)
+from pharmatoxai.database_download import fetch_pubchem_compound_properties
+from pharmatoxai.read_across import pubchem_similarity_search
 
 similar = pubchem_similarity_search(
     "CC(=O)Oc1ccccc1C(=O)O",
@@ -32,7 +30,7 @@ PUG REST should be used conservatively (roughly no more than 5 requests/s). HTTP
 ## ChEMBL and Beaker
 
 ```python
-from pharmatoxai import (
+from pharmatoxai.read_across import (
     chembl_beaker_descriptors,
     chembl_molecule_activities,
     chembl_similarity_search,
@@ -70,7 +68,7 @@ export CTX_API_KEY="your-key"
 ```
 
 ```python
-from pharmatoxai import (
+from pharmatoxai.read_across import (
     ctx_bioactivity,
     ctx_chemical_details,
     ctx_hazard,
@@ -137,7 +135,7 @@ export QSAR_TOOLBOX_API_URL="http://127.0.0.1:51946/api/v6"
 Then call any endpoint supported by the installed Toolbox version:
 
 ```python
-from pharmatoxai import qsar_toolbox_request
+from pharmatoxai.read_across import qsar_toolbox_request
 
 version = qsar_toolbox_request("/about/toolbox/version")
 calculators = qsar_toolbox_request("/calculation")
@@ -150,7 +148,7 @@ The generic wrapper is intentional: installed Toolbox modules and WebAPI version
 Remote wrappers raise `ReadAcrossAPIError` for HTTP, timeout and response-format failures. Invalid local arguments raise `ValueError`. CTX functions also raise `ValueError` when no API key is supplied.
 
 ```python
-from pharmatoxai import ReadAcrossAPIError, pubchem_similarity_search
+from pharmatoxai.read_across import ReadAcrossAPIError, pubchem_similarity_search
 
 try:
     hits = pubchem_similarity_search("CCO", threshold=90)

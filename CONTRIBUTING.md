@@ -35,8 +35,20 @@ pip install -e .
 - Avoid adding new module wrappers; extend the consolidated modules instead.
 - Prefer explicit imports from module files in examples and docs.
 - Use type hints for function signatures.
-- Keep docstrings updated and informative., but avoid redundancy.
+- Keep docstrings updated and informative, but avoid redundancy.
 
 ## Tests
 
 If you add tests, keep them aligned with the new module paths.
+
+## Licensing of Contributions
+
+Unless explicitly stated otherwise in writing, contributions intentionally submitted
+for inclusion in PharmaToxAI are provided under the Apache License, Version 2.0,
+consistent with Section 5 of the project license.
+
+Copyright and attribution notices must not be removed from redistributed source.
+Git history is retained as the primary record of individual code contributions.
+
+For academic and scientific use of the project, citation metadata is provided in
+`CITATION.cff`.

@@ -322,17 +322,19 @@ This project was developed with the assistance of large language models (LLMs) f
 
 ## Citation
 
-If you use PharmaToxAI in your research, please cite:
+If you use PharmaToxAI in research, please cite the software using the repository citation metadata in `CITATION.cff`. GitHub will expose this metadata through its citation interface when the repository is public.
+
+Suggested citation:
 
 ```text
-PharmaToxAI: A Modular Framework for QSAR/ADMET Modeling
+Casal, J. PharmaToxAI: A Modular Framework for QSAR, QSPR, ADMET, and Toxicity Modeling. Version 0.3.0.
 Repository: https://github.com/juanjosecas/PharmaToxAI
 ```
 
+Citation is requested for scholarly recognition and is not an additional condition of the software license.
+
 ## License
 
-See `LICENSE` for details.
+PharmaToxAI is licensed under the Apache License, Version 2.0.
 
-## Contributing
-
-Contributions are welcome. Please open an issue or submit a pull request.
+See `LICENSE` for the license terms and `NOTICE` for attribution notices.

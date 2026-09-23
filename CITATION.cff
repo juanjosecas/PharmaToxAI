@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use PharmaToxAI in academic or scientific work, please cite this software."
+title: "PharmaToxAI: A Modular Framework for QSAR, QSPR, ADMET, and Toxicity Modeling"
+type: software
+authors:
+  - family-names: "Casal"
+    given-names: "Juan"
+version: "0.3.0"
+repository-code: "https://github.com/juanjosecas/PharmaToxAI"
+url: "https://github.com/juanjosecas/PharmaToxAI"
+license: "Apache-2.0"
+keywords:
+  - QSAR
+  - QSPR
+  - ADMET
+  - toxicity
+  - cheminformatics
+  - machine learning
+  - drug discovery

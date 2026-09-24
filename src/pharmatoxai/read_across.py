@@ -552,7 +552,7 @@ def ctx_rank_analogues(
     """
     if not query_smiles or not query_smiles.strip():
         raise ValueError("query_smiles must not be empty")
-    _as_list(candidate_dtxsids, "candidate_dtxsids")
+    candidate_dtxsids = _as_list(candidate_dtxsids, "candidate_dtxsids")
     if top_n <= 0 or radius <= 0 or n_bits <= 0:
         raise ValueError("top_n, radius and n_bits must be positive")
 

@@ -320,19 +320,30 @@ Module documentation:
 
 This project was developed with the assistance of large language models (LLMs) for code generation, documentation, and testing. LLMs were used to accelerate development and provide suggestions, but all code was reviewed, edited and validated by human developers to ensure correctness and quality.
 
+## Versioning And Releases
+
+PharmaToxAI uses Semantic Versioning with automated releases managed by Release Please.
+
+Commit or squash-merge titles on `main` should use Conventional Commits:
+
+- `fix: ...` -> patch release, such as `0.3.0 -> 0.3.1`.
+- `feat: ...` -> minor release, such as `0.3.0 -> 0.4.0`.
+- `feat!: ...`, `fix!: ...`, or `BREAKING CHANGE:` -> major release.
+
+Release Please automatically maintains a release pull request. Merging that
+release pull request creates the version tag, GitHub Release and `CHANGELOG.md`,
+and synchronizes the package and citation version metadata.
+
 ## Citation
 
-If you use PharmaToxAI in your research, please cite:
+If you use PharmaToxAI in research, please cite the software using the repository citation metadata in `CITATION.cff`. GitHub will expose this metadata through its citation interface when the repository is public.
 
-```text
-PharmaToxAI: A Modular Framework for QSAR/ADMET Modeling
-Repository: https://github.com/juanjosecas/PharmaToxAI
-```
+The current software version is recorded in `CITATION.cff` and synchronized by the release workflow.
+
+Citation is requested for scholarly recognition and is not an additional condition of the software license.
 
 ## License
 
-See `LICENSE` for details.
+PharmaToxAI is licensed under the Apache License, Version 2.0.
 
-## Contributing
-
-Contributions are welcome. Please open an issue or submit a pull request.
+See `LICENSE` for the license terms and `NOTICE` for attribution notices.

@@ -225,8 +225,8 @@ def chembl_similarity_search(
     """
     if not query or not query.strip():
         raise ValueError("query must not be empty")
-    if not 0 <= threshold <= 100:
-        raise ValueError("threshold must be between 0 and 100")
+    if not 40 <= threshold <= 100:
+        raise ValueError("threshold must be between 40 and 100")
     if max_records <= 0 or offset < 0:
         raise ValueError("max_records must be positive and offset must be >= 0")
 

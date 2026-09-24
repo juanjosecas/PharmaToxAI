@@ -41,6 +41,22 @@ pip install -e .
 
 If you add tests, keep them aligned with the new module paths.
 
+## Commit Messages and Releases
+
+PharmaToxAI uses Conventional Commits for automated semantic versioning.
+
+- `fix: ...` creates a patch release, for example `0.3.0 -> 0.3.1`.
+- `feat: ...` creates a minor release, for example `0.3.0 -> 0.4.0`.
+- `feat!: ...`, `fix!: ...`, or a `BREAKING CHANGE:` footer creates a major release.
+- `docs:`, `test:`, `chore:`, and similar maintenance commits do not normally trigger a version bump.
+
+When pull requests are squash-merged, the pull request title should follow this
+format because it becomes the commit message on `main`.
+
+Release Please maintains a release pull request automatically. Merging that
+release pull request creates the Git tag, GitHub Release, `CHANGELOG.md`, and
+updates version metadata.
+
 ## Licensing of Contributions
 
 Unless explicitly stated otherwise in writing, contributions intentionally submitted

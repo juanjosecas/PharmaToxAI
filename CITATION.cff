@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: "Casal"
     given-names: "Juan"
-version: "0.3.0"
+version: "0.3.0" # x-release-please-version
 repository-code: "https://github.com/juanjosecas/PharmaToxAI"
 url: "https://github.com/juanjosecas/PharmaToxAI"
 license: "Apache-2.0"

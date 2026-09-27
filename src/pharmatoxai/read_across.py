@@ -12,8 +12,10 @@ import time
 from typing import Any, Optional, Sequence
 from urllib.parse import quote
 
+import numpy as np
 import pandas as pd
 import requests
+from sklearn.base import BaseEstimator, RegressorMixin
 
 _PUBCHEM_BASE = "https://pubchem.ncbi.nlm.nih.gov/rest/pug"
 _CHEMBL_BASE = "https://www.ebi.ac.uk/chembl/api/data"
@@ -683,3 +685,166 @@ def qsar_toolbox_request(
             return response.text
 
     raise ReadAcrossAPIError("OECD QSAR Toolbox request failed after retries")
+
+
+class WeightedTanimotoReadAcross(RegressorMixin, BaseEstimator):
+    """Quantitative read-across regressor using Morgan/Tanimoto analogues.
+
+    The estimator deliberately stays small: analogue selection, similarity
+    weighting, structural-domain abstention and analogue-level traceability.
+    Prediction intervals can be added with pharmatoxai.uncertainty without
+    introducing another uncertainty implementation here.
+    """
+
+    def __init__(
+        self,
+        n_neighbors: int = 5,
+        radius: int = 2,
+        n_bits: int = 2048,
+        min_similarity: float = 0.60,
+        similarity_power: float = 2.0,
+        min_effective_neighbors: float = 1.0,
+    ):
+        self.n_neighbors = n_neighbors
+        self.radius = radius
+        self.n_bits = n_bits
+        self.min_similarity = min_similarity
+        self.similarity_power = similarity_power
+        self.min_effective_neighbors = min_effective_neighbors
+
+    def _validate_params(self) -> None:
+        if self.n_neighbors <= 0:
+            raise ValueError("n_neighbors must be positive")
+        if self.radius <= 0 or self.n_bits <= 0:
+            raise ValueError("radius and n_bits must be positive")
+        if not 0.0 <= self.min_similarity <= 1.0:
+            raise ValueError("min_similarity must be between 0 and 1")
+        if self.similarity_power < 0:
+            raise ValueError("similarity_power must be >= 0")
+        if self.min_effective_neighbors <= 0:
+            raise ValueError("min_effective_neighbors must be positive")
+
+    def _fingerprint(self, smiles: str):
+        from rdkit import Chem
+        from rdkit.Chem import rdFingerprintGenerator
+
+        mol = Chem.MolFromSmiles(str(smiles))
+        if mol is None:
+            raise ValueError(f"Invalid SMILES: {smiles}")
+        generator = rdFingerprintGenerator.GetMorganGenerator(
+            radius=self.radius,
+            fpSize=self.n_bits,
+        )
+        return generator.GetFingerprint(mol)
+
+    @staticmethod
+    def _smiles_array(X) -> np.ndarray:
+        values = np.asarray(X, dtype=object)
+        if values.ndim == 2 and values.shape[1] == 1:
+            values = values[:, 0]
+        values = values.reshape(-1)
+        if len(values) == 0:
+            raise ValueError("X must not be empty")
+        return values
+
+    def fit(self, X, y):
+        self._validate_params()
+        smiles = self._smiles_array(X)
+        values = np.asarray(y, dtype=float).reshape(-1)
+        if len(smiles) != len(values):
+            raise ValueError("X and y must have the same length")
+        if not np.all(np.isfinite(values)):
+            raise ValueError("y contains NaN or infinite values")
+
+        self.smiles_ = smiles
+        self.y_ = values
+        self.fps_ = [self._fingerprint(s) for s in smiles]
+        self.n_features_in_ = 1
+        return self
+
+    def _rank(self, smiles: str, exclude_index: int | None = None):
+        from rdkit import DataStructs
+
+        if not hasattr(self, "fps_"):
+            raise ValueError("Estimator is not fitted")
+
+        query_fp = self._fingerprint(smiles)
+        similarities = np.asarray(
+            DataStructs.BulkTanimotoSimilarity(query_fp, self.fps_),
+            dtype=float,
+        )
+        order = np.argsort(similarities)[::-1]
+        if exclude_index is not None:
+            order = order[order != exclude_index]
+        order = order[similarities[order] >= self.min_similarity]
+        order = order[: self.n_neighbors]
+        if len(order) == 0:
+            raise ValueError(
+                "Target is outside the structural applicability domain: "
+                "no analogue meets min_similarity"
+            )
+
+        sims = similarities[order]
+        weights = np.power(sims, self.similarity_power)
+        if not np.any(weights > 0):
+            weights = np.ones_like(sims)
+        weights = weights / weights.sum()
+        effective_n = float(1.0 / np.sum(np.square(weights)))
+        if effective_n < self.min_effective_neighbors:
+            raise ValueError(
+                "Target is outside the structural applicability domain: "
+                "insufficient effective analogue support"
+            )
+        return order, sims, weights, effective_n
+
+    def _predict_one(self, smiles: str, exclude_index: int | None = None) -> float:
+        idx, _, weights, _ = self._rank(smiles, exclude_index=exclude_index)
+        return float(np.dot(weights, self.y_[idx]))
+
+    def predict(self, X) -> np.ndarray:
+        smiles = self._smiles_array(X)
+        return np.asarray([self._predict_one(s) for s in smiles], dtype=float)
+
+    def leave_one_out_predict(self) -> np.ndarray:
+        """Predict each training compound without using itself as an analogue."""
+        if not hasattr(self, "smiles_"):
+            raise ValueError("Estimator is not fitted")
+        return np.asarray(
+            [
+                self._predict_one(smiles, exclude_index=i)
+                for i, smiles in enumerate(self.smiles_)
+            ],
+            dtype=float,
+        )
+
+    def explain(self, smiles: str) -> pd.DataFrame:
+        """Return analogue-level evidence for one target."""
+        idx, sims, weights, effective_n = self._rank(smiles)
+        prediction = float(np.dot(weights, self.y_[idx]))
+        local_variance = float(
+            np.sum(weights * np.square(self.y_[idx] - prediction))
+        )
+
+        out = pd.DataFrame(
+            {
+                "source_index": idx.astype(int),
+                "source_smiles": self.smiles_[idx],
+                "endpoint": self.y_[idx],
+                "tanimoto_similarity": sims,
+                "weight": weights,
+                "contribution": weights * self.y_[idx],
+            }
+        )
+        out.attrs.update(
+            {
+                "prediction": prediction,
+                "max_similarity": float(sims.max()),
+                "mean_similarity": float(sims.mean()),
+                "effective_neighbors": effective_n,
+                "local_dispersion": float(np.sqrt(local_variance)),
+                "radius": int(self.radius),
+                "n_bits": int(self.n_bits),
+                "min_similarity": float(self.min_similarity),
+            }
+        )
+        return out

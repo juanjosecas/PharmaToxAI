@@ -138,17 +138,7 @@ def save_model(
     input_feature_names = X_train_df.columns.tolist()
 
     onnx_info = None
-    if output_format == "onnx":
-        onnx_path = os.path.join(full_path, "model.onnx")
-        onnx_info = _export_model_onnx(
-            model=model,
-            X_reference=X_train_df,
-            output_path=onnx_path,
-            scaler=scaler,
-            target_opset=onnx_target_opset,
-        )
-        saved_files["onnx"] = onnx_path
-    
+
     X_train_df.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
     X_test_df.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
     pd.DataFrame({"target": y_train}).to_csv(os.path.join(full_path, "y_train.csv"), index=False)
@@ -287,6 +277,23 @@ def save_model(
     
     with open(meta_path, "w") as f:
         json.dump(full_metadata, f, indent=2, default=str)
+
+    # Optional ONNX export is additive: native persistence above is always kept.
+    if output_format == "onnx":
+        onnx_path = os.path.join(full_path, "model.onnx")
+        onnx_info = _export_model_onnx(
+            model=model,
+            X_reference=X_train_df,
+            output_path=onnx_path,
+            scaler=scaler,
+            target_opset=onnx_target_opset,
+        )
+        saved_files["onnx"] = onnx_path
+        full_metadata["has_onnx"] = True
+        full_metadata["onnx"] = onnx_info
+        full_metadata["saved_files"] = saved_files
+        with open(meta_path, "w") as f:
+            json.dump(full_metadata, f, indent=2, default=str)
     
     # 8. Compresión (Igual al original)
     if compress:
@@ -335,12 +342,17 @@ def _export_model_onnx(
     estimator = getattr(model, "best_estimator_", model)
     includes_external_scaler = False
 
-    if scaler is not None and not isinstance(estimator, Pipeline):
-        estimator = Pipeline([
-            ("scaler", scaler),
-            ("model", estimator),
-        ])
-        includes_external_scaler = True
+    if scaler is not None:
+        scaler_already_inside = (
+            isinstance(estimator, Pipeline)
+            and any(step is scaler for _, step in estimator.steps)
+        )
+        if not scaler_already_inside:
+            estimator = Pipeline([
+                ("external_scaler", scaler),
+                ("model", estimator),
+            ])
+            includes_external_scaler = True
 
     X_df = (
         X_reference.copy()

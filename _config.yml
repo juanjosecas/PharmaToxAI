@@ -1,0 +1,23 @@
+title: PharmaToxAI
+description: QSAR, QSPR, ADMET and molecular safety toolkit
+theme: minima
+
+markdown: kramdown
+
+exclude:
+  - .git
+  - .github
+  - .idea
+  - .vscode
+  - .claude
+  - notebooks
+  - models
+  - tests
+  - src
+  - scripts
+  - examples
+  - apps
+  - environment.yml
+  - environment-gpu.yml
+  - requirements.txt
+  - setup.py

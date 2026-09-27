@@ -24,6 +24,7 @@ EXTRAS_REQUIRE = {
     "molfeat": ["molfeat>=0.10.0", "datamol>=0.12.0"],
     "pint": ["pint>=0.23", "periodictable>=1.7"],
     "reports": ["python-docx>=1.1"],
+    "onnx": ["skl2onnx>=1.17", "onnx>=1.16"],
     "notebooks": [
         "jupyter>=1.0",
         "ipykernel>=6.25",

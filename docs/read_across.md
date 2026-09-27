@@ -164,3 +164,51 @@ except ReadAcrossAPIError as exc:
 - CTX coverage differs across chemistry, ToxCast bioactivity and ToxVal hazard domains. Missing data are expected and should not be interpreted as negative evidence.
 - `ctx_rank_analogues` ranks a supplied candidate pool only. It is deliberately not labelled as EPA GenRA.
 - OECD QSAR Toolbox is external Windows software. The local WebAPI must be installed and running separately; long profiling/data-retrieval workflows may require much longer timeouts than simple version calls.
+
+
+## Quantitative read-across
+
+For local quantitative read-across with a continuous endpoint, use
+WeightedTanimotoReadAcross. It is deliberately implemented in the existing
+read_across module and uses only dependencies already required by PharmaToxAI.
+
+\`\`\`python
+from pharmatoxai import WeightedTanimotoReadAcross
+
+model = WeightedTanimotoReadAcross(
+    n_neighbors=5,
+    min_similarity=0.65,
+    similarity_power=2.0,
+    min_effective_neighbors=1.5,
+)
+
+model.fit(
+    ["CCO", "CCCO", "CCCCO", "CCN"],
+    [1.2, 1.8, 2.5, 1.5],
+)
+
+prediction = model.predict(["CCCO"])[0]
+analogues = model.explain("CCCO")
+print(prediction)
+print(analogues)
+print(analogues.attrs)
+\`\`\`
+
+The prediction is a similarity-weighted mean of the selected source chemicals.
+The explanation table stores each analogue, its endpoint value, Tanimoto
+similarity, normalized weight and contribution. Metadata include the maximum and
+mean similarity, effective number of analogues and local endpoint dispersion.
+
+If no source chemical reaches min_similarity, or if the effective analogue
+support is below min_effective_neighbors, the estimator abstains instead of
+silently extrapolating.
+
+For validation without self-neighbour leakage:
+
+\`\`\`python
+loo_prediction = model.leave_one_out_predict()
+\`\`\`
+
+Prediction intervals are intentionally not reimplemented here. The estimator
+follows the scikit-learn fit/predict interface and can be passed to the existing
+pharmatoxai.uncertainty conformal-calibration functions.

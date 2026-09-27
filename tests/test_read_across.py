@@ -8,6 +8,7 @@ import pandas as pd
 
 from pharmatoxai.read_across import (
     ReadAcrossAPIError,
+    WeightedTanimotoReadAcross,
     chembl_similarity_search,
     ctx_chemical_details,
     ctx_rank_analogues,
@@ -163,6 +164,65 @@ class TestQsarToolbox(unittest.TestCase):
         )
 
         self.assertEqual(result, "4.9")
+
+
+class TestWeightedTanimotoReadAcross(unittest.TestCase):
+    def setUp(self):
+        self.smiles = ["CCO", "CCCO", "CCCCO", "c1ccccc1"]
+        self.y = [1.0, 2.0, 3.0, 10.0]
+
+    def test_exact_match_is_recovered_and_explained(self):
+        model = WeightedTanimotoReadAcross(
+            n_neighbors=3,
+            min_similarity=0.2,
+            similarity_power=2.0,
+        ).fit(self.smiles, self.y)
+
+        pred = model.predict(["CCO"])[0]
+        details = model.explain("CCO")
+
+        self.assertAlmostEqual(pred, details.attrs["prediction"])
+        self.assertAlmostEqual(details.iloc[0]["tanimoto_similarity"], 1.0)
+        self.assertAlmostEqual(details["weight"].sum(), 1.0)
+        self.assertIn("effective_neighbors", details.attrs)
+        self.assertIn("local_dispersion", details.attrs)
+
+    def test_prediction_is_similarity_weighted_average(self):
+        model = WeightedTanimotoReadAcross(
+            n_neighbors=2,
+            min_similarity=0.0,
+            similarity_power=1.0,
+        ).fit(self.smiles[:3], self.y[:3])
+
+        details = model.explain("CCCO")
+        expected = float(
+            (details["weight"] * details["endpoint"]).sum()
+        )
+        self.assertAlmostEqual(model.predict(["CCCO"])[0], expected)
+
+    def test_structural_domain_can_abstain(self):
+        model = WeightedTanimotoReadAcross(
+            n_neighbors=3,
+            min_similarity=0.99,
+        ).fit(["CCO", "CCCO"], [1.0, 2.0])
+
+        with self.assertRaisesRegex(ValueError, "applicability domain"):
+            model.predict(["c1ccccc1"])
+
+    def test_leave_one_out_excludes_self(self):
+        model = WeightedTanimotoReadAcross(
+            n_neighbors=2,
+            min_similarity=0.0,
+        ).fit(self.smiles[:3], self.y[:3])
+
+        pred = model.leave_one_out_predict()
+        self.assertEqual(pred.shape, (3,))
+        self.assertTrue(pd.notna(pred).all())
+
+    def test_invalid_target_smiles_raises(self):
+        model = WeightedTanimotoReadAcross().fit(["CCO", "CCCO"], [1.0, 2.0])
+        with self.assertRaisesRegex(ValueError, "Invalid SMILES"):
+            model.predict(["not-a-smiles"])
 
 
 if __name__ == "__main__":

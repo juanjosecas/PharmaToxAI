@@ -219,6 +219,26 @@ class TestWeightedTanimotoReadAcross(unittest.TestCase):
         self.assertEqual(pred.shape, (3,))
         self.assertTrue(pd.notna(pred).all())
 
+
+    def test_integrates_with_existing_split_conformal(self):
+        from pharmatoxai.uncertainty import calibrate_regression_uncertainty
+
+        model = WeightedTanimotoReadAcross(
+            n_neighbors=3,
+            min_similarity=0.0,
+        ).fit(["CC", "CCC", "CCCC", "CCCCC"], [1.0, 2.0, 3.0, 4.0])
+
+        artifact = calibrate_regression_uncertainty(
+            model,
+            ["CCCCCC", "CCCCCCC"],
+            [5.0, 6.0],
+            method="split_conformal",
+            confidence=0.80,
+        )
+
+        self.assertEqual(artifact["method"], "split_conformal")
+        self.assertGreaterEqual(artifact["half_width"], 0.0)
+
     def test_invalid_target_smiles_raises(self):
         model = WeightedTanimotoReadAcross().fit(["CCO", "CCCO"], [1.0, 2.0])
         with self.assertRaisesRegex(ValueError, "Invalid SMILES"):

@@ -4,6 +4,8 @@ This directory contains the current user-facing documentation for PharmaToxAI.
 
 ## Quick Links
 
+- **[ONNX Browser Demo](../demo/)** - Load a PharmaToxAI-exported ONNX model and run inference locally in the browser
+
 - **[API Reference](API_REFERENCE.md)** - Main index of modules, functions, and short usage examples
 - **[OECD QSAR Reports](OECD_QSAR_REPORTS.md)** - Regulatory reporting helpers
 - **[Read-across](read_across.md)** - Similarity search, CTX/ChEMBL/PubChem helpers, and quantitative read-across

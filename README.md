@@ -294,6 +294,15 @@ PharmaToxAI/
 6. Use QMRF reporting helpers when preparing regulatory or reproducibility documentation.
 7. Verify external dependencies such as Java, PaDEL, and `xtb` before running descriptor workflows that need them.
 
+## GitHub Pages
+
+The project site provides a browsable documentation index and a browser-only ONNX inference demo.
+
+- Documentation: `/docs/`
+- ONNX demo: `/demo/`
+
+The demo can load a `model.onnx` generated with `save_model(..., output_format="onnx")`. Optionally load the accompanying `metadata.json` to recover feature names and the expected feature count.
+
 ## Documentation
 
 - [API Reference](docs/API_REFERENCE.md)

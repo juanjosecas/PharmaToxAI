@@ -217,6 +217,8 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Key Functions**:
 - `save_model()` - Save model with all artifacts
 - `load_model()` - Load saved model
+- `save_model_package()` - Bundle a complete saved experiment into one portable file
+- `load_model_package()` - Load or extract a portable model package
 - `save_pipeline()` - Save sklearn pipelines
 - `load_pipeline()` - Load saved pipelines
 - `list_saved_models()` - List all saved models

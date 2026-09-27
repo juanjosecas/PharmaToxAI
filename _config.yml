@@ -4,6 +4,13 @@ theme: minima
 
 markdown: kramdown
 
+plugins:
+  - jekyll-relative-links
+
+relative_links:
+  enabled: true
+  collections: true
+
 exclude:
   - .git
   - .github

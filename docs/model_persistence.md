@@ -157,6 +157,44 @@ loaded = load_model('models/toxicity_xgb_v1', load_data=True, load_ad_info=True)
 loaded = load_model('models/toxicity_xgb_v1', load_data=False, verbose=False)
 ```
 
+
+
+### save_model_package() / load_model_package()
+
+Package a complete saved-model directory into one portable PharmaToxAI pickle bundle and restore it later.
+
+```python
+from pharmatoxai.model_persistence import (
+    save_model_package,
+    load_model_package,
+)
+
+package_path = save_model_package(
+    "models/toxicity_model",
+    package_path="models/toxicity_model_portable.pkl",
+)
+
+loaded = load_model_package(
+    package_path,
+    load_data=False,
+    load_metrics=True,
+)
+
+model = loaded["model"]
+metadata = loaded["metadata"]
+```
+
+The package stores the model components plus the saved files using relative paths, so it can be moved between machines more safely than a directory whose metadata contains machine-specific paths.
+
+To restore the original saved files as a directory:
+
+```python
+loaded = load_model_package(
+    "models/toxicity_model_portable.pkl",
+    extract_to="restored/toxicity_model",
+)
+```
+
 ### save_pipeline()
 
 Save a preprocessing or modeling pipeline.

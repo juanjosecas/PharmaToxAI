@@ -172,7 +172,7 @@ For local quantitative read-across with a continuous endpoint, use
 WeightedTanimotoReadAcross. It is deliberately implemented in the existing
 read_across module and uses only dependencies already required by PharmaToxAI.
 
-\`\`\`python
+```python
 from pharmatoxai import WeightedTanimotoReadAcross
 
 model = WeightedTanimotoReadAcross(
@@ -192,7 +192,7 @@ analogues = model.explain("CCCO")
 print(prediction)
 print(analogues)
 print(analogues.attrs)
-\`\`\`
+```
 
 The prediction is a similarity-weighted mean of the selected source chemicals.
 The explanation table stores each analogue, its endpoint value, Tanimoto
@@ -205,9 +205,9 @@ silently extrapolating.
 
 For validation without self-neighbour leakage:
 
-\`\`\`python
+```python
 loo_prediction = model.leave_one_out_predict()
-\`\`\`
+```
 
 Prediction intervals are intentionally not reimplemented here. The estimator
 follows the scikit-learn fit/predict interface and can be passed to the existing

@@ -18,6 +18,7 @@ _EXPORTS: Dict[str, str] = {
     # ── activity_cliffs ──────────────────────────────────────────────────────
     "detect_activity_cliffs": "pharmatoxai.activity_cliffs",
     "summarize_activity_cliffs": "pharmatoxai.activity_cliffs",
+    "WeightedTanimotoReadAcross": "pharmatoxai.read_across",
     # ── database_download ────────────────────────────────────────────────────
     "fetch_pubchem_compound_properties": "pharmatoxai.database_download",
     "fetch_pubchem_bioassay": "pharmatoxai.database_download",

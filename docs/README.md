@@ -1,13 +1,14 @@
 # PharmaToxAI Documentation
 
-- [Activity-cliff analysis](activity_cliffs.md)
-
-This directory contains comprehensive documentation for all PharmaToxAI modules.
+This directory contains the current user-facing documentation for PharmaToxAI.
 
 ## Quick Links
 
-- **[API Reference](API_REFERENCE.md)** - Complete index of all modules and functions
-- **[OECD QSAR Reports](OECD_QSAR_REPORTS.md)** - Guidelines for regulatory reporting
+- **[API Reference](API_REFERENCE.md)** - Main index of modules, functions, and short usage examples
+- **[OECD QSAR Reports](OECD_QSAR_REPORTS.md)** - Regulatory reporting helpers
+- **[Read-across](read_across.md)** - Similarity search, CTX/ChEMBL/PubChem helpers, and quantitative read-across
+- **[Regression uncertainty](uncertainty.md)** - Split conformal, scaled conformal, interval evaluation, and calibration
+- **[Model Persistence](model_persistence.md)** - Native persistence, portable packages, and optional ONNX export
 
 ## Module Documentation
 
@@ -17,33 +18,30 @@ This directory contains comprehensive documentation for all PharmaToxAI modules.
 2. **[Curation](curation.md)** - SMILES standardization and cleaning
 3. **[Featurization](featurization.md)** - Molecular descriptors and fingerprints
 4. **[Feature Cleaning](feature_cleaning.md)** - Descriptor preprocessing
-5. **[Splitting](splitting.md)** - Train/test splitting strategies
-6. **[Training](training.md)** - Model training and hyperparameter tuning
-7. **[Evaluation](evaluation.md)** - Metrics and applicability domain
-8. **[Inference](inference.md)** - Making predictions with trained models
-9. **[Model Persistence](model_persistence.md)** - Saving and loading models
+5. **[Splitting](splitting.md)** - Random, stratified, scaffold, Kennard-Stone, and Butina splits
+6. **[Training](training.md)** - Model training, tuning, CV, regularization, and ensembles
+7. **[Evaluation](evaluation.md)** - Regression/classification metrics, explainability, and applicability domain
+8. **[Inference](inference.md)** - Predictions from trained and saved models
+9. **[Model Persistence](model_persistence.md)** - Saving/loading experiments, portable packages, and ONNX export
+10. **[Regression Uncertainty](uncertainty.md)** - Conformal calibration and prediction intervals
 
-### Analysis and Utilities
+### Chemistry, Analysis, and Utilities
 
-10. **[EDA](eda.md)** - Exploratory data analysis
-11. **[Alerts](alerts.md)** - Chemical alerts and structural flags
-12. **[Discretization](discretization.md)** - Continuous to categorical conversion
-13. **[Workflows](workflows.md)** - End-to-end integrated workflows
+11. **[Read-across](read_across.md)** - Remote analogue search and local quantitative read-across
+12. **[Activity-cliff analysis](activity_cliffs.md)** - Detect and summarize activity cliffs
+13. **[EDA](eda.md)** - Exploratory analysis, PCA/UMAP, scaffolds, and chemical space
+14. **[Alerts](alerts.md)** - Chemical alerts and structural flags
+15. **[Discretization](discretization.md)** - Continuous-to-categorical endpoints
+16. **[QM Featurization](qm_featurization.md)** - xTB-derived quantum-mechanical features
+17. **[Molfeat Featurization](molfeat_featurization.md)** - Optional Molfeat-based molecular representations
+18. **[pKa](pka.md)** - pKa-related utilities
+19. **[Workflows](workflows.md)** - End-to-end integrated workflows
+
+### Additional Guides
+
+- **[Descriptor Pruning](DESCRIPTOR_PRUNING.md)**
+- **[Regularization Guide](REGULARIZATION_GUIDE.md)**
 
 ## Getting Started
 
-For a complete example workflow, see the [API Reference](API_REFERENCE.md) Quick Start section.
-
-## Old Documentation (Archived)
-
-The following files contain legacy documentation that may be outdated:
-- CLASSIFICATION_MODULES.md
-- DEEP_LEARNING.md
-- DEEP_LEARNING_DEPENDENCIES.md
-- DEEP_LEARNING_EXTRACTION_SUMMARY.md
-- ENSEMBLE_USAGE.md
-- INFERENCE_MODULE.md
-- REGRESSION_VS_CLASSIFICATION.md
-- train_qsar_model_guide.md
-
-These will be kept for reference but new users should refer to the module-specific documentation above.
+For a compact end-to-end example and a module-level function index, start with the [API Reference](API_REFERENCE.md).

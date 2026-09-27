@@ -64,6 +64,8 @@ def save_model(
     package_path: str = None,
     task_type: str = None,
     feature_generator: Any = None, # "morgan", "rdkit", ·rdkit2d", "xtb", "custom", None
+    output_format: Optional[str] = None,
+    onnx_target_opset: Optional[int] = None,
 ) -> Dict[str, str]:
     import os
     import json
@@ -97,6 +99,11 @@ def save_model(
         if isinstance(feature_generator, str):
             feature_generator = [feature_generator]
 
+    if output_format is not None:
+        output_format = str(output_format).lower().strip()
+        if output_format != "onnx":
+            raise ValueError("output_format must be None or 'onnx'")
+
     saved_files = {}
     
     # 1. Save model
@@ -129,6 +136,18 @@ def save_model(
         X_test_df = X_test_df[final_feature_names]
 
     input_feature_names = X_train_df.columns.tolist()
+
+    onnx_info = None
+    if output_format == "onnx":
+        onnx_path = os.path.join(full_path, "model.onnx")
+        onnx_info = _export_model_onnx(
+            model=model,
+            X_reference=X_train_df,
+            output_path=onnx_path,
+            scaler=scaler,
+            target_opset=onnx_target_opset,
+        )
+        saved_files["onnx"] = onnx_path
     
     X_train_df.to_csv(os.path.join(full_path, "X_train.csv"), index=False)
     X_test_df.to_csv(os.path.join(full_path, "X_test.csv"), index=False)
@@ -251,6 +270,8 @@ def save_model(
         "has_cv_results": cv_results is not None,
         "has_ad_info": ad_flags is not None or ad_thresholds is not None or ad_artifacts is not None,
         "has_metrics": metrics is not None,
+        "has_onnx": onnx_info is not None,
+        "onnx": onnx_info,
     }
     
     if metadata:
@@ -286,6 +307,93 @@ def save_model(
         saved_files["portable_package"] = package_file
 
     return saved_files
+
+
+def _export_model_onnx(
+    model: Any,
+    X_reference: pd.DataFrame,
+    output_path: str,
+    scaler: Any = None,
+    target_opset: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Export a fitted sklearn-compatible model as one ONNX graph.
+
+    If scaler is supplied separately and the fitted estimator is not already
+    a Pipeline, the scaler and estimator are wrapped into a temporary Pipeline
+    for export. The original Python model object is not modified.
+    """
+    try:
+        from skl2onnx import to_onnx
+    except ImportError as exc:
+        raise ImportError(
+            "ONNX export requires optional dependencies. Install with "
+            "pip install pharmatoxai[onnx], or install skl2onnx and onnx."
+        ) from exc
+
+    from sklearn.pipeline import Pipeline
+
+    estimator = getattr(model, "best_estimator_", model)
+    includes_external_scaler = False
+
+    if scaler is not None and not isinstance(estimator, Pipeline):
+        estimator = Pipeline([
+            ("scaler", scaler),
+            ("model", estimator),
+        ])
+        includes_external_scaler = True
+
+    X_df = (
+        X_reference.copy()
+        if isinstance(X_reference, pd.DataFrame)
+        else pd.DataFrame(X_reference)
+    )
+    if X_df.empty:
+        raise ValueError("X_reference must contain at least one row for ONNX export")
+
+    try:
+        X_numeric = X_df.apply(pd.to_numeric, errors="raise")
+    except Exception as exc:
+        raise ValueError(
+            "ONNX export currently requires a numeric feature matrix. "
+            "Convert categorical/string inputs before calling save_model()."
+        ) from exc
+
+    sample = X_numeric.iloc[: min(len(X_numeric), 10)].to_numpy(dtype=np.float32)
+
+    kwargs = {}
+    if target_opset is not None:
+        kwargs["target_opset"] = int(target_opset)
+
+    try:
+        onnx_model = to_onnx(estimator, sample, **kwargs)
+    except Exception as exc:
+        raise ValueError(
+            "Could not convert this fitted estimator/pipeline to ONNX. "
+            "The sklearn model is still supported by normal PharmaToxAI "
+            "persistence, but its estimator or preprocessing step may not have "
+            "an skl2onnx converter."
+        ) from exc
+
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    with open(output_path, "wb") as f:
+        f.write(onnx_model.SerializeToString())
+
+    opsets = {
+        str(item.domain or "ai.onnx"): int(item.version)
+        for item in onnx_model.opset_import
+    }
+
+    return {
+        "path": output_path,
+        "format": "onnx",
+        "input_dtype": "float32",
+        "n_features": int(sample.shape[1]),
+        "feature_names": list(X_df.columns),
+        "target_opset": None if target_opset is None else int(target_opset),
+        "opsets": opsets,
+        "includes_external_scaler": includes_external_scaler,
+        "exported_estimator_class": type(estimator).__name__,
+    }
 
 
 def save_model_package(

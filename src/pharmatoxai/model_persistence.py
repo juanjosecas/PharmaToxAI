@@ -384,7 +384,7 @@ def _export_model_onnx(
     }
 
     return {
-        "path": output_path,
+        "path": os.path.basename(output_path),
         "format": "onnx",
         "input_dtype": "float32",
         "n_features": int(sample.shape[1]),

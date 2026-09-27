@@ -12,7 +12,7 @@ from pharmatoxai.curation import standard_smiles
 from pharmatoxai.featurization import generate_fingerprints_dataframe
 from pharmatoxai.splitting import scaffold_split
 from pharmatoxai.training import train_qsar_model
-from pharmatoxai.evaluation import evaluate_regression_model
+from pharmatoxai.evaluation import evaluate_model
 from pharmatoxai.model_persistence import save_model
 
 # 1. Load data
@@ -41,8 +41,8 @@ y_test = df.loc[test_idx, 'Activity']
 model = train_qsar_model(X_train, y_train, model_type='xgboost', tune=True)
 
 # 7. Evaluate
-metrics = evaluate_regression_model(model, X_test, y_test)
-print(f"R² = {metrics['r2']:.3f}, RMSE = {metrics['rmse']:.3f}")
+metrics = evaluate_model(model, X_test, y_test)
+print(f"R² = {metrics['R2']:.3f}, RMSE = {metrics['RMSE']:.3f}")
 
 # 8. Save model
 save_model(model, X_train, X_test, y_train, y_test, 
@@ -84,7 +84,11 @@ PharmaToxAI modules are organized by workflow stage:
 10. **[alerts](alerts.md)** - Calculate structural alerts (PAINS, BMS, Lilly, etc.)
 11. **[eda](eda.md)** - Exploratory data analysis and visualization
 12. **[discretization](discretization.md)** - Convert continuous to categorical labels
-13. **[workflows](workflows.md)** - End-to-end integrated workflows
+13. **[read_across](read_across.md)** - Remote analogue search and quantitative read-across
+14. **[uncertainty](uncertainty.md)** - Conformal regression uncertainty and interval auditing
+15. **[activity_cliffs](activity_cliffs.md)** - Activity-cliff detection and summaries
+16. **[qm_featurization](qm_featurization.md)** - xTB/QM descriptors
+17. **[workflows](workflows.md)** - End-to-end integrated workflows
 
 ## Typical Workflow Order
 
@@ -121,12 +125,13 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Purpose**: Standardize molecular structures and filter invalid SMILES
 
 **Key Functions**:
-- `standard_smiles()` - Complete standardization pipeline
-- `stdsmi()` - Alias for standard_smiles
-- `sanitize_mol()` - RDKit molecule sanitization
-- `neutralize_charges()` - Remove charges from molecules
-- `remove_stereochemistry()` - Strip stereo information
-- `validate_smiles()` - Check SMILES validity
+- `PharmaToxCurator` - Configurable structure-curation workflow
+- `standard_smiles()` - Standardize a DataFrame SMILES column
+- `stdsmi()` - Alias for `standard_smiles()`
+- `deduplicate_smiles()` - Remove duplicate standardized structures
+- `is_valid_smiles()` - Validate a SMILES string
+- `smiles_to_inchikey()` - Convert SMILES to InChIKey
+- `detect_mixture()` - Flag multi-fragment structures
 
 **Documentation**: [curation.md](curation.md)
 
@@ -136,11 +141,9 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 
 **Key Functions**:
 - `generate_fingerprints_dataframe()` - Generate fingerprints for DataFrame
-- `compute_morgan_fingerprints()` - Morgan (ECFP) fingerprints
-- `compute_rdkit_fingerprints()` - RDKit topological fingerprints
-- `compute_maccs_keys()` - MACCS structural keys (166 bits)
-- `smiles_to_fingerprint()` - Single SMILES to fingerprint
-
+- `generate_morgan_fingerprints()` - Morgan (ECFP) fingerprints
+- `- `generate_maccs_fingerprints()` - MACCS structural keys (166 bits)
+- `
 **Supported Fingerprints**:
 - Morgan (ECFP) - Circular fingerprints with configurable radius
 - RDKit - Topological path-based fingerprints
@@ -155,7 +158,7 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Key Functions**:
 - `DataCleaner` class - Complete feature cleaning pipeline
 - `remove_low_variance()` - Remove near-constant features
-- `remove_correlated_features()` - Remove highly correlated features
+- `remove_correlated()` - Remove highly correlated features
 - `clean_descriptors()` - Convenience function for complete cleaning
 
 **Documentation**: [feature_cleaning.md](feature_cleaning.md)
@@ -168,7 +171,7 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 - `random_split()` - Simple random split
 - `stratified_split()` - Stratified split (preserve target distribution)
 - `scaffold_split()` - Split by molecular scaffold (more realistic)
-- `cluster_split()` - Split by chemical similarity clusters
+- `butina_clustering_split()` - Split by chemical similarity clusters
 
 **Recommended**: Use `scaffold_split()` for rigorous validation to avoid data leakage.
 
@@ -200,11 +203,10 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Purpose**: Calculate performance metrics and create evaluation plots
 
 **Key Functions**:
-- `evaluate_regression_model()` - Regression metrics (R², RMSE, MAE, etc.)
+- `evaluate_model()` - Regression metrics (R², RMSE, MAE, etc.)
 - `evaluate_classification_model()` - Classification metrics (accuracy, F1, AUC, etc.)
 - `applicability_domain()` - Check if predictions are reliable
-- `calculate_enrichment()` - Enrichment analysis for virtual screening
-- `plot_predictions()` - Predicted vs actual plot
+- `- `plot_predictions_vs_actual()` - Predicted-vs-observed plot
 - `plot_residuals()` - Residual analysis plots
 
 **Documentation**: [evaluation.md](evaluation.md)
@@ -216,6 +218,8 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Key Functions**:
 - `save_model()` - Save model with all artifacts
 - `load_model()` - Load saved model
+- `save_model_package()` - Bundle a complete saved experiment into one portable file
+- `load_model_package()` - Load or extract a portable model package
 - `save_pipeline()` - Save sklearn pipelines
 - `load_pipeline()` - Load saved pipelines
 - `list_saved_models()` - List all saved models
@@ -223,7 +227,8 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 - `delete_model()` - Delete saved model
 
 **What Gets Saved**:
-- Trained model (pickle format)
+- Trained model (`model.pkl`)
+- Optional portable ONNX graph (`model.onnx`) when `output_format="onnx"` is requested
 - Train/test data (CSV)
 - Preprocessing scaler (if used)
 - Cross-validation results (if available)
@@ -231,6 +236,35 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 - Comprehensive metadata (JSON)
 
 **Documentation**: [model_persistence.md](model_persistence.md)
+
+### Read-across Module
+
+**Purpose**: Retrieve candidate analogues and perform transparent local quantitative read-across.
+
+**Key Functions**:
+- `pubchem_similarity_search()` - PubChem 2D similarity search
+- `chembl_similarity_search()` - ChEMBL similarity search
+- `ctx_chemical_details()`, `ctx_properties()`, `ctx_bioactivity()`, `ctx_hazard()` - EPA CTX access
+- `ctx_rank_analogues()` - Local Morgan/Tanimoto ranking of a supplied CTX candidate set
+- `qsar_toolbox_request()` - Generic request to a local OECD QSAR Toolbox WebAPI
+- `WeightedTanimotoReadAcross` - Similarity-weighted quantitative read-across regressor
+
+**Documentation**: [read_across.md](read_across.md)
+
+### Regression Uncertainty Module
+
+**Purpose**: Calibrate and audit numerical uncertainty intervals for regression models.
+
+**Key Functions**:
+- `fit_split_conformal()`
+- `fit_binned_residual_uncertainty()`
+- `fit_scaled_conformal()`
+- `calibrate_regression_uncertainty()`
+- `predict_regression_with_uncertainty()`
+- `evaluate_prediction_intervals()`
+- `prediction_interval_calibration_table()`
+
+**Documentation**: [uncertainty.md](uncertainty.md)
 
 ### Inference Module
 
@@ -254,11 +288,12 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Purpose**: Calculate structural alerts for filtering
 
 **Key Functions**:
-- `calculate_alerts()` - Calculate all structural alerts
-- `check_pains()` - PAINS (Pan-Assay Interference) alerts
-- `check_bms()` - BMS (Bristol-Myers Squibb) alerts
-- `check_lilly()` - Lilly MedChem alerts
-- `check_reactive()` - Reactive/unstable groups
+- `calculate_alerts()` - Calculate structural and physicochemical alerts for one molecule
+- `calculate_alerts_dataframe()` - Apply alerts to a DataFrame
+- `smarts_alerts()` - SMARTS-based structural alerts
+- `covalent_warhead_alerts()` - Reactive/covalent warhead flags
+- `charge_alerts()` - Charge-state alerts
+- `drug_likeness_summary()` - Combined drug-likeness summary
 
 **Use Cases**:
 - Filter compounds before modeling
@@ -272,11 +307,11 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Purpose**: Exploratory data analysis and visualization
 
 **Key Functions**:
-- `plot_chemical_space()` - Visualize chemical space with UMAP/t-SNE
-- `plot_target_distribution()` - Target variable distribution
+- `chemical_space_embedding()` - PCA/t-SNE/UMAP-style chemical-space embedding
+- `target_summary()` - Target-variable summary
 - `plot_correlation_matrix()` - Feature correlation heatmap
-- `analyze_scaffolds()` - Analyze molecular scaffolds
-- `plot_descriptor_distributions()` - Descriptor value distributions
+- `scaffold_diversity()` - Scaffold diversity summary
+- `plot_histogram()` - Descriptor/target distributions
 
 **Documentation**: [eda.md](eda.md)
 
@@ -285,10 +320,8 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Purpose**: Convert continuous values to categorical labels
 
 **Key Functions**:
-- `discretize_target()` - Convert continuous to categorical
-- `binarize_target()` - Convert to binary (active/inactive)
-- `apply_custom_thresholds()` - Custom threshold-based discretization
-
+- `discretize_endpoint()` - Convert continuous to categorical
+- `- `
 **Use Cases**:
 - Convert IC50 to active/inactive classification
 - Create multi-class toxicity labels
@@ -372,10 +405,10 @@ model = train_qsar_model(
 
 ### Model Evaluation
 ```python
-from pharmatoxai.evaluation import evaluate_regression_model
+from pharmatoxai.evaluation import evaluate_model
 
-metrics = evaluate_regression_model(model, X_test, y_test)
-print(f"R² = {metrics['r2']:.3f}")
+metrics = evaluate_model(model, X_test, y_test)
+print(f"R² = {metrics['R2']:.3f}")
 ```
 
 ### Model Persistence
@@ -389,6 +422,62 @@ save_model(model, X_train, X_test, y_train, y_test,
 # Load
 loaded = load_model('models/my_model')
 model = loaded['model']
+```
+
+### Exporting a Saved Model to ONNX
+```python
+from pharmatoxai.model_persistence import save_model
+
+saved = save_model(
+    model=model,
+    X_train=X_train,
+    X_test=X_test,
+    y_train=y_train,
+    y_test=y_test,
+    output_path="models",
+    model_name="tox_model",
+    output_format="onnx",
+)
+
+print(saved["model"])  # native PharmaToxAI model
+print(saved["onnx"])   # portable model.onnx
+```
+
+If a fitted `scaler` is passed separately to `save_model()`, PharmaToxAI includes it in the ONNX graph when possible. Install the optional converter dependencies with `pip install "pharmatoxai[onnx]"`.
+
+### Quantitative Read-across
+```python
+from pharmatoxai import WeightedTanimotoReadAcross
+
+qra = WeightedTanimotoReadAcross(
+    n_neighbors=3,
+    min_similarity=0.4,
+    similarity_power=2.0,
+).fit(
+    ["CCO", "CCCO", "CCCCO", "CCN"],
+    [1.2, 1.8, 2.5, 1.5],
+)
+
+prediction = qra.predict(["CCCO"])[0]
+evidence = qra.explain("CCCO")
+```
+
+### Conformal Regression Uncertainty
+```python
+from pharmatoxai.uncertainty import (
+    calibrate_regression_uncertainty,
+    predict_regression_with_uncertainty,
+)
+
+artifact = calibrate_regression_uncertainty(
+    model,
+    X_cal,
+    y_cal,
+    method="split_conformal",
+    confidence=0.90,
+)
+
+intervals = predict_regression_with_uncertainty(model, X_new, artifact)
 ```
 
 ### Making Predictions
@@ -427,7 +516,7 @@ from pharmatoxai.featurization import generate_fingerprints_dataframe
 from pharmatoxai.feature_cleaning import clean_descriptors
 from pharmatoxai.splitting import scaffold_split
 from pharmatoxai.training import train_qsar_model
-from pharmatoxai.evaluation import evaluate_regression_model, applicability_domain
+from pharmatoxai.evaluation import evaluate_model, applicability_domain
 from pharmatoxai.model_persistence import save_model
 
 # 1. Load data
@@ -465,11 +554,11 @@ model = train_qsar_model(
 )
 
 # 7. Evaluate
-metrics = evaluate_regression_model(model, X_test, y_test)
+metrics = evaluate_model(model, X_test, y_test)
 print(f"\nTest Set Performance:")
-print(f"  R² = {metrics['r2']:.3f}")
-print(f"  RMSE = {metrics['rmse']:.3f}")
-print(f"  MAE = {metrics['mae']:.3f}")
+print(f"  R² = {metrics['R2']:.3f}")
+print(f"  RMSE = {metrics['RMSE']:.3f}")
+print(f"  MAE = {metrics['MAE']:.3f}")
 
 # 8. Applicability domain
 ad_flags, ad_thresholds, _ = applicability_domain(X_train, X_test)

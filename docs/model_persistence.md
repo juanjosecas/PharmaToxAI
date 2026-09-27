@@ -16,7 +16,11 @@ The `model_persistence` module provides a comprehensive solution for saving and 
 
 ## Installation
 
-No additional dependencies required beyond the core PharmaToxAI requirements.
+No additional dependencies are required for the default persistence workflow. ONNX export is optional:
+
+```bash
+pip install "pharmatoxai[onnx]"
+```
 
 ## Quick Start
 
@@ -85,6 +89,31 @@ Save a complete trained model with all artifacts.
 
 **Returns:**
 - `Dict[str, str]`: Dictionary with paths of all saved files
+
+**Additional export parameters:**
+- `output_format` (`str`, optional): `None` preserves the current behavior. Set `"onnx"` to save the normal PharmaToxAI artifacts plus `model.onnx`.
+- `onnx_target_opset` (`int`, optional): Explicit ONNX opset. If omitted, `skl2onnx` selects its supported default.
+
+With `output_format="onnx"`, PharmaToxAI always keeps `model.pkl`. If a separate fitted `scaler` is supplied, it is included in the exported ONNX graph unless that same scaler is already part of the sklearn pipeline.
+
+```python
+saved = save_model(
+    model=model,
+    X_train=X_train,
+    X_test=X_test,
+    y_train=y_train,
+    y_test=y_test,
+    output_path="models",
+    model_name="toxicity_model",
+    scaler=scaler,
+    output_format="onnx",
+)
+
+print(saved["model"])  # models/toxicity_model/model.pkl
+print(saved["onnx"])   # models/toxicity_model/model.onnx
+```
+
+ONNX export currently expects a numeric feature matrix and depends on converter support in `skl2onnx`. Unsupported estimators continue to work with the normal PharmaToxAI persistence format.
 
 **Example:**
 ```python

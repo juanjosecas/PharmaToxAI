@@ -125,12 +125,13 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Purpose**: Standardize molecular structures and filter invalid SMILES
 
 **Key Functions**:
-- `standard_smiles()` - Complete standardization pipeline
-- `stdsmi()` - Alias for standard_smiles
-- `sanitize_mol()` - RDKit molecule sanitization
-- `neutralize_charges()` - Remove charges from molecules
-- `remove_stereochemistry()` - Strip stereo information
-- `validate_smiles()` - Check SMILES validity
+- `PharmaToxCurator` - Configurable structure-curation workflow
+- `standard_smiles()` - Standardize a DataFrame SMILES column
+- `stdsmi()` - Alias for `standard_smiles()`
+- `deduplicate_smiles()` - Remove duplicate standardized structures
+- `is_valid_smiles()` - Validate a SMILES string
+- `smiles_to_inchikey()` - Convert SMILES to InChIKey
+- `detect_mixture()` - Flag multi-fragment structures
 
 **Documentation**: [curation.md](curation.md)
 
@@ -287,11 +288,12 @@ The standard QSAR/QSPR modeling workflow follows this sequence:
 **Purpose**: Calculate structural alerts for filtering
 
 **Key Functions**:
-- `calculate_alerts()` - Calculate all structural alerts
-- `check_pains()` - PAINS (Pan-Assay Interference) alerts
-- `check_bms()` - BMS (Bristol-Myers Squibb) alerts
-- `check_lilly()` - Lilly MedChem alerts
-- `check_reactive()` - Reactive/unstable groups
+- `calculate_alerts()` - Calculate structural and physicochemical alerts for one molecule
+- `calculate_alerts_dataframe()` - Apply alerts to a DataFrame
+- `smarts_alerts()` - SMARTS-based structural alerts
+- `covalent_warhead_alerts()` - Reactive/covalent warhead flags
+- `charge_alerts()` - Charge-state alerts
+- `drug_likeness_summary()` - Combined drug-likeness summary
 
 **Use Cases**:
 - Filter compounds before modeling

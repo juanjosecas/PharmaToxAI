@@ -141,7 +141,7 @@ def scaffold_split(
         raise ValueError("DataFrame vacío luego de filtrar scaffolds.")
 
     # Agrupar índices por scaffold
-    scaffolds = df.groupby(scaffold_col).apply(lambda x: list(x.index)).to_dict()
+    scaffolds = {key: list(labels) for key, labels in df.groupby(scaffold_col).groups.items()}
 
     scaffold_sets = list(scaffolds.values())
 

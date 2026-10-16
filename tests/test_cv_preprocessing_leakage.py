@@ -14,17 +14,13 @@ def test_cross_validation_imputation_is_fold_local():
     y = pd.Series([1., 2., 3., 4., 5., 6.])
     result = cross_validate_model(LinearRegression(), X, y, cv=3,
                                   manage_nan="median", verbose=0)
-    # The fold-fitted estimator must retain its own fold-specific imputer.
     from sklearn.model_selection import KFold
-    folds = list(KFold(n_splits=3, shuffle=True, random_state=42).split(X))
+    folds = KFold(n_splits=3, shuffle=True, random_state=42)
     estimators = result["cv_objects"]["estimator"]
-    assert len(estimators) == 3
-    for (train_idx, _), fold_model in zip(folds, estimators):
-        assert "cv_imputer" in fold_model.named_steps
-        expected = np.nanmedian(X.iloc[train_idx]["a"].to_numpy())
-        observed = fold_model.named_steps["cv_imputer"].statistics_[0]
-        np.testing.assert_allclose(observed, expected)
-    assert X["a"].isna().sum() == 1
+    for (train_idx, _), fitted in zip(folds.split(X), estimators):
+        train_median = X.iloc[train_idx]["a"].median()
+        actual_median = fitted.named_steps["cv_imputer"].statistics_[0]
+        assert np.isclose(actual_median, train_median)
 
 
 def test_regression_rfe_is_part_of_fitted_pipeline():

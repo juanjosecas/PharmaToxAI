@@ -15,9 +15,15 @@ def test_cross_validation_imputation_is_fold_local():
     result = cross_validate_model(LinearRegression(), X, y, cv=3,
                                   manage_nan="median", verbose=0)
     # The fold-fitted estimator must retain its own fold-specific imputer.
-    estimators = result.get("cv_results", {}).get("estimator") if isinstance(result.get("cv_results"), dict) else None
-    # Even when the public return format changes, fitted preprocessing is
-    # required to be encapsulated in the estimator (not applied to X globally).
+    from sklearn.model_selection import KFold
+    folds = list(KFold(n_splits=3, shuffle=True, random_state=42).split(X))
+    estimators = result["cv_objects"]["estimator"]
+    assert len(estimators) == 3
+    for (train_idx, _), fold_model in zip(folds, estimators):
+        assert "cv_imputer" in fold_model.named_steps
+        expected = np.nanmedian(X.iloc[train_idx]["a"].to_numpy())
+        observed = fold_model.named_steps["cv_imputer"].statistics_[0]
+        np.testing.assert_allclose(observed, expected)
     assert X["a"].isna().sum() == 1
 
 

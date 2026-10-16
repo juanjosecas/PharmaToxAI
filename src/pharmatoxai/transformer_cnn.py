@@ -1,4 +1,7 @@
-"""Padding-aware 1D CNN over frozen molecular Transformer token embeddings."""
+"""Padding-aware 1D CNN over frozen molecular Transformer token embeddings.Related architecture (conceptual reference; no code copied):
+- Transformer-CNN: https://github.com/bigchem/transformer-cnn
+- PyTorch Conv1d: https://pytorch.org/docs/stable/generated/torch.nn.Conv1d.html
+"""
 import torch
 from torch import nn
 

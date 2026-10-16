@@ -2406,7 +2406,7 @@ def cross_validate_classification_model(
 
     # --- Cross-validation setup ---
     if isinstance(cv, int):
-        cv = StratifiedKFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42)
+        cv = StratifiedKFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42 if kfold_shuffle else None)
 
     # Materialize splits once so aggregate CV metrics and per-class metrics
     # use the exact same folds.

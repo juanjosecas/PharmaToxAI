@@ -3096,18 +3096,13 @@ def train_qsar_classification(
     if yc.nunique() < 2:
         raise ValueError("Need at least two classes for classification.")
 
-    # --- Clean features (NaN handling) ---
-    if impute_nan is not None:
-        if impute_nan == "median":
-            Xc = Xc.fillna(Xc.median())
-        elif impute_nan == "mean":
-            Xc = Xc.fillna(Xc.mean())
-        elif impute_nan == "drop":
-            mask_feat = Xc.notna().all(axis=1)
-            Xc = Xc.loc[mask_feat]
-            yc = yc.loc[mask_feat]
-        else:
-            raise ValueError(f"impute_nan must be 'median', 'mean', 'drop', or None, got {impute_nan}")
+    # Never estimate imputation statistics outside the CV pipeline.
+    if impute_nan not in ("median", "mean", "drop", None):
+        raise ValueError(f"impute_nan must be 'median', 'mean', 'drop', or None, got {impute_nan}")
+    if impute_nan == "drop":
+        mask_feat = Xc.notna().all(axis=1)
+        Xc = Xc.loc[mask_feat]
+        yc = yc.loc[mask_feat]
 
     # --- Label encoding ---
     le = LabelEncoder()
@@ -3132,36 +3127,34 @@ def train_qsar_classification(
         estimator.set_params(class_weight=class_weight)
         imbalance_info = f"{model_type}: class_weight='{class_weight}'"
 
-    # --- Optional RFE outside pipeline ---
+    # RFE is fitted inside each CV fold; external target-informed RFE leaks.
     rfe_metadata = {}
-    if run_rfe:
-        if not _supports_classification_rfe(model_type):
-            print(f"⚠ RFE requested but {model_type.upper()} does not support automatic feature importance ranking.")
-            print("  Skipping RFE. To use RFE with this model, consider: xgboost, lgbm, random_forest, logistic, etc.")
-        else:
-            print("⚙Running RFE feature selection before pipeline training...")
-            Xc, selected_features, rfe_min_feat, rfe_max_feat, rfe_target_n = _apply_classification_rfe(
-                Xc,
-                y_fit,
-                estimator=estimator,
-                rfe_step=rfe_step,
-                rfe_min_features=rfe_min_features,
-                max_features_cap=rfe_max_features,
-                random_state=random_state,
-                use_stability=rfe_use_stability,
-                manage_nan=impute_nan or "median",
-            )
-            rfe_metadata = {
-                "min_features": rfe_min_feat,
-                "max_features": rfe_max_feat,
-                "target_n": rfe_target_n,
-                "n_selected": len(selected_features),
-            }
-            print(f"RFE selected {Xc.shape[1]} features.")
+    effective_rfe = bool(run_rfe and _supports_classification_rfe(model_type))
+    if run_rfe and not effective_rfe:
+        print(f"RFE unsupported for {model_type}; skipping.")
+    if effective_rfe:
+        if rfe_use_stability:
+            raise ValueError("Stability RFE is not CV-safe yet; disable rfe_use_stability")
+        from sklearn.feature_selection import RFE
+        from sklearn.base import clone
+        n_total = Xc.shape[1]
+        rfe_min_feat = rfe_min_features if rfe_min_features is not None else min(10, n_total)
+        rfe_max_feat = rfe_max_features if rfe_max_features is not None else n_total
+        if not (1 <= rfe_min_feat <= rfe_max_feat <= n_total):
+            raise ValueError("Invalid RFE feature bounds")
+        rfe_target_n = max(rfe_min_feat, min(rfe_max_feat, int(n_total * 0.3)))
+        rfe_selector = RFE(clone(estimator), step=rfe_step, n_features_to_select=rfe_target_n)
+        rfe_metadata = {"min_features": rfe_min_feat, "max_features": rfe_max_feat, "target_n": rfe_target_n}
 
     # --- Build pipeline ---
     variance_threshold = 0.01
-    steps = [("variance", VarianceThreshold(variance_threshold))]
+    steps = []
+    if impute_nan in ("median", "mean"):
+        from sklearn.impute import SimpleImputer
+        steps.append(("imputer", SimpleImputer(strategy=impute_nan, keep_empty_features=True)))
+    steps.append(("variance", VarianceThreshold(variance_threshold)))
+    if effective_rfe:
+        steps.append(("rfe", rfe_selector))
     model_input_features = selected_features.copy()
     if _needs_scaling_classification(model_type):
         scaler = _select_scaler(Xc)
@@ -3259,6 +3252,9 @@ def train_qsar_classification(
     if variance_step is not None and hasattr(variance_step, "get_support"):
         variance_support = variance_step.get_support()
         selected_features = list(np.array(selected_features)[variance_support])
+    if effective_rfe:
+        rfe_support = fitted_pipeline.named_steps["rfe"].get_support()
+        selected_features = list(np.array(selected_features)[rfe_support])
 
     y_pred = fitted_model.predict(Xc)
     performance = {

@@ -635,13 +635,26 @@ class DataCleaner:
 
         # --- Optional PCA compression ---
         if pca_reduce:
-            train_pca = remove_multicollinearity_pca(
-                train, var_retained=pca_var_retained
-            )
-            test_pca = remove_multicollinearity_pca(test, var_retained=pca_var_retained)
+            # Fit PCA and its prerequisite imputation on TRAIN only.
+            # Fitting a separate PCA on TEST changes the feature basis and leaks
+            # information from the held-out set into its representation.
+            from sklearn.decomposition import PCA
+
+            train_medians = train.median(axis=0)
+            train_input = train.fillna(train_medians)
+            test_input = test.fillna(train_medians)
+            if train_input.isna().any().any() or test_input.isna().any().any():
+                raise ValueError("PCA requires non-empty, imputable training features")
+            pca = PCA(n_components=pca_var_retained, svd_solver="full")
+            train_values = pca.fit_transform(train_input)
+            test_values = pca.transform(test_input)
+            pc_cols = [f"PC{i + 1}" for i in range(train_values.shape[1])]
+            train = pd.DataFrame(train_values, index=train.index, columns=pc_cols)
+            test = pd.DataFrame(test_values, index=test.index, columns=pc_cols)
             self.results["pca_enabled"] = True
             self.results["pca_var_retained"] = pca_var_retained
-            train, test = train_pca, test_pca
+            self.results["pca_explained_variance_ratio"] = pca.explained_variance_ratio_.tolist()
+            self.results["pca_model"] = pca
         else:
             self.results["pca_enabled"] = False
 

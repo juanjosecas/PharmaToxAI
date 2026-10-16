@@ -159,3 +159,28 @@ def test_identical_seeds_yield_identical_predictions_and_cv_splits(regression_da
         for pair_a, pair_b in zip(cv_a.split(X), cv_b.split(X))
         for a, b in zip(pair_a, pair_b)
     )
+
+
+@pytest.mark.parametrize("search", ["grid", "random"])
+def test_single_metric_tuning_uses_valid_refit(search, monkeypatch, regression_data):
+    """Both sklearn search strategies must refit the best candidate."""
+    X, y = regression_data
+    monkeypatch.setattr(training, "_get_regression_param_grid", lambda _: {"alpha": [0.01, 0.1]})
+    result = training.train_qsar_regression(
+        X, y, model_type="lasso", tune=True, search=search, n_iter=2,
+        cv=3, impute_nan="median", n_jobs=1, random_state=17,
+    )
+    assert result["tuning"]["used"]
+    assert result["tuning"]["best_params"]["estimator__alpha"] in (0.01, 0.1)
+
+
+def test_multimetric_tuning_refits_requested_metric(monkeypatch, regression_data):
+    X, y = regression_data
+    monkeypatch.setattr(training, "_get_regression_param_grid", lambda _: {"alpha": [0.01, 0.1]})
+    result = training.train_qsar_regression(
+        X, y, model_type="lasso", tune=True, search="grid", cv=3,
+        scoring={"mae": "neg_mean_absolute_error", "r2": "r2"},
+        refit_metric="mae", impute_nan="median", n_jobs=1, random_state=17,
+    )
+    assert result["tuning"]["used"]
+    assert result["tuning"]["best_score"] is not None

@@ -2149,14 +2149,21 @@ def cross_validate_model(
 
     from sklearn.model_selection import KFold, StratifiedKFold, cross_validate
 
-    if manage_nan == "median":
-        X = X.fillna(X.median())
-    elif manage_nan == "mean":
-        X = X.fillna(X.mean())
-    elif manage_nan == "mode":
-        X = X.fillna(X.mode().iloc[0])
-    elif manage_nan is not None:
+    # Each CV clone fits its imputer on the training fold only.
+    # Never compute imputation statistics on the full CV dataset.
+    if manage_nan not in {"median", "mean", "mode", None}:
         raise ValueError(f"Invalid manage_nan option: {manage_nan}. Use 'mean', 'median', 'mode', or None.")
+    if manage_nan is not None:
+        from sklearn.pipeline import Pipeline
+        from sklearn.impute import SimpleImputer
+        from sklearn.base import clone
+
+        # A mode strategy corresponds to SimpleImputer's 'most_frequent'.
+        strategy = "most_frequent" if manage_nan == "mode" else manage_nan
+        model = Pipeline([
+            ("cv_imputer", SimpleImputer(strategy=strategy, keep_empty_features=True)),
+            ("cv_model", clone(model)),
+        ])
 
     # ========================================================================
     # NEW LOGIC: Handle test_size, train_size, stratify parameters

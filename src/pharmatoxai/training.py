@@ -1738,12 +1738,16 @@ def train_qsar_regression(
     # scoring / refit
     # ------------------------------------------------------------------
     if isinstance(scoring, dict):
-
+        if not scoring:
+            raise ValueError("scoring must not be an empty dictionary")
         if refit_metric is None:
-            refit_metric = list(scoring.keys())[0]
-
+            refit_metric = next(iter(scoring))
+        elif refit_metric not in scoring:
+            raise ValueError("refit_metric must be a key in scoring")
     else:
-        refit_metric = None
+        # A single scorer must use a boolean refit; None is invalid in
+        # both GridSearchCV and RandomizedSearchCV (sklearn >= 1.4).
+        refit_metric = True
 
     # ------------------------------------------------------------------
     # tuning

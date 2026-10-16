@@ -1910,6 +1910,8 @@ def train_qsar_regression(
             "best_params": getattr(model, "best_params_", None),
         },
         "performance": performance,
+        "performance_scope": "training_resubstitution",  # NOT external predictivity
+        "performance_warning": "In-sample metrics; use an untouched holdout or outer CV for generalization.",
     }
 
     return artifact
@@ -3383,6 +3385,8 @@ def train_qsar_classification(
             "best_params": getattr(pipe, "best_params_", None),
         },
         "performance": performance,
+        "performance_scope": "training_resubstitution",  # NOT external predictivity
+        "performance_warning": "In-sample metrics; use an untouched holdout or outer CV for generalization.",
         "label_encoder": le,
         "cv_summary": summary,
         "cv_details": cv_results,
@@ -4185,4 +4189,94 @@ def suggest_hyperparameters_from_cv(
         "score_threshold": float(score_threshold),
         "n_top_folds": int(np.sum(top_mask)),
         "recommendations": "\n".join(recommendations),
+    }
+
+
+def validate_qsar_external_cv(
+    estimator,
+    X,
+    y,
+    *,
+    cv=5,
+    groups=None,
+    scoring=None,
+    random_state=42,
+    n_jobs=1,
+    return_estimator=False,
+):
+    """Evaluate an entire QSAR modeling procedure using *outer* cross-validation.
+
+    IMPORTANT: Supply an unfitted sklearn estimator/Pipeline or GridSearchCV.
+    All descriptor selection, imputation, scaling, SMOTE and hyperparameter
+    search must be inside that estimator. Fitting any such operation on the
+    full dataset before this call introduces data leakage.
+
+    When estimator is GridSearchCV/RandomizedSearchCV, each outer training
+    fold independently performs its inner search (nested CV). With groups,
+    a group-aware outer splitter and, for nested searches, group-aware
+    inner splitting must be configured by the caller.
+
+    Guidance:
+        OECD QSAR Validation Guidance, Series on Testing and Assessment 69.
+        https://doi.org/10.1787/9789264085442-en
+        scikit-learn nested CV:
+        https://scikit-learn.org/stable/auto_examples/model_selection/plot_nested_cross_validation_iris.html
+
+    Returns the sklearn cross_validate dictionary plus fold indices and
+    summary statistics. Scores represent held-out outer-fold predictions,
+    not resubstitution performance.
+    """
+    from sklearn.base import clone
+    from sklearn.model_selection import KFold, StratifiedKFold, cross_validate
+    from sklearn.utils.multiclass import type_of_target
+
+    if not hasattr(estimator, "fit") or not hasattr(estimator, "get_params"):
+        raise TypeError("estimator must be an sklearn-compatible estimator")
+    if len(X) != len(y):
+        raise ValueError("X and y must have the same number of rows")
+    if isinstance(cv, int):
+        if cv < 2:
+            raise ValueError("cv must be at least 2")
+        if groups is not None:
+            from sklearn.model_selection import GroupKFold
+            cv = GroupKFold(n_splits=cv)
+        elif type_of_target(y) in {"binary", "multiclass"}:
+            cv = StratifiedKFold(n_splits=cv, shuffle=True, random_state=random_state)
+        else:
+            cv = KFold(n_splits=cv, shuffle=True, random_state=random_state)
+    elif not hasattr(cv, "split"):
+        raise TypeError("cv must be an integer or a cross-validation splitter")
+
+    folds = list(cv.split(X, y, groups))
+    if not folds:
+        raise ValueError("No validation folds generated")
+    if scoring is None:
+        scoring = (
+            "balanced_accuracy"
+            if type_of_target(y) in {"binary", "multiclass"}
+            else "neg_root_mean_squared_error"
+        )
+
+    # Passing explicit indices ensures the returned scores correspond to
+    # the exact recorded outer folds, even for random CV splitters.
+    result = cross_validate(
+        clone(estimator),
+        X,
+        y,
+        cv=folds,
+        scoring=scoring,
+        n_jobs=n_jobs,
+        return_estimator=return_estimator,
+        error_score="raise",
+    )
+    scores = {
+        k: {"mean": float(np.mean(v)), "std": float(np.std(v, ddof=1)) if len(v) > 1 else 0.0}
+        for k, v in result.items()
+        if k.startswith("test_")
+    }
+    return {
+        "cv_results": result,
+        "fold_indices": folds,
+        "summary": scores,
+        "evaluation_scope": "outer_cross_validation",
     }

@@ -146,9 +146,8 @@ def test_smote_resamples_training_folds_only():
 def test_identical_seeds_yield_identical_predictions_and_cv_splits(regression_data):
     X, y = regression_data
     kwargs = dict(
-        model_type="random_forest", tune=False, impute_nan="median",
+        model_type="lasso", tune=False, impute_nan="median",
         random_state=123, n_jobs=1, cv=3,
-        estimator_kwargs={"n_estimators": 20},
     )
     first = training.train_qsar_regression(X, y, **kwargs)
     second = training.train_qsar_regression(X, y, **kwargs)

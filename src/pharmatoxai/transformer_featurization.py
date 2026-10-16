@@ -1,6 +1,12 @@
 """Frozen molecular Transformer embeddings for tabular ML and sequence CNNs.
 
 Optional dependencies: torch, transformers, rdkit.
+Related implementations (architectural references; no code copied):
+- MolFeat pretrained encoders: https://github.com/datamol-io/molfeat
+- scikit-fingerprints sklearn featurizers: https://github.com/MLCIL/scikit-fingerprints
+- DeepChem molecular features: https://github.com/deepchem/deepchem
+- Hugging Face Transformers: https://github.com/huggingface/transformers
+- ChemBERTa model: https://huggingface.co/DeepChem/ChemBERTa-77M-MLM
 """
 from functools import lru_cache
 

@@ -1661,7 +1661,7 @@ def train_qsar_regression(
     model_input_features = selected_features.copy()
 
     if _needs_scaling_regression(model_type):
-        scaler = _select_scaler(Xc)
+        scaler = StandardScaler()  # Fixed choice; no whole-dataset kurtosis inspection before CV
         steps.append(("scaler", scaler))
     else:
         scaler = None
@@ -3157,14 +3157,15 @@ def train_qsar_classification(
         steps.append(("rfe", rfe_selector))
     model_input_features = selected_features.copy()
     if _needs_scaling_classification(model_type):
-        scaler = _select_scaler(Xc)
+        scaler = StandardScaler()  # Fixed choice; no whole-dataset kurtosis inspection before CV
         steps.append(("scaler", scaler))
     else:
         scaler = None
     steps.append(("classifier", estimator))
 
     if use_smote:
-        pipe = ImbPipeline([("smote", SMOTE(random_state=random_state))] + steps)
+        # Sampling must follow fold-fitted imputation, variance filtering and RFE.
+        pipe = ImbPipeline(steps[:-1] + [("smote", SMOTE(random_state=random_state)), steps[-1]])
     else:
         pipe = Pipeline(steps)
 

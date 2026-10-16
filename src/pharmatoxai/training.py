@@ -1585,14 +1585,8 @@ def train_qsar_regression(
     if yc.empty:
         raise ValueError("All target values are NaN.")
     
-    # Imputación de NaNs en features (opcional). Los modelos de boosting pueden manejar NaNs, pero otros no.
-    if impute_nan == "median":
-        Xc = Xc.fillna(Xc.median())
-    elif impute_nan == "mean":
-        Xc = Xc.fillna(Xc.mean())
-    elif impute_nan == "mode":
-        Xc = Xc.fillna(Xc.mode().iloc[0])
-    elif impute_nan is not None:
+    # Imputation must be fitted by the pipeline separately in every CV fold.
+    if impute_nan not in ("median", "mean", "mode", None):
         raise ValueError(f"Invalid impute_nan option: {impute_nan}. Use 'mean', 'median', 'mode', or None.")
 
     # ------------------------------------------------------------------
@@ -1624,26 +1618,46 @@ def train_qsar_regression(
 
     if run_rfe:
         if rfe_estimator is None:
-            raise ValueError("External RFE requires rfe_estimator")
+            raise ValueError("RFE requires rfe_estimator")
+        # RFE is constructed below as a pipeline step, never fitted on all
+        # samples before GridSearchCV (which would leak target information).
+        from sklearn.feature_selection import RFE
+        from sklearn.linear_model import Lasso, ElasticNet
+        from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
 
-        Xc, selected_features, min_features, max_features, target_n = (
-            _apply_regression_rfe(
-                Xc,
-                yc,
-                rfe_estimator=rfe_estimator,
-                rfe_step=rfe_step,
-                rfe_min_features=rfe_min_features,
-                max_features_cap=max_features_cap,
-                random_state=random_state,
-            )
-        )
+        rfe_estimators = {
+            "lasso": Lasso(alpha=0.01, random_state=random_state, max_iter=10000),
+            "stability_lasso": Lasso(alpha=0.01, random_state=random_state, max_iter=10000),
+            "elasticnet": ElasticNet(alpha=0.01, l1_ratio=0.5, random_state=random_state, max_iter=10000),
+            "rf": RandomForestRegressor(n_estimators=300, random_state=random_state, n_jobs=n_jobs),
+            "gbr": GradientBoostingRegressor(random_state=random_state),
+        }
+        if rfe_estimator not in rfe_estimators:
+            raise ValueError(f"Invalid rfe_estimator: {rfe_estimator}")
+        if rfe_estimator == "stability_lasso":
+            raise ValueError("stability_lasso RFE is not yet CV-safe; use rfe_estimator='lasso'")
+        n_total = Xc.shape[1]
+        min_features = rfe_min_features if rfe_min_features is not None else min(10, n_total)
+        max_features = max_features_cap if max_features_cap is not None else n_total
+        if not (1 <= min_features <= max_features <= n_total):
+            raise ValueError("Invalid RFE feature bounds")
+        target_n = max(min_features, min(max_features, int(n_total * 0.3)))
+        rfe_selector = RFE(rfe_estimators[rfe_estimator], n_features_to_select=target_n, step=rfe_step)
 
     # ------------------------------------------------------------------
     # pipeline de features
     # ------------------------------------------------------------------
     steps: list[tuple[str, object]] = []
+    if impute_nan is not None:
+        from sklearn.impute import SimpleImputer
+        steps.append(("imputer", SimpleImputer(
+            strategy="most_frequent" if impute_nan == "mode" else impute_nan,
+            keep_empty_features=True,
+        )))
     variance_threshold = 0.01
     steps.append(("variance", VarianceThreshold(threshold=variance_threshold)))
+    if run_rfe:
+        steps.append(("rfe", rfe_selector))
     model_input_features = selected_features.copy()
 
     if _needs_scaling_regression(model_type):
@@ -1785,6 +1799,9 @@ def train_qsar_regression(
     if variance_step is not None and hasattr(variance_step, "get_support"):
         variance_support = variance_step.get_support()
         selected_features = list(np.array(selected_features)[variance_support])
+    if run_rfe:
+        rfe_support = fitted_pipeline.named_steps["rfe"].get_support()
+        selected_features = list(np.array(selected_features)[rfe_support])
 
     # ------------------------------------------------------------------
     # Get final features used by model (after all transformations)

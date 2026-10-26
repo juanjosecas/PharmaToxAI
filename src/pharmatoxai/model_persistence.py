@@ -97,7 +97,13 @@ def save_model(
     if feature_generator is not None:
         # feature_generator is a list of strings or a single string that indicates the type of feature generator used
         if isinstance(feature_generator, str):
-            feature_generator = [feature_generator]
+     from pharmatoxai.gnn_models import GraphQSARRegressor
+    if isinstance(model, GraphQSARRegressor):
+        if compress or portable_package or output_format is not None:
+            raise ValueError("GNN checkpoint does not support compression, portable_package or ONNX")
+        import os
+        return model.save(os.path.join(output_path, model_name or model.model_type))
+           feature_generator = [feature_generator]
 
     if output_format is not None:
         output_format = str(output_format).lower().strip()

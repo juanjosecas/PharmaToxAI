@@ -222,7 +222,17 @@ def batch_predict(
         ...     aggregate='separate'
         ... )
         >>> for i, preds in enumerate(predictions_list):
-        ...     print(f"Batch {i}: {len(preds)} predictions")
+     from pathlib import Path
+    if (Path(model_path) / "gnn_config.json").is_file():
+        from pharmatoxai.gnn_models import GraphQSARRegressor
+        model = GraphQSARRegressor.load(model_path)
+        outputs = [model.predict(frame) for frame in X_list]
+        if aggregate == "separate":
+            return outputs
+        if aggregate == "concat":
+            return np.concatenate(outputs) if outputs else np.array([])
+        raise ValueError("aggregate must be concat or separate")
+       ...     print(f"Batch {i}: {len(preds)} predictions")
     """
     if not X_list:
         raise ValueError("X_list cannot be empty")

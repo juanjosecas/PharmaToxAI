@@ -135,7 +135,9 @@ class ScaffoldAwareQSAR:
                 raise ValueError("Probability prediction is unavailable")
             out = np.asarray(self.global_model_.predict_proba(X), dtype=float)
         else:
-            out = np.asarray(self.global_model_.predict(X)).copy()\n            if not self.is_classifier_:\n                out = out.astype(float)
+            out = np.asarray(self.global_model_.predict(X)).copy()
+            if not self.is_classifier_:
+                out = out.astype(float)
         for key in self.local_models_:
             indices = [i for i, route in enumerate(routes) if route[3] and route[1] == key]
             if not indices:

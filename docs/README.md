@@ -47,3 +47,7 @@ This directory contains the current user-facing documentation for PharmaToxAI.
 ## Getting Started
 
 For a compact end-to-end example and a module-level function index, start with the [API Reference](API_REFERENCE.md).
+
+## Scaffold-aware QSAR
+
+See [Scaffold-aware QSAR](scaffold_qsar.md) for local scaffold models, global fallback, handling of acyclic molecules, usage examples and OECD/ICH considerations.

@@ -98,3 +98,5 @@ Thumbs.db               # Windows metadata
 *.cuda                  # cuda intermediate artifacts
 *.ncu-rep               # Nsight Compute reports
 *.nsys-rep              # Nsight Systems reports
+.coverage
+*.xml

@@ -1544,15 +1544,7 @@ def train_qsar_regression(
     estimator_kwargs: dict | None = None,
     search_kwargs: dict | None = None,
 ):
-     if model_type in ("attentivefp", "dmpnn"):
-        from pharmatoxai.gnn_models import GraphQSARRegressor
-        if tune or run_rfe or target_transform is not None:
-            raise ValueError("GNN currently requires tune=False, run_rfe=False and target_transform=None")
-        model = GraphQSARRegressor(model_type=model_type, random_state=random_state,
-                                   **dict(estimator_kwargs or {}))
-        model.fit(X, y)
-        return {"model": model, "model_type": model_type, "task": "regression"}
-   """
+    """
     Wrapper único para regresión QSAR.
     RFE externo (estable), pipeline simple y target transform opcional o automático.
 
@@ -1562,6 +1554,16 @@ def train_qsar_regression(
         * sklearn Transformer (fitted o no)
         * "auto" → ejecuta analyze_target_transformations() para detectar la mejor
     """
+
+    if model_type in ("attentivefp", "dmpnn"):
+        from pharmatoxai.gnn_models import GraphQSARRegressor
+        if tune or run_rfe or target_transform is not None:
+            raise ValueError("GNN currently requires tune=False, run_rfe=False and target_transform=None")
+        model = GraphQSARRegressor(model_type=model_type, random_state=random_state,
+                                   **dict(estimator_kwargs or {}))
+        model.fit(X, y)
+        return {"model": model, "model_type": model_type, "task": "regression"}
+
 
     import numpy as np
     import pandas as pd

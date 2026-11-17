@@ -42,7 +42,6 @@ This directory contains the current user-facing documentation for PharmaToxAI.
 ### Additional Guides
 
 - **[Descriptor Pruning](DESCRIPTOR_PRUNING.md)**
-- **[Regularization Guide](REGULARIZATION_GUIDE.md)**
 
 ## Getting Started
 

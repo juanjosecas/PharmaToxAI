@@ -4,11 +4,12 @@ This test does not require pharmatoxai to be installed - it imports directly.
 """
 
 import sys
+from pathlib import Path
 import numpy as np
 import pandas as pdd
 
 # Add src to path
-sys.path.insert(0, '/home/juan/Documents/PharmaToxAI/src')
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from pharmatoxai.evaluation import suggest_descriptor_pruning
 

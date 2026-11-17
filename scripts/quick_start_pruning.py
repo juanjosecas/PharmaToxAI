@@ -7,7 +7,8 @@ This script shows the 3 ways to use the pruning function with your actual data s
 from __future__ import annotations
 
 import sys
-sys.path.insert(0, '/home/juan/Documents/PharmaToxAI/src')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from pharmatoxai.evaluation import (
     suggest_descriptor_pruning,

@@ -100,3 +100,6 @@ Thumbs.db               # Windows metadata
 *.nsys-rep              # Nsight Systems reports
 .coverage
 *.xml
+
+# Experimental datasets are not distributed without documented reuse rights
+notebooks/ChemBL/*.csv

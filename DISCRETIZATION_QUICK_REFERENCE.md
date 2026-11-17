@@ -201,7 +201,7 @@ Before using discretized data:
 
 ## 📚 Full Examples
 
-See `/home/juan/Documents/PharmaToxAI/examples/discretization_examples.py` for:
+See `examples/discretization_examples.py` for:
 
 - Binary classification examples
 - Multiclass classification examples

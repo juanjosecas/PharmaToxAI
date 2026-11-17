@@ -43,7 +43,7 @@ EXTRAS_REQUIRE["all"] = sorted(
 setup(
     name="pharmatoxai",
     version="0.4.0a1",
-    author="PharmaToxAI Contributors",
+    author="Juan José Casal",
     description="A modular QSAR, QSPR, ADMET, and toxicity modeling toolkit",
     long_description=read_readme(),
     long_description_content_type="text/markdown",

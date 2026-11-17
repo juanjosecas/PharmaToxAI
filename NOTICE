@@ -1,10 +1,14 @@
 PharmaToxAI
-Copyright 2025 Juan Casal
+Copyright 2025-2026 Juan José Casal
 
-This product includes software developed by the PharmaToxAI contributors.
+Original PharmaToxAI source code is provided under Apache License, Version 2.0.
+See LICENSE and CITATION.cff.
 
-For academic and scientific use, citation of PharmaToxAI is appreciated.
-Citation metadata is provided in CITATION.cff.
+Bundled Ketcher standalone version 3.12.0 is third-party software,
+copyright EPAM Systems and other respective contributors. Original Ketcher
+license and notice are retained in third_party/ketcher/. Notices for bundled
+JavaScript dependencies remain in their associated .LICENSE.txt files.
 
-This NOTICE is informational and does not modify the terms of the
-Apache License, Version 2.0.
+Models, training datasets and third-party assets are not automatically covered
+by the PharmaToxAI source-code license. Separate permission is required for
+redistribution when the relevant upstream terms do not already allow it.

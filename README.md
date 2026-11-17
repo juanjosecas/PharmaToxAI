@@ -345,14 +345,30 @@ and synchronizes the package and citation version metadata.
 
 ## Citation
 
-If you use PharmaToxAI in research, please cite the software using the repository citation metadata in `CITATION.cff`. GitHub will expose this metadata through its citation interface when the repository is public.
+Please cite PharmaToxAI using [CITATION.cff](CITATION.cff). The latest tagged
+version is 0.3.0; setup.py currently identifies a 0.4.0a1 development build.
 
-The current software version is recorded in `CITATION.cff` and synchronized by the release workflow.
+Casal, Juan José (2026). *PharmaToxAI: A Modular Framework for QSAR, QSPR,
+ADMET, and Toxicity Modeling* [Software].
+https://github.com/juanjosecas/PharmaToxAI
 
-Citation is requested for scholarly recognition and is not an additional condition of the software license.
+No Zenodo DOI has been assigned yet. Academic citation is requested for
+recognition; it is not an additional license requirement.
 
 ## License
 
-PharmaToxAI is licensed under the Apache License, Version 2.0.
+Original PharmaToxAI source code, scripts, and documentation are licensed
+under Apache License 2.0 (SPDX: `Apache-2.0`).
+Copyright 2025-2026 Juan José Casal. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-See `LICENSE` for the license terms and `NOTICE` for attribution notices.
+Bundled third-party components retain their original terms and attributions.
+Ketcher 3.12.0 is copyrighted by EPAM Systems and other contributors; see
+[third_party/ketcher/](third_party/ketcher/) and accompanying JavaScript notices.
+
+Model binaries and experimental datasets are excluded from the source-code
+license unless independently documented and licensed. See
+[DATA_PROVENANCE.md](DATA_PROVENANCE.md).
+
+The GPL-3.0 `smogn` library is not installed by default; the augmentation
+implementation includes a scikit-learn fallback. Open Babel is not part of
+the default Conda environment.

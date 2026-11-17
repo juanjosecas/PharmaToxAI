@@ -64,7 +64,7 @@ chembl_webresource_client>=0.10.9
 # ============================================
 # Optional augmentation & file-format engines
 # ============================================
-smogn>=0.1.2
+# smogn (GPL-3.0) is not installed by default; sklearn fallback is available
 
 # Web UI
 streamlit>=1.38

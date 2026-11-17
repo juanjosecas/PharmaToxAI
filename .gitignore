@@ -103,3 +103,9 @@ Thumbs.db               # Windows metadata
 
 # Experimental datasets are not distributed without documented reuse rights
 notebooks/ChemBL/*.csv
+
+# Local IDE/agent state and generated reports
+.idea/
+.claude/settings.local.json
+.Rhistory
+.codex

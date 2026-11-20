@@ -13,10 +13,10 @@ import pandas as pd
 from sklearn.feature_selection import VarianceThreshold
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
-    accuracy_score, average_precision_score, f1_score, hamming_loss,
+    make_scorer, accuracy_score, average_precision_score, f1_score, hamming_loss,
     jaccard_score, precision_score, recall_score, roc_auc_score,
 )
-from sklearn.model_selection import KFold, GridSearchCV, cross_validate
+from sklearn.model_selection import KFold, RandomizedSearchCV, cross_validate
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -172,15 +172,16 @@ def train_qsar_multilabel(
         "precision_micro": "precision_micro",
         "recall_micro": "recall_micro",
         "jaccard_samples": "jaccard_samples",
-        "hamming_loss": "neg_hamming_loss",
+        "hamming_loss": make_scorer(hamming_loss, greater_is_better=False),
     }
     if tune:
         grid = _get_classification_param_grid(model_type)
         if not grid:
             raise ValueError(f"No tuning grid available for {model_type}.")
-        pipe = GridSearchCV(
+        pipe = RandomizedSearchCV(
             pipe, {f"classifier__estimator__{key}": values for key, values in grid.items()},
-            scoring=scoring, cv=folds, n_jobs=n_jobs, refit=True, error_score="raise",
+            n_iter=20, random_state=random_state, scoring=scoring, cv=folds,
+            n_jobs=n_jobs, refit=True, error_score="raise",
         )
     pipe.fit(X, y.to_numpy())
     fitted = pipe.best_estimator_ if tune else pipe

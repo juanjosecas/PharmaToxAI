@@ -79,3 +79,42 @@ def test_threshold_and_metrics(data):
     assert np.isfinite(output["metrics"]["roc_auc_macro"])
     with pytest.raises(ValueError):
         evaluate_multilabel_model(model, X, y, threshold=1.1)
+
+
+def test_per_endpoint_thresholds_and_calibration(data):
+    from pharmatoxai.multilabel import optimize_multilabel_thresholds
+    X, y = data
+    train, val = np.arange(65), np.arange(65, 90)
+    model = train_qsar_multilabel(
+        X.iloc[train], y.iloc[train], model_type="logistic", cv=3
+    )["model"]
+    thresholds = optimize_multilabel_thresholds(
+        model, X.iloc[val], y.iloc[val], grid=[0.2, 0.5, 0.8]
+    )
+    assert list(thresholds.index) == list(y.columns)
+    assert set(thresholds).issubset({0.2, 0.5, 0.8})
+    out = evaluate_multilabel_model(
+        model, X.iloc[val], y.iloc[val], threshold=thresholds.to_numpy()
+    )
+    assert "mcc" in out["per_label"].columns
+    assert "specificity" in out["per_label"].columns
+    assert "brier_score" in out["per_label"].columns
+    assert np.isfinite(out["per_label"]["brier_score"]).all()
+    with pytest.raises(ValueError, match="threshold"):
+        evaluate_multilabel_model(model, X.iloc[val], y.iloc[val], threshold=[0.5])
+
+
+def test_grouped_cv_and_validation(data):
+    X, y = data
+    groups = pd.Series(np.repeat(np.arange(30), 3), index=X.index)
+    result = train_qsar_multilabel(
+        X, y, model_type="logistic", cv=3, groups=groups, n_jobs=1
+    )
+    assert result["training"]["cv_type"] == "GroupKFold"
+    assert len(result["cv_details"]["test_f1_micro"]) == 3
+    with pytest.raises(ValueError, match="distinct groups"):
+        train_qsar_multilabel(
+            X, y, model_type="logistic", cv=3, groups=pd.Series(["x"] * len(X), index=X.index)
+        )
+    with pytest.raises(ValueError, match="align"):
+        train_qsar_multilabel(X, y, model_type="logistic", groups=groups.iloc[::-1])

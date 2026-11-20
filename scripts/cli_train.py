@@ -27,7 +27,7 @@ from pharmatoxai.evaluation import (
     evaluate_regression_with_train,
 )
 from pharmatoxai.model_persistence import save_model
-from pharmatoxai.splitting import stratified_split, random_split
+from pharmatoxai.splitting import stratified_split, random_split, scaffold_split
 from pharmatoxai.training import train_qsar_classification, train_qsar_regression
 from pharmatoxai.multilabel import train_qsar_multilabel, evaluate_multilabel_model
 
@@ -111,16 +111,38 @@ def main() -> None:
         missing = set(args.target_cols) - set(df.columns)
         if missing:
             raise ValueError(f"Target columns not found: {sorted(missing)}")
-        X = df.select_dtypes(include=[np.number]).drop(columns=args.target_cols, errors="ignore")
+        X = df.select_dtypes(include=[np.number]).drop(
+            columns=args.target_cols + ([args.scaffold_col] if args.scaffold_col else []),
+            errors="ignore"
+        )
         if X.empty or set(X.columns).intersection(args.target_cols):
             raise ValueError("No valid numerical features, or targets included among features.")
         y = df[args.target_cols]
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=args.test_size, random_state=args.random_state
-        )
+        if args.scaffold_col:
+            if args.scaffold_col not in df.columns:
+                raise ValueError(f"Scaffold column missing: {args.scaffold_col}")
+            if df[args.scaffold_col].isna().any():
+                raise ValueError("Scaffold column contains missing values.")
+            train_idx, test_idx, _, _ = scaffold_split(
+                df, scaffold_col=args.scaffold_col,
+                test_size=args.test_size, random_state=args.random_state
+            )
+            if len(train_idx) == 0 or len(test_idx) == 0:
+                raise ValueError("Scaffold split yielded an empty training or test set.")
+            X_train, X_test = X.loc[train_idx], X.loc[test_idx]
+            y_train, y_test = y.loc[train_idx], y.loc[test_idx]
+            train_groups = df.loc[train_idx, args.scaffold_col]
+            if set(train_groups).intersection(df.loc[test_idx, args.scaffold_col]):
+                raise ValueError("Scaffold groups overlap between train and test.")
+        else:
+            X_train, X_test, y_train, y_test = train_test_split(
+                X, y, test_size=args.test_size, random_state=args.random_state
+            )
+            train_groups = None
         result = train_qsar_multilabel(
             X_train, y_train, model_type=args.model_type, cv=args.cv,
             tune=args.tune, random_state=args.random_state,
+            groups=train_groups, n_iter=args.n_iter,
         )
         model = result["model"]
         evaluation = evaluate_multilabel_model(model, X_test, y_test)
@@ -137,6 +159,8 @@ def main() -> None:
         _save_json({"task": args.task, "model_type": args.model_type,
                     "target_columns": args.target_cols, "feature_columns": list(X.columns),
                     "random_state": args.random_state, "cv": args.cv,
+                    "split": "scaffold" if args.scaffold_col else "random",
+                    "scaffold_col": args.scaffold_col,
                     "performance_scope": "untouched_holdout",
                     "tuning": result["tuning"]}, output_dir / "metadata.json")
         print(f"[train] Multilabel results written to {output_dir}")

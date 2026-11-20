@@ -34,7 +34,7 @@ etc., subject to installed optional dependencies). `OneVsRestClassifier`
 fits a separate binary estimator per endpoint. Feature preprocessing
 (imputation, variance filtering, and scaling when applicable) is nested in
 the sklearn pipeline and refitted inside every CV fold. Hyperparameter
-search is optional (`tune=True`, 20 random configurations from the existing
+search is optional (`tune=True`, n_iter random configurations (default 20) from the existing
 classification grid; selection default is micro-F1).
 
 Input constraints: at least two named target columns; complete 0/1 labels;
@@ -87,3 +87,61 @@ prefer a scaffold or externally curated split where possible; the
 default random split does not control chemical-series leakage.
 This implementation does not support partial labels, multilabel SMOTE,
 endpoint-specific probability calibration, or label-dependency modeling.
+
+## Scaffold-aware validation
+
+The CLI accepts a precomputed Bemis–Murcko scaffold column, uses the
+existing `scaffold_split` for the external holdout and `GroupKFold` over
+the training scaffolds. Identical scaffolds cannot occur in both partitions.
+All compounds require a nonmissing scaffold identifier.
+
+```bash
+python scripts/cli_train.py \
+  --input data/features.csv \
+  --task multilabel_classification \
+  --target-cols Ames DILI hERG \
+  --scaffold-col Scaffold_Bemis_Murcko \
+  --model-type logistic --cv 3 \
+  --output-dir models/multilabel_scaffold
+```
+
+From Python, pass an aligned `groups` vector to
+`train_qsar_multilabel(X_train, y_train, groups=scaffolds_train)`.
+If any group-aware training fold lacks a positive or negative class for
+an endpoint, the function fails with an explicit error: reduce folds or
+revise the grouping. GroupKFold does not attempt multilabel stratification;
+endpoint prevalence may differ across folds.
+
+## Endpoint thresholds
+
+Probabilities may require different decision thresholds for endpoints
+with different prevalences. Keep a separate **validation** partition,
+distinct from both the training data used to fit the classifier and the
+final test set:
+
+```python
+from pharmatoxai.multilabel import (
+    optimize_multilabel_thresholds,
+    evaluate_multilabel_model,
+)
+
+thresholds = optimize_multilabel_thresholds(
+    model, X_val, y_val, metric="f1"
+)
+test_result = evaluate_multilabel_model(
+    model, X_test, y_test, threshold=thresholds.to_numpy()
+)
+```
+
+The optimizer uses a fixed grid of 0.05–0.95 in increments of 0.05 by
+default, independently for each endpoint. It supports F1 or balanced
+accuracy, and refuses validation endpoints with only one observed class.
+Threshold selection on test data invalidates holdout inference.
+
+The per-label table additionally reports specificity, balanced accuracy,
+Matthews correlation coefficient (MCC), prevalence and Brier score.
+Balanced accuracy and ROC-AUC are undefined if the holdout contains a
+single class. Brier measures probabilistic error, but does not alone prove
+calibration; thresholds do not calibrate probabilities. For heavily
+imbalanced labels, average precision should be interpreted against the
+endpoint prevalence baseline.

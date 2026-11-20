@@ -97,6 +97,8 @@ _EXPORTS: Dict[str, str] = {
     "split_dataset": "pharmatoxai.splitting",
     "scaffold_overlap": "pharmatoxai.splitting",
     "tanimoto_distance": "pharmatoxai.splitting",
+    "train_qsar_multilabel": "pharmatoxai.multilabel",
+    "evaluate_multilabel_model": "pharmatoxai.multilabel",
     "train_model": "pharmatoxai.training",  # Legacy name, kept for backward compatibility
     "train_regression_model": "pharmatoxai.training",
     "train_qsar_model": "pharmatoxai.training",

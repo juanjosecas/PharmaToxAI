@@ -24,9 +24,9 @@ This directory contains the current user-facing documentation for PharmaToxAI.
 6. **[Training](training.md)** - Model training, tuning, CV, regularization, and ensembles
 7. **[Multilabel QSAR](multilabel.md)** - Multiple binary endpoints, CV and appropriate metrics
 8. **[Evaluation](evaluation.md)** - Regression/classification metrics, explainability, and applicability domain
-8. **[Inference](inference.md)** - Predictions from trained and saved models
-9. **[Model Persistence](model_persistence.md)** - Saving/loading experiments, portable packages, and ONNX export
-10. **[Regression Uncertainty](uncertainty.md)** - Conformal calibration and prediction intervals
+9. **[Inference](inference.md)** - Predictions from trained and saved models
+10. **[Model Persistence](model_persistence.md)** - Saving/loading experiments, portable packages, and ONNX export
+11. **[Regression Uncertainty](uncertainty.md)** - Conformal calibration and prediction intervals
 
 ### Chemistry, Analysis, and Utilities
 

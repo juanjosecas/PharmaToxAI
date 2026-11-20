@@ -15,6 +15,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.metrics import (
     make_scorer, accuracy_score, average_precision_score, f1_score, hamming_loss,
     jaccard_score, precision_score, recall_score, roc_auc_score,
+    matthews_corrcoef, balanced_accuracy_score, brier_score_loss,
 )
 from sklearn.model_selection import KFold, GroupKFold, RandomizedSearchCV, cross_validate
 from sklearn.multiclass import OneVsRestClassifier
@@ -50,9 +51,12 @@ def evaluate_multilabel_model(model, X, y, *, threshold=0.5):
     requires at least one positive. Undefined scores are excluded from macro
     means, and reported as NaN rather than misleading zeros.
     """
-    if not 0 <= threshold <= 1:
-        raise ValueError("threshold must be between 0 and 1")
     y = _validate_targets(y)
+    thresholds = np.asarray(threshold, dtype=float)
+    if thresholds.ndim > 1 or (thresholds.ndim == 1 and thresholds.size != y.shape[1]):
+        raise ValueError("threshold must be scalar or one value per label.")
+    if not np.isfinite(thresholds).all() or ((thresholds < 0) | (thresholds > 1)).any():
+        raise ValueError("threshold values must be finite and between 0 and 1.")
     names = list(y.columns)
     if hasattr(model, "target_columns_") and names != list(model.target_columns_):
         raise ValueError("Target column order differs from the fitted model.")
@@ -61,7 +65,7 @@ def evaluate_multilabel_model(model, X, y, *, threshold=0.5):
         proba = np.asarray(model.predict_proba(X), dtype=float)
         if proba.shape != true.shape:
             raise ValueError("predict_proba must return (n_samples, n_labels).")
-        pred = (proba >= threshold).astype(int)
+        pred = (proba >= thresholds).astype(int)
     else:
         proba = None
         pred = np.asarray(model.predict(X), dtype=int)
@@ -77,9 +81,17 @@ def evaluate_multilabel_model(model, X, y, *, threshold=0.5):
             "precision": float(precision_score(yt, yp, zero_division=0)),
             "recall": float(recall_score(yt, yp, zero_division=0)),
             "f1": float(f1_score(yt, yp, zero_division=0)),
+            "specificity": float(recall_score(1 - yt, 1 - yp, zero_division=0)),
+            "balanced_accuracy": (
+                float(balanced_accuracy_score(yt, yp)) if len(np.unique(yt)) == 2 else float("nan")
+            ),
+            "mcc": float(matthews_corrcoef(yt, yp)),
+            "prevalence": float(np.mean(yt)),
             "roc_auc": float("nan"), "average_precision": float("nan"),
+            "brier_score": float("nan"),
         }
         if proba is not None:
+            row["brier_score"] = float(brier_score_loss(yt, proba[:, i]))
             if len(np.unique(yt)) == 2:
                 row["roc_auc"] = float(roc_auc_score(yt, proba[:, i]))
             if yt.sum() > 0:
@@ -97,6 +109,7 @@ def evaluate_multilabel_model(model, X, y, *, threshold=0.5):
         "f1_macro": float(f1_score(true, pred, average="macro", zero_division=0)),
         "f1_samples": float(f1_score(true, pred, average="samples", zero_division=0)),
         "jaccard_samples": float(jaccard_score(true, pred, average="samples", zero_division=0)),
+        "label_cardinality": float(np.mean(true.sum(axis=1))),
         "roc_auc_macro": float("nan"),
         "average_precision_macro": float("nan"),
         "average_precision_micro": float("nan"),

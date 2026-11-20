@@ -241,3 +241,43 @@ def train_qsar_multilabel(
                      "training_time": time.perf_counter() - start,
                      "training_datetime": datetime.now().isoformat()},
     }
+
+
+def optimize_multilabel_thresholds(model, X_validation, y_validation, *, metric="f1", grid=None):
+    """Select endpoint thresholds on an independent validation set, never test.
+
+    Returns a Series ordered by target; pass its values into
+    evaluate_multilabel_model(..., threshold=thresholds.to_numpy()).
+    """
+    y = _validate_targets(y_validation)
+    if not hasattr(model, "predict_proba"):
+        raise ValueError("Model does not provide probabilities.")
+    if hasattr(model, "target_columns_") and list(y.columns) != list(model.target_columns_):
+        raise ValueError("Target column order differs from the fitted model.")
+    if metric not in ("f1", "balanced_accuracy"):
+        raise ValueError("metric must be 'f1' or 'balanced_accuracy'.")
+    grid = np.asarray(np.linspace(0.05, 0.95, 19) if grid is None else grid, dtype=float)
+    if (
+        grid.ndim != 1 or grid.size == 0 or not np.isfinite(grid).all()
+        or ((grid < 0) | (grid > 1)).any()
+    ):
+        raise ValueError("grid must be a nonempty vector of thresholds in [0, 1].")
+    probabilities = np.asarray(model.predict_proba(X_validation))
+    if probabilities.shape != y.shape:
+        raise ValueError("predict_proba shape mismatch.")
+    thresholds = {}
+    for i, label in enumerate(y.columns):
+        truth = y.iloc[:, i].to_numpy()
+        if np.unique(truth).size < 2:
+            raise ValueError(f"Validation endpoint {label!r} must contain both classes.")
+        values = []
+        for candidate in grid:
+            pred = (probabilities[:, i] >= candidate).astype(int)
+            if metric == "f1":
+                values.append(f1_score(truth, pred, zero_division=0))
+            else:
+                values.append(balanced_accuracy_score(truth, pred))
+        best = np.flatnonzero(np.isclose(values, max(values)))
+        ix = best[np.argmin(np.abs(grid[best] - 0.5))]
+        thresholds[label] = float(grid[ix])
+    return pd.Series(thresholds, name="threshold")

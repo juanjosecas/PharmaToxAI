@@ -16,7 +16,7 @@ from sklearn.metrics import (
     make_scorer, accuracy_score, average_precision_score, f1_score, hamming_loss,
     jaccard_score, precision_score, recall_score, roc_auc_score,
 )
-from sklearn.model_selection import KFold, RandomizedSearchCV, cross_validate
+from sklearn.model_selection import KFold, GroupKFold, RandomizedSearchCV, cross_validate
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -128,6 +128,8 @@ def train_qsar_multilabel(
     impute_nan: str | None = "median",
     variance_threshold: float = 0.0,
     regularization_strength: float | None = None,
+    groups=None,
+    n_iter: int = 20,
 ):
     """Train independent binary classifiers with fold-safe preprocessing.
 
@@ -146,6 +148,8 @@ def train_qsar_multilabel(
         raise ValueError("impute_nan must be 'median', 'mean', or None.")
     if scoring not in ("f1_micro", "f1_macro", "accuracy", "jaccard_samples"):
         raise ValueError("Unsupported multilabel scoring.")
+    if not isinstance(n_iter, int) or n_iter < 1:
+        raise ValueError("n_iter must be a positive integer.")
     if variance_threshold < 0:
         raise ValueError("variance_threshold must be non-negative.")
     # Each CV validation fold needs positives and negatives for meaningful per-label assessment.
@@ -164,7 +168,22 @@ def train_qsar_multilabel(
     # Independent endpoint estimation; labels can co-occur in each compound.
     steps.append(("classifier", OneVsRestClassifier(base, n_jobs=1)))
     pipe = Pipeline(steps)
-    folds = KFold(n_splits=cv, shuffle=True, random_state=random_state)
+    if groups is not None:
+        if not isinstance(groups, pd.Series):
+            groups = pd.Series(groups, index=X.index)
+        if not groups.index.equals(X.index) or groups.isna().any():
+            raise ValueError("groups must align with X and contain no missing values.")
+        if groups.nunique() < cv:
+            raise ValueError("At least cv distinct groups are required.")
+        folds = GroupKFold(n_splits=cv)
+    else:
+        folds = KFold(n_splits=cv, shuffle=True, random_state=random_state)
+    splits = list(folds.split(X, y, groups))
+    for number, (train_idx, _) in enumerate(splits, 1):
+        if (y.iloc[train_idx].nunique() < 2).any():
+            raise ValueError(
+                f"Fold {number}: training data lacks a class for at least one endpoint."
+            )
     score_map = {
         "f1_micro": "f1_micro",
         "f1_macro": "f1_macro",
@@ -180,14 +199,14 @@ def train_qsar_multilabel(
             raise ValueError(f"No tuning grid available for {model_type}.")
         pipe = RandomizedSearchCV(
             pipe, {f"classifier__estimator__{key}": values for key, values in grid.items()},
-            n_iter=20, random_state=random_state, scoring=scoring, cv=folds,
+            n_iter=n_iter, random_state=random_state, scoring=scoring, cv=splits,
             n_jobs=n_jobs, refit=True, error_score="raise",
         )
     pipe.fit(X, y.to_numpy())
     fitted = pipe.best_estimator_ if tune else pipe
     fitted.target_columns_ = list(y.columns)
     cv_details = cross_validate(
-        fitted, X, y.to_numpy(), cv=folds, scoring=score_map, n_jobs=n_jobs,
+        fitted, X, y.to_numpy(), cv=splits, scoring=score_map, n_jobs=n_jobs,
         return_train_score=True, error_score="raise",
     )
     cv_summary = pd.DataFrame({
@@ -205,7 +224,7 @@ def train_qsar_multilabel(
         "performance_warning": "Training performance is optimistic; use an untouched test set.",
         "tuning": {"used": tune, "best_params": pipe.best_params_ if tune else {},
                    "best_score": float(pipe.best_score_) if tune else None},
-        "training": {"cv": cv, "scoring": scoring, "random_state": random_state,
+        "training": {"cv": cv, "cv_type": type(folds).__name__, "scoring": scoring, "random_state": random_state,
                      "training_time": time.perf_counter() - start,
                      "training_datetime": datetime.now().isoformat()},
     }

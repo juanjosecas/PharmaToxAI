@@ -99,6 +99,7 @@ _EXPORTS: Dict[str, str] = {
     "tanimoto_distance": "pharmatoxai.splitting",
     "train_qsar_multilabel": "pharmatoxai.multilabel",
     "evaluate_multilabel_model": "pharmatoxai.multilabel",
+    "optimize_multilabel_thresholds": "pharmatoxai.multilabel",
     "train_model": "pharmatoxai.training",  # Legacy name, kept for backward compatibility
     "train_regression_model": "pharmatoxai.training",
     "train_qsar_model": "pharmatoxai.training",

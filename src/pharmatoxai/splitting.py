@@ -89,80 +89,132 @@ def stratified_split(df, target_col, test_size=0.2, n_bins=10, random_state=42):
 
 
 
+def scaffold_group_keys(
+    df: pd.DataFrame,
+    scaffold_col: str,
+    smiles_col: str | None = None,
+    *,
+    acyclic_similarity_threshold: float = 0.8,
+) -> pd.Series:
+    """Build leak-resistant groups for cyclic and acyclic molecules.
+
+    Cyclic molecules share a group when their Bemis-Murcko scaffolds match.
+    Ringless molecules are clustered by Morgan fingerprint Tanimoto similarity:
+    connected components at the specified threshold form indivisible groups.
+    All rows are retained. Unresolved scaffolds require valid SMILES.
+    The O(n_acyclic**2) similarity search is intended for moderate datasets.
+    """
+    if scaffold_col not in df.columns:
+        raise ValueError(f"Missing scaffold column: {scaffold_col}")
+    if not df.index.is_unique:
+        raise ValueError("scaffold_group_keys requires a unique DataFrame index.")
+    if not 0 < acyclic_similarity_threshold <= 1:
+        raise ValueError("acyclic_similarity_threshold must be in (0, 1].")
+
+    values = df[scaffold_col]
+    missing = values.isna() | values.astype("string").str.strip().fillna("").eq("")
+    if missing.any() and (smiles_col is None or smiles_col not in df.columns):
+        raise ValueError(
+            "Missing/empty Bemis-Murcko scaffolds require smiles_col; "
+            "acyclic compounds cannot be distinguished using an empty scaffold."
+        )
+
+    groups = pd.Series(index=df.index, dtype=object, name="scaffold_group")
+    valid = ~missing
+    groups.loc[valid] = "BM:" + values.loc[valid].astype(str)
+
+    if not missing.any():
+        return groups
+
+    from rdkit import Chem, DataStructs
+    from rdkit.Chem import rdFingerprintGenerator
+    from rdkit.Chem.Scaffolds import MurckoScaffold
+
+    acyclic_idx, acyclic_mols = [], []
+    for idx in df.index[missing]:
+        smiles = df.at[idx, smiles_col]
+        mol = Chem.MolFromSmiles(smiles) if isinstance(smiles, str) and smiles.strip() else None
+        if mol is None:
+            raise ValueError(f"Invalid or missing SMILES at index {idx!r}; cannot infer scaffold.")
+        computed = MurckoScaffold.MurckoScaffoldSmiles(mol=mol)
+        if computed:
+            # A missing precomputed scaffold for a cyclic molecule is recoverable.
+            groups.at[idx] = "BM:" + computed
+        else:
+            acyclic_idx.append(idx)
+            acyclic_mols.append(mol)
+
+    if acyclic_mols:
+        generator = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
+        fps = [generator.GetFingerprint(mol) for mol in acyclic_mols]
+        n = len(fps)
+        parent = list(range(n))
+
+        def root(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        # Connected components prevent above-threshold acyclic analogues
+        # from appearing on opposite sides of a split.
+        for i in range(n):
+            sims = DataStructs.BulkTanimotoSimilarity(fps[i], fps[:i])
+            for j, similarity in enumerate(sims):
+                if similarity >= acyclic_similarity_threshold:
+                    a, b = root(i), root(j)
+                    if a != b:
+                        parent[max(a, b)] = min(a, b)
+
+        for i, idx in enumerate(acyclic_idx):
+            groups.at[idx] = f"ACYCLIC:{acyclic_idx[root(i)]}"
+
+    return groups
+
+
 def scaffold_split(
     df: pd.DataFrame,
     scaffold_col: str,
     test_size: float = 0.2,
     random_state: int = 42,
+    *,
+    smiles_col: str | None = None,
+    acyclic_similarity_threshold: float = 0.8,
 ) -> Tuple[pd.Index, pd.Index, pd.DataFrame, pd.DataFrame]:
+    """Split complete data without Bemis-Murcko or acyclic analogue leakage.
+
+    Missing or empty scaffolds are recovered from smiles_col. Cyclic compounds
+    use their computed Murcko scaffold; acyclic compounds form fingerprint
+    similarity groups. No compound is silently removed. The test fraction
+    is approximate because no chemical group may be divided.
     """
-    Scaffold Splitting (Bemis-Murcko Standard).
+    if not 0 < test_size < 1:
+        raise ValueError("test_size must be in (0, 1).")
+    keys = scaffold_group_keys(
+        df, scaffold_col, smiles_col=smiles_col,
+        acyclic_similarity_threshold=acyclic_similarity_threshold,
+    )
+    scaffold_sets = [list(indices) for indices in keys.groupby(keys, sort=False).groups.values()]
+    if len(scaffold_sets) < 2:
+        raise ValueError("At least two independent scaffold/acyclic groups are required.")
 
-    Agrupa moléculas por su núcleo central (scaffold estándar) y asigna todos
-    los compuestos con el mismo scaffold al mismo set. El scaffold estándar
-    se basa en el anillo y los enlaces entre anillos, preservando heteroátomos.
-
-    Garantiza que no hay "leakage" de información entre train y test a nivel
-    de núcleo químico. Es el split más riguroso: simula el escenario real de
-    descubrir una nueva familia química (Lead Discovery).
-
-    El algoritmo:
-    1. Agrupa índices de moléculas por scaffold.
-    2. Ordena clusters por tamaño (descendente) para empaque greedy.
-    3. Asigna clusters completos a train hasta llenar el quota de test.
-
-    Args:
-        df: DataFrame con los datos.
-        scaffold_col: Nombre de la columna precomputada con scaffolds Bemis-Murcko.
-        test_size: Fracción del dataset destinada a test (default: 0.2).
-        random_state: Semilla para reproducibilidad (default: 42).
-
-    Returns:
-        train_idx, test_idx, train_df, test_df
-
-    Raises:
-        ValueError: Si scaffold_col contiene todos None/NaN o está vacía.
-
-    Note:
-        Si un modelo falla en este split, no significa que sea "malo".
-        Solo indica que el modelo no puede hacer scaffold hopping
-        (generalizar a nuevas familias químicas no vistas en training).
-
-    Example:
-        train_idx, test_idx, train_df, test_df = scaffold_split(
-            df, scaffold_col='Scaffold_Bemis_Murcko', test_size=0.2
-        )
-    """
-
-    df = df.copy()
-    df = df.dropna(subset=[scaffold_col])
-
-    if df.empty:
-        raise ValueError("DataFrame vacío luego de filtrar scaffolds.")
-
-    # Agrupar índices por scaffold
-    scaffolds = {key: list(labels) for key, labels in df.groupby(scaffold_col).groups.items()}
-
-    scaffold_sets = list(scaffolds.values())
-
-    # Shuffle reproducible
     rng = np.random.RandomState(random_state)
     rng.shuffle(scaffold_sets)
-
-    # Ordenar por tamaño descendente (greedy packing)
     scaffold_sets.sort(key=len, reverse=True)
 
-    train_indices = []
-    test_indices = []
-
+    train_indices, test_indices = [], []
     n_train_target = int(len(df) * (1 - test_size))
-
-    for s_set in scaffold_sets:
-        if len(train_indices) + len(s_set) <= n_train_target:
-            train_indices.extend(s_set)
+    for group in scaffold_sets:
+        if len(train_indices) + len(group) <= n_train_target:
+            train_indices.extend(group)
         else:
-            test_indices.extend(s_set)
+            test_indices.extend(group)
 
+    if not train_indices or not test_indices:
+        raise ValueError(
+            "Scaffold groups cannot form nonempty train/test partitions; "
+            "revise test_size or review the dominant group."
+        )
     return _get_return_values(df, train_indices, test_indices)
 
 

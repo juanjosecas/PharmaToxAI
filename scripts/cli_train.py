@@ -29,6 +29,7 @@ from pharmatoxai.evaluation import (
 from pharmatoxai.model_persistence import save_model
 from pharmatoxai.splitting import stratified_split, random_split
 from pharmatoxai.training import train_qsar_classification, train_qsar_regression
+from pharmatoxai.multilabel import train_qsar_multilabel, evaluate_multilabel_model
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,10 +37,11 @@ def build_parser() -> argparse.ArgumentParser:
         description="Entrenar modelos QSAR con features precomputadas."
     )
     parser.add_argument("--input", required=True, help="Archivo con features.")
-    parser.add_argument("--target-col", required=True, help="Columna objetivo.")
+    parser.add_argument("--target-col", help="Columna objetivo para regresión/clasificación.")
+    parser.add_argument("--target-cols", nargs="+", help="Columnas binarias objetivo para multilabel.")
     parser.add_argument(
         "--task",
-        choices=["regression", "classification"],
+        choices=["regression", "classification", "multilabel_classification"],
         default="regression",
         help="Tipo de tarea.",
     )
@@ -101,6 +103,47 @@ def main() -> None:
     df = load_data(args.input)
     validate_dataframe(df)
 
+    if args.task == "multilabel_classification":
+        if not args.target_cols or len(args.target_cols) < 2:
+            parser.error("--target-cols needs at least two target names for multilabel.")
+        if len(set(args.target_cols)) != len(args.target_cols):
+            parser.error("--target-cols contains duplicates.")
+        missing = set(args.target_cols) - set(df.columns)
+        if missing:
+            raise ValueError(f"Target columns not found: {sorted(missing)}")
+        X = df.select_dtypes(include=[np.number]).drop(columns=args.target_cols, errors="ignore")
+        if X.empty or set(X.columns).intersection(args.target_cols):
+            raise ValueError("No valid numerical features, or targets included among features.")
+        y = df[args.target_cols]
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=args.test_size, random_state=args.random_state
+        )
+        result = train_qsar_multilabel(
+            X_train, y_train, model_type=args.model_type, cv=args.cv,
+            tune=args.tune, random_state=args.random_state,
+        )
+        model = result["model"]
+        evaluation = evaluate_multilabel_model(model, X_test, y_test)
+        output_dir = Path(args.output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        import joblib
+        joblib.dump(model, output_dir / "trained_model.joblib")
+        _save_json(evaluation["metrics"], output_dir / "metrics.json")
+        evaluation["per_label"].to_csv(output_dir / "metrics_per_label.csv")
+        evaluation["predictions"].to_csv(output_dir / "predictions.csv")
+        if evaluation["probabilities"] is not None:
+            evaluation["probabilities"].to_csv(output_dir / "probabilities.csv")
+        result["cv_summary"].to_csv(output_dir / "cv_summary.csv", index=False)
+        _save_json({"task": args.task, "model_type": args.model_type,
+                    "target_columns": args.target_cols, "feature_columns": list(X.columns),
+                    "random_state": args.random_state, "cv": args.cv,
+                    "performance_scope": "untouched_holdout",
+                    "tuning": result["tuning"]}, output_dir / "metadata.json")
+        print(f"[train] Multilabel results written to {output_dir}")
+        return
+
+    if not args.target_col:
+        parser.error("--target-col is required for regression/classification.")
     if args.target_col not in df.columns:
         raise ValueError(f"Target no encontrado: {args.target_col}")
 

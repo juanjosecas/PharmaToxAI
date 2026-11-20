@@ -121,9 +121,24 @@ Each unique scaffold is treated as an atomic unit—all molecules with the same 
 - `train_idx`, `test_idx`, `train_df`, `test_df`
 
 **Important:**
-- Scaffolds must be precomputed and stored in `scaffold_col`
-- Use RDKit's Bemis-Murcko scaffold generation
-- Actual split size may differ from `test_size` due to scaffold grouping
+- Supply `scaffold_col` with precomputed Bemis–Murcko SMILES.
+- If that column contains null/empty scaffolds, supply `smiles_col` as well.
+  Valid cyclic compounds with missing scaffolds are recovered from SMILES.
+- Ringless molecules genuinely have empty Bemis–Murcko scaffolds. They are
+  retained and grouped into connected components using radius-2 Morgan
+  fingerprint Tanimoto similarity (default threshold 0.8). Any pair exceeding
+  the threshold must remain in the same partition. This is a **methodological
+  choice**, not a specific OECD/ICH rule.
+- The acyclic similarity grouping takes O(n²) comparisons in the number of
+  ringless molecules; connected components may become large through transitive
+  links. If all compounds belong to one group, a valid scaffold split is
+  impossible and the function raises an error.
+- Missing/invalid SMILES for unresolved scaffolds produce an explicit error.
+  The function never silently drops molecules.
+- Test size is approximate because a chemical group cannot be divided.
+- A scaffold-disjoint partition is not a substitute for applicability-domain
+  assessment or an independent external evaluation. OECD/ICH do not prescribe
+  this specific split algorithm.
 
 **Example:**
 ```python
@@ -139,20 +154,20 @@ def get_scaffold(smiles):
     return MurckoScaffold.MurckoScaffoldSmiles(mol=mol)
 
 df['Scaffold'] = df['SMILES'].apply(get_scaffold)
-df = df.dropna(subset=['Scaffold'])
 
 # Scaffold split
 train_idx, test_idx, train_df, test_df = scaffold_split(
     df,
     scaffold_col='Scaffold',
+    smiles_col='SMILES',
     test_size=0.2
 )
 
 # Check scaffold overlap (should be zero)
-train_scaffolds = set(train_df['Scaffold'])
-test_scaffolds = set(test_df['Scaffold'])
-overlap = train_scaffolds & test_scaffolds
-print(f"Scaffold overlap: {len(overlap)}")  # Should be 0
+from pharmatoxai.splitting import scaffold_group_keys
+groups = scaffold_group_keys(df, 'Scaffold', smiles_col='SMILES')
+overlap = set(groups.loc[train_idx]) & set(groups.loc[test_idx])
+print(f"Chemical grouping overlap: {len(overlap)}")  # 0
 ```
 
 ### `random_split()`

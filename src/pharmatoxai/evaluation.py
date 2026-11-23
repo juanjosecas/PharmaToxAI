@@ -707,7 +707,7 @@ def applicability_domain_flags(
     """
     T2 = hotelling_T2(Z_train, Z_test)
     MD2 = mahalanobis2_robust(Z_train, Z_test, mcd=mcd, random_state=random_state)
-    KNN = knn_mean_distance(Z_train, Z_test, k=k)
+    KNN = knn_mean_distance(Z_train, Z_test, k=min(k, len(Z_train) - 1))
 
     return pd.DataFrame(
         {

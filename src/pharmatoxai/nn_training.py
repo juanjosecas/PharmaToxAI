@@ -332,6 +332,66 @@ def _amp_tools():
     return torch.cuda.amp.autocast, torch.cuda.amp.GradScaler
 
 
+def _prepare_nn_internal_validation(X_arr, y_arr, *, manage_nan, val_split, random_state, stratify):
+    """Fit imputation and scaling on the internal training subset only."""
+    from sklearn.model_selection import train_test_split
+    from sklearn.preprocessing import StandardScaler
+
+    # Dropping invalid rows does not estimate statistics from validation data.
+    if manage_nan == "drop":
+        X_arr, nan_info = handle_nn_feature_nans(
+            X_arr, manage_nan="drop", return_info=True
+        )
+        if "row_mask" in nan_info:
+            y_arr = y_arr[nan_info["row_mask"]]
+    else:
+        X_arr = _as_numeric_feature_array(X_arr)
+        nan_info = {
+            "n_missing_values": int(np.isnan(X_arr).sum()),
+            "n_rows_dropped": 0,
+            "fill_values": None,
+        }
+
+    if val_split and val_split > 0:
+        indices_train, indices_val = train_test_split(
+            np.arange(len(y_arr)), test_size=float(val_split),
+            random_state=int(random_state), shuffle=True,
+            stratify=y_arr if stratify else None,
+        )
+    else:
+        indices_train = np.arange(len(y_arr))
+        indices_val = None
+
+    X_train, train_info = handle_nn_feature_nans(
+        X_arr[indices_train], manage_nan=manage_nan, return_info=True
+    )
+    fill_values = train_info.get("fill_values")
+    if fill_values is None and manage_nan in {"median", "mean", "zero"}:
+        fill_values = _nan_fill_values(X_arr[indices_train], manage_nan)
+    nan_info["fill_values"] = fill_values
+
+    if indices_val is not None:
+        X_val = handle_nn_feature_nans(
+            X_arr[indices_val], manage_nan=manage_nan,
+            fill_values=fill_values,
+        )
+    else:
+        X_val = None
+
+    scaler = StandardScaler().fit(X_train)
+    X_train_scaled = scaler.transform(X_train)
+    X_val_scaled = scaler.transform(X_val) if X_val is not None else None
+    X_all = handle_nn_feature_nans(
+        X_arr, manage_nan=manage_nan, fill_values=fill_values
+    )
+    X_all_scaled = scaler.transform(X_all)
+    return (
+        X_train_scaled, y_arr[indices_train], X_val_scaled,
+        y_arr[indices_val] if indices_val is not None else None,
+        X_all_scaled, y_arr, scaler, nan_info,
+    )
+
+
 # =====================================================================
 # High-level training functions (analogous to training.py)
 # =====================================================================
@@ -412,35 +472,27 @@ def train_nn_regression(
     X_arr = X_arr[mask]
     y_arr = y_arr[mask]
     
-    # Handle NaNs in X
-    X_arr, nan_info = handle_nn_feature_nans(
-        X_arr, manage_nan=manage_nan, allow_drop=True, return_info=True
+    (X_train_scaled, y_train_internal, X_val_scaled, y_val_internal,
+     X_scaled, y_arr, scaler, nan_info) = _prepare_nn_internal_validation(
+        X_arr, y_arr, manage_nan=manage_nan, val_split=val_split,
+        random_state=random_state, stratify=False,
     )
-    if manage_nan == "drop" and "row_mask" in nan_info:
-        y_arr = y_arr[nan_info["row_mask"]]
-    
-    n_samples, n_features = X_arr.shape
-    
-    # Scale features
-    scaler = StandardScaler()
-    X_scaled = scaler.fit_transform(X_arr)
-    
-    # Create model if not provided
+    n_samples, n_features = X_scaled.shape
+
     if model is None:
         from pharmatoxai.nn_models import create_mlp_regressor
         model = create_mlp_regressor(
-            input_dim=n_features,
-            hidden_layers=hidden_layers,
-            dropout=dropout,
-            use_batch_norm=use_batch_norm,
+            input_dim=n_features, hidden_layers=hidden_layers,
+            dropout=dropout, use_batch_norm=use_batch_norm,
         )
-    
-    # Prepare data loaders
+
     train_loader, val_loader = prepare_data_loaders(
-        X_scaled, y_arr, batch_size=batch_size, val_split=val_split,
+        X_train_scaled, y_train_internal,
+        X_val=X_val_scaled, y_val=y_val_internal,
+        batch_size=batch_size, val_split=0,
         random_state=random_state, stratify=False,
     )
-    
+
     # Train model
     trained_model, history = _train_nn_regressor_loop(
         model=model, train_loader=train_loader, val_loader=val_loader,
@@ -594,21 +646,14 @@ def train_nn_classification(
         class_mapping = {i: i for i in np.unique(y_arr)}
         le = None
     
-    # Handle NaNs in X
-    X_arr, nan_info = handle_nn_feature_nans(
-        X_arr, manage_nan=manage_nan, allow_drop=True, return_info=True
+    (X_train_scaled, y_train_internal, X_val_scaled, y_val_internal,
+     X_scaled, y_arr, scaler, nan_info) = _prepare_nn_internal_validation(
+        X_arr, y_arr, manage_nan=manage_nan, val_split=val_split,
+        random_state=random_state, stratify=True,
     )
-    if manage_nan == "drop" and "row_mask" in nan_info:
-        y_arr = y_arr[nan_info["row_mask"]]
-    
-    n_samples, n_features = X_arr.shape
+    n_samples, n_features = X_scaled.shape
     n_classes = len(np.unique(y_arr))
-    
-    # Scale features
-    scaler = StandardScaler()
-    X_scaled = scaler.fit_transform(X_arr)
-    
-    # Create model if not provided
+
     if model is None:
         from pharmatoxai.nn_models import create_mlp_classifier
         model = create_mlp_classifier(
@@ -616,13 +661,14 @@ def train_nn_classification(
             hidden_layers=hidden_layers, dropout=dropout,
             use_batch_norm=use_batch_norm,
         )
-    
-    # Prepare data loaders
+
     train_loader, val_loader = prepare_data_loaders(
-        X_scaled, y_arr, batch_size=batch_size, val_split=val_split,
+        X_train_scaled, y_train_internal,
+        X_val=X_val_scaled, y_val=y_val_internal,
+        batch_size=batch_size, val_split=0,
         random_state=random_state, stratify=True,
     )
-    
+
     # Train model
     trained_model, history = _train_nn_classifier_loop(
         model=model, train_loader=train_loader, val_loader=val_loader,

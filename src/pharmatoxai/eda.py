@@ -379,7 +379,7 @@ def run_pca(
     pca_df = pd.DataFrame(Z, index=indices, columns=cols)
 
     explained_variance = pca.explained_variance_ratio_
-    eigenvalues = pca.singular_values_
+    eigenvalues = pca.explained_variance_
 
     return pca_df, explained_variance, eigenvalues
 

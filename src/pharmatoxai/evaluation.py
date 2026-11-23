@@ -672,11 +672,11 @@ def calibrate_ad_thresholds(
     # Leave-one-out calibration: a training point must not be its own neighbor.
     if len(Z_train) < 2:
         raise ValueError("At least two training observations are required for kNN AD calibration.")
-    from sklearn.metrics import pairwise_distances
-    pairwise = pairwise_distances(Z_train, metric="euclidean")
-    np.fill_diagonal(pairwise, np.inf)
     k_eff = min(k, len(Z_train) - 1)
-    KNN = np.partition(pairwise, kth=k_eff - 1, axis=1)[:, :k_eff].mean(axis=1)
+    nn = NearestNeighbors(n_neighbors=k_eff, metric="euclidean").fit(Z_train)
+    # X=None explicitly excludes each query's own training index.
+    distances, _ = nn.kneighbors(X=None, n_neighbors=k_eff)
+    KNN = distances.mean(axis=1)
 
     return {
         "T2_emp": float(np.quantile(T2, alpha)),

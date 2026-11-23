@@ -669,7 +669,14 @@ def calibrate_ad_thresholds(
 
     T2 = hotelling_T2(Z_train, Z_train)
     MD2 = mahalanobis2_robust(Z_train, Z_train, mcd=mcd, random_state=random_state)
-    KNN = knn_mean_distance(Z_train, Z_train, k=k)
+    # Leave-one-out calibration: a training point must not be its own neighbor.
+    if len(Z_train) < 2:
+        raise ValueError("At least two training observations are required for kNN AD calibration.")
+    from sklearn.metrics import pairwise_distances
+    pairwise = pairwise_distances(Z_train, metric="euclidean")
+    np.fill_diagonal(pairwise, np.inf)
+    k_eff = min(k, len(Z_train) - 1)
+    KNN = np.partition(pairwise, kth=k_eff - 1, axis=1)[:, :k_eff].mean(axis=1)
 
     return {
         "T2_emp": float(np.quantile(T2, alpha)),

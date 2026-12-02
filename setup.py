@@ -33,6 +33,7 @@ EXTRAS_REQUIRE = {
         "scienceplots>=0.1.2",
     ],
     "test": ["pytest>=8.0"],
+    "pyg": ["torch-geometric>=2.5"],
     "deepchem": ["deepchem==2.8.0"],
 }
 EXTRAS_REQUIRE["all"] = sorted(

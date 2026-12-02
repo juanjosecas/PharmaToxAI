@@ -13,13 +13,13 @@ result = train_nn_regression(
 The default remains MSE. The optional objective adds a triplet hinge ranking
 penalty with activity-dependent margin to MSE. Thresholds are in the original
 target units and must be chosen for each endpoint. The current implementation
-uses only activity labels, not molecular similarity: it is an activity-aware
-baseline inspired by ACA, not a reproduction of structurally gated ACANet.
+uses only activity labels by default; optional structural gating is described below.
+This is an ACA-inspired variant, not an exact reproduction of ACANet.
 See https://www.nature.com/articles/s41467-026-75713-2.
 
 Use curated, comparable, uncensored endpoints. Keep test data outside training
 and hyperparameter selection. Internal validation is random; scaffold-aware
-internal validation and structural triplet mining are future work.
+internal validation and MMP-based mining are future work.
 Returned aggregate performance is not external test performance.
 
 History includes triplet count, empty batches, regression loss and ranking loss.
@@ -30,3 +30,23 @@ No new dependency is required beyond the existing PyTorch backend.
 Compare with loss="mse" on identical splits and seeds; evaluate global RMSE,
 cliff RMSE and pairwise delta errors using existing activity-cliff evaluation.
 No predictive improvement is assumed.
+
+
+## Structural gating
+
+```python
+result = train_nn_regression(
+    X_train, y_train, loss="aca", smiles=smiles_train,
+    aca_config={"alpha": 0.1, "lower": 0.2, "upper": 1.0,
+                "similarity_threshold": 0.8, "radius": 2,
+                "n_bits": 2048, "use_chirality": True},
+    random_state=42,
+)
+```
+
+Both anchor-positive and anchor-negative pairs must satisfy the Tanimoto
+threshold. Fingerprints are unscaled and used only for training triplet
+selection. SMILES must align positionally with X and y. Fingerprints are
+generated for the internal training subset and travel with shuffled batches.
+Random batches may contain few eligible triplets; inspect the history.
+This gate is a deliberate variant, not the original ACANet structural gate.

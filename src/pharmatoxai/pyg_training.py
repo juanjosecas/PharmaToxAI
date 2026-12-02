@@ -48,6 +48,8 @@ class PyGRegressor(RegressorMixin, BaseEstimator):
             raise ValueError("Positive epochs, batch size and layers required")
         if isinstance(X, pd.DataFrame) and isinstance(y, pd.Series) and not X.index.equals(y.index):
             raise ValueError("X and y indices differ")
+        for name in ('ad_thresholds_', 'ad_artifacts_'):
+            self.__dict__.pop(name, None)
         set_seed(self.random_state)
         graphs = self._graphs(X)
         y = np.asarray(y, dtype=float).reshape(-1)
@@ -88,6 +90,7 @@ class PyGRegressor(RegressorMixin, BaseEstimator):
                 opt.step()
                 total += float(loss.detach()) * batch.num_graphs
             self.history_.append({"epoch": epoch+1, "loss": total/len(graphs), "triplets": triplets})
+        self.training_smiles_ = tuple(self._smiles(X))
         self.model_.cpu()
         self.model_.eval()
         self.feature_names_in_ = np.asarray([self.smiles_col], dtype=object)
@@ -119,6 +122,8 @@ class PyGRegressor(RegressorMixin, BaseEstimator):
 
     def fit_ad(self, X_train, **kwargs):
         from pharmatoxai.evaluation import applicability_domain
+        if tuple(self._smiles(X_train)) != self.training_smiles_:
+            raise ValueError('AD reference must match fitted training molecules in order')
         z = self.embedding_frame(X_train)
         _, self.ad_thresholds_, self.ad_artifacts_ = applicability_domain(z, z, **kwargs)
         return self
@@ -126,3 +131,54 @@ class PyGRegressor(RegressorMixin, BaseEstimator):
     def predict_ad(self, X):
         from pharmatoxai.evaluation import applicability_domain_from_artifacts
         return applicability_domain_from_artifacts(self.embedding_frame(X), self.ad_thresholds_, self.ad_artifacts_)
+
+
+    def explain_embeddings(self, X_train, X):
+        """Exact interventional SHAP for the linear head, not atom attribution."""
+        import shap
+        if tuple(self._smiles(X_train)) != self.training_smiles_:
+            raise ValueError("SHAP background must match fitted training molecules")
+        background = self.transform(X_train).mean(axis=0)
+        z = self.embedding_frame(X)
+        w = self.model_.head.weight.detach().cpu().numpy().reshape(-1)
+        b = float(self.model_.head.bias.detach().cpu().item())
+        return shap.Explanation(values=(z.to_numpy()-background)*w,
+                                base_values=np.full(len(z), b+background@w),
+                                data=z.to_numpy(), feature_names=list(z.columns))
+
+    def explain_atoms(self, smiles, steps=32):
+        """Integrated gradients of atom and directed bond features; zero baseline."""
+        import torch
+        from torch_geometric.data import Batch
+        from rdkit import Chem
+        if steps < 1:
+            raise ValueError("steps must be positive")
+        data = Batch.from_data_list(self._graphs([smiles]))
+        self.model_.eval()
+        x, e = data.x.detach(), data.edge_attr.detach()
+        gx, ge = torch.zeros_like(x), torch.zeros_like(e)
+        with torch.enable_grad():
+            for t in torch.linspace(0, 1, steps+1):
+                data.x = (x*t).requires_grad_()
+                data.edge_attr = (e*t).requires_grad_()
+                p = self.model_(data).sum()
+                dx, de = torch.autograd.grad(p, (data.x, data.edge_attr), allow_unused=True)
+                weight = 0.5 if t.item() in (0., 1.) else 1.
+                if dx is not None:
+                    gx += weight*dx
+                if de is not None:
+                    ge += weight*de
+        atom = (x*gx/steps).sum(1).detach().numpy()
+        directed = (e*ge/steps).sum(1).detach().numpy()
+        data.x, data.edge_attr = torch.zeros_like(x), torch.zeros_like(e)
+        with torch.no_grad():
+            baseline = float(self.model_(data).item())
+        prediction = float(self.predict([smiles])[0])
+        mol = Chem.MolFromSmiles(smiles)
+        return {"atoms": pd.DataFrame({"atom_index": range(len(atom)),
+                                       "element": [a.GetSymbol() for a in mol.GetAtoms()],
+                                       "attribution": atom}),
+                "bonds": pd.DataFrame({"bond_index": range(len(directed)//2),
+                                       "attribution": directed.reshape(-1,2).sum(1)}),
+                "prediction": prediction, "baseline": baseline,
+                "completeness_error": prediction-baseline-float(atom.sum()+directed.sum())}

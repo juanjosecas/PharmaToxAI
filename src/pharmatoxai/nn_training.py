@@ -409,6 +409,14 @@ def _prepare_nn_internal_validation(X_arr, y_arr, *, manage_nan, val_split, rand
 # and training.train_qsar_classification() for consistency.
 
 
+def train_gnn_regression(X, y, **kwargs):
+    """Train native graph regression through the neural network API."""
+    from pharmatoxai.pyg_training import PyGRegressor
+    model = PyGRegressor(**kwargs).fit(X, y)
+    return {"model": model, "model_type": "pyg_gine", "task": "regression",
+            "history": pd.DataFrame(model.history_)}
+
+
 def train_nn_regression(
     X: Union[np.ndarray, pd.DataFrame],
     y: Union[np.ndarray, pd.Series],

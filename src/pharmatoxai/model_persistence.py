@@ -95,6 +95,17 @@ def save_model(
     supported = {"rdkit2d", "rdkit_full", "mordred", "padel", "morgan", "maccs"}
 
     from pharmatoxai.gnn_models import GraphQSARRegressor
+    from pharmatoxai.pyg_training import PyGRegressor
+    if isinstance(model, PyGRegressor):
+        if output_format is not None or scaler is not None or feature_generator is not None:
+            raise ValueError("PyG uses raw SMILES; external scaling, featurization and ONNX unsupported")
+        task_type = "regression"
+        if ad_thresholds is None:
+            ad_thresholds = getattr(model, "ad_thresholds_", None)
+        if ad_artifacts is None:
+            ad_artifacts = getattr(model, "ad_artifacts_", None)
+        feature_names = [model.smiles_col]
+        metadata = dict(metadata or {}, graph_schema="rdkit_onehot_v1", ad_space="gnn_embedding")
     if isinstance(model, GraphQSARRegressor):
         if compress or portable_package or output_format is not None:
             raise ValueError("GNN checkpoint does not support compression, portable_package or ONNX")

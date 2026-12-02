@@ -175,8 +175,12 @@ def create_mlp_regressor(
             layers.append(nn.Linear(prev_dim, 1))
             self.net = nn.Sequential(*layers)
 
-        def forward(self, x):
-            return self.net(x).squeeze(1)
+        def forward(self, x, return_embeddings=False):
+            if not return_embeddings:
+                return self.net(x).squeeze(1)
+            embedding = self.net[:-1](x)
+            prediction = self.net[-1](embedding).squeeze(1)
+            return prediction, embedding
 
     return MLPRegressor()
 

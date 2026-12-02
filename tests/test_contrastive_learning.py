@@ -53,3 +53,36 @@ def test_training_smoke():
                                  use_batch_norm=False, verbose=False)
     assert result["history"]["train_triplets"].sum() > 0
     assert result["training"]["loss"] == "aca"
+
+
+def test_structural_gate():
+    y = torch.tensor([0., 0.1, 2., 2.1])
+    z = torch.randn(4, 3, requires_grad=True)
+    fp = torch.tensor([[1, 1, 0], [1, 1, 0], [1, 1, 0], [0, 0, 1]])
+    total, _, _, count = activity_contrastive_loss(y, y, z, fingerprints=fp)
+    assert count == 2
+    total.backward()
+    assert torch.isfinite(z.grad).all()
+
+
+def test_morgan_fingerprints():
+    from pharmatoxai.contrastive_learning import morgan_fingerprints
+    fp = morgan_fingerprints(["CCO", "OCC", "c1ccccc1"])
+    assert fp.shape == (3, 2048)
+    assert (fp[0] == fp[1]).all()
+    with pytest.raises(ValueError):
+        morgan_fingerprints(["invalid"])
+
+
+def test_structural_training_smoke():
+    import numpy as np
+    from pharmatoxai.nn_training import train_nn_regression
+    x = np.random.default_rng(42).normal(size=(32, 4))
+    y = np.tile([0., 0.1, 2., 2.1], 8)
+    smiles = ["CCO", "CCCO", "CCCCO", "CCCCCO"] * 8
+    result = train_nn_regression(x, y, loss="aca", smiles=smiles,
+                                 aca_config={"similarity_threshold": 0.1},
+                                 epochs=2, batch_size=8, device="cpu",
+                                 use_amp=False, use_batch_norm=False, verbose=False)
+    assert result["history"]["train_triplets"].sum() > 0
+    assert result["training"]["aca_structural"]

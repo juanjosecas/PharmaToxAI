@@ -332,7 +332,7 @@ def _amp_tools():
     return torch.cuda.amp.autocast, torch.cuda.amp.GradScaler
 
 
-def _prepare_nn_internal_validation(X_arr, y_arr, *, manage_nan, val_split, random_state, stratify):
+def _prepare_nn_internal_validation(X_arr, y_arr, *, manage_nan, val_split, random_state, stratify, groups=None):
     """Fit imputation and scaling on the internal training subset only."""
     from sklearn.model_selection import train_test_split
     from sklearn.preprocessing import StandardScaler
@@ -344,6 +344,8 @@ def _prepare_nn_internal_validation(X_arr, y_arr, *, manage_nan, val_split, rand
         )
         if "row_mask" in nan_info:
             y_arr = y_arr[nan_info["row_mask"]]
+            if groups is not None:
+                groups = groups[nan_info["row_mask"]]
     else:
         X_arr = _as_numeric_feature_array(X_arr)
         nan_info = {
@@ -352,7 +354,12 @@ def _prepare_nn_internal_validation(X_arr, y_arr, *, manage_nan, val_split, rand
             "fill_values": None,
         }
 
-    if val_split and val_split > 0:
+    if groups is not None and val_split and val_split > 0:
+        from sklearn.model_selection import GroupShuffleSplit
+        indices_train, indices_val = next(GroupShuffleSplit(
+            n_splits=1, test_size=float(val_split), random_state=random_state
+        ).split(X_arr, y_arr, groups))
+    elif val_split and val_split > 0:
         indices_train, indices_val = train_test_split(
             np.arange(len(y_arr)), test_size=float(val_split),
             random_state=int(random_state), shuffle=True,
@@ -370,6 +377,7 @@ def _prepare_nn_internal_validation(X_arr, y_arr, *, manage_nan, val_split, rand
         fill_values = _nan_fill_values(X_arr[indices_train], manage_nan)
     nan_info["fill_values"] = fill_values
     nan_info["indices_train"] = indices_train
+    nan_info["indices_val"] = indices_val
 
     if indices_val is not None:
         X_val = handle_nn_feature_nans(
@@ -424,6 +432,9 @@ def train_nn_regression(
     loss: str = "mse",
     aca_config: Optional[Dict[str, Any]] = None,
     smiles: Optional[ArrayLike] = None,
+    validation_groups: Optional[ArrayLike] = None,
+    validation_strategy: str = "random",
+    batch_strategy: str = "random",
 ) -> Dict[str, Any]:
     """
     High-level neural network regression trainer.
@@ -465,8 +476,19 @@ def train_nn_regression(
         raise ValueError("loss must be mse or aca")
     if aca_config is not None and loss != "aca":
         raise ValueError("aca_config requires loss='aca'")
-    if smiles is not None and loss != "aca":
-        raise ValueError("smiles requires loss='aca'")
+    if validation_strategy not in ("random", "scaffold", "group"):
+        raise ValueError("Invalid validation_strategy")
+    if batch_strategy not in ("random", "analogue"):
+        raise ValueError("Invalid batch_strategy")
+    if batch_strategy == "analogue" and (smiles is None or loss != "aca"):
+        raise ValueError("Analogue batches require structural ACA")
+    if validation_strategy == "scaffold":
+        if smiles is None or validation_groups is not None:
+            raise ValueError("Scaffold validation requires smiles and no explicit groups")
+    elif (validation_strategy == "group") != (validation_groups is not None):
+        raise ValueError("Explicit groups require validation_strategy='group'")
+    if smiles is not None and loss != "aca" and validation_strategy != "scaffold":
+        raise ValueError("smiles requires ACA or scaffold validation")
     config = dict(aca_config or {})
     fp_options = {k: config.pop(k) for k in ("radius", "n_bits", "use_chirality") if k in config}
     if smiles is None and (fp_options or "similarity_threshold" in config):
@@ -491,13 +513,26 @@ def train_nn_regression(
         if smiles.ndim != 1 or len(smiles) != len(mask):
             raise ValueError("SMILES must align with X and y")
         smiles = smiles[mask]
+    if validation_strategy == "scaffold":
+        from pharmatoxai.cliff_sampling import scaffold_groups
+        validation_groups = scaffold_groups(smiles)
+    elif validation_groups is not None:
+        if isinstance(X, pd.DataFrame) and isinstance(validation_groups, pd.Series):
+            if not X.index.equals(validation_groups.index):
+                raise ValueError("Group and X indices differ")
+        validation_groups = np.asarray(validation_groups)
+        if validation_groups.ndim != 1 or len(validation_groups) != len(mask):
+            raise ValueError("Groups must align with X and y")
+        validation_groups = validation_groups[mask]
+        if pd.isna(validation_groups).any():
+            raise ValueError("Missing validation groups")
     X_arr = X_arr[mask]
     y_arr = y_arr[mask]
     
     (X_train_scaled, y_train_internal, X_val_scaled, y_val_internal,
      X_scaled, y_arr, scaler, nan_info) = _prepare_nn_internal_validation(
         X_arr, y_arr, manage_nan=manage_nan, val_split=val_split,
-        random_state=random_state, stratify=False,
+        random_state=random_state, stratify=False, groups=validation_groups,
     )
     n_samples, n_features = X_scaled.shape
 
@@ -515,18 +550,27 @@ def train_nn_regression(
         random_state=random_state, stratify=False,
     )
 
-    if smiles is not None:
+    if smiles is not None and loss == "aca":
         from pharmatoxai.contrastive_learning import morgan_fingerprints
         if manage_nan == "drop" and "row_mask" in nan_info:
             smiles = smiles[nan_info["row_mask"]]
         fps = morgan_fingerprints(smiles[nan_info["indices_train"]], **fp_options)
         torch, _, _, TensorDataset, DataLoader = _check_torch()
         x_t, y_t = train_loader.dataset.tensors
-        train_loader = DataLoader(
-            TensorDataset(x_t, y_t, torch.from_numpy(fps)),
-            batch_size=batch_size, shuffle=True,
-            pin_memory=train_loader.pin_memory,
-        )
+        dataset = TensorDataset(x_t, y_t, torch.from_numpy(fps))
+        if batch_strategy == "analogue":
+            from pharmatoxai.cliff_sampling import AnalogueBatchSampler
+            if use_batch_norm and len(dataset) % batch_size == 1:
+                raise ValueError("Choose a batch size avoiding a singleton batch with batch normalization")
+            train_loader = DataLoader(
+                dataset, batch_sampler=AnalogueBatchSampler(fps, batch_size, random_state),
+                pin_memory=train_loader.pin_memory,
+            )
+        else:
+            train_loader = DataLoader(
+                dataset, batch_size=batch_size, shuffle=True,
+                pin_memory=train_loader.pin_memory,
+            )
 
     # Train model
     trained_model, history = _train_nn_regressor_loop(
@@ -577,7 +621,11 @@ def train_nn_regression(
             "n_features": int(n_features),
             "n_epochs_run": len(history),
             "loss": loss,
-            "aca_structural": smiles is not None,
+            "aca_structural": smiles is not None and loss == "aca",
+            "validation_strategy": validation_strategy,
+            "batch_strategy": batch_strategy,
+            "n_internal_train": len(nan_info["indices_train"]),
+            "n_internal_val": len(nan_info["indices_val"]) if nan_info["indices_val"] is not None else 0,
             "aca_config": dict(aca_config or {}) if loss == "aca" else None,
             "batch_size": batch_size,
             "learning_rate": learning_rate,

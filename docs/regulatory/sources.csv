@@ -1,0 +1,11 @@
+id,authority,document,edition,status,url,scope
+OECD405,OECD,QSAR Assessment Framework,2024 second edition,guidance,https://doi.org/10.1787/bbdac345-en,Model prediction and result assessment
+OECD69,OECD,Guidance on Validation of QSAR Models,2007,guidance,https://doi.org/10.1787/9789264085442-en,Model validation
+ECHA25,ECHA,How to use and report QSARs,2025,guidance,https://op.europa.eu/en/publication-detail/-/publication/5f0af5ef-ba02-11f0-b37f-01aa75ed71a1/language-en,REACH reporting
+ECHAR6,ECHA,Chapter R.6 QSARs and Grouping of Chemicals,2008,guidance,https://echa.europa.eu/documents/10162/17224/information_requirements_r6_en.pdf,REACH assessment
+REACH,EU,Regulation EC 1907/2006 Annex XI,consolidated version to verify,legislation,https://eur-lex.europa.eu/eli/reg/2006/1907/oj,Adaptation of information requirements
+M7,ICH,M7 R2,2023 FDA adoption,final guidance,https://ich.org/guidelines/m7/,Mutagenic impurities
+M7QA,ICH,M7 R2 Questions and Answers,2022 Step 4,guidance,https://database.ich.org/sites/default/files/M7R2_QAs_Step4_2022_0407.pdf,Mutagenic impurities
+FDAAI,FDA,AI to Support Regulatory Decision-Making,2025,draft status to recheck,https://www.fda.gov/media/184830/download,Drug and biological products
+M15,ICH,M15 General Principles for MIDD,2026 Step 4,final guideline,https://database.ich.org/sites/default/files/ICH_M15_Step4_Final_Guideline_2026_0129.pdf,Model-informed drug development
+COMG11,UK COM,G11 QSAR genotoxicity,version to verify,guidance,https://www.gov.uk/government/publications/guidance-on-the-use-of-qsar-models-to-predict-genotoxicity/com-guidance-statement-g11-guidance-on-the-use-of-qsar-models-to-predict-genotoxicity,Genotoxicity

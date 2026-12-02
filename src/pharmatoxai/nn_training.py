@@ -859,7 +859,7 @@ def _train_nn_regressor_loop(
             Xb, yb = batch[:2]
             fingerprints = batch[2] if len(batch) == 3 else None
             Xb = Xb.to(dev, non_blocking=True)
-            yb = yb.to(dev, non_blocking=True).float().float()
+            yb = yb.to(dev, non_blocking=True).float()
 
             optimizer.zero_grad(set_to_none=True)
 
@@ -913,7 +913,7 @@ def _train_nn_regressor_loop(
             with torch.no_grad():
                 for Xb, yb in val_loader:
                     Xb = Xb.to(dev, non_blocking=True)
-                    yb = yb.to(dev, non_blocking=True)
+                    yb = yb.to(dev, non_blocking=True).float()
 
                     with autocast(device_type=dev.type, enabled=amp_enabled):
                         pred = model(Xb)

@@ -478,6 +478,9 @@ def evaluate_model(
     Example:
         metrics = evaluate_model(model, X_test, y_test)
     """
+    from pharmatoxai.pyg_training import PyGRegressor
+    if isinstance(model, PyGRegressor):
+        return calculate_metrics(np.asarray(y), model.predict(X))
     # Imputación de NaNs en features (opcional). Los modelos de boosting pueden manejar NaNs, pero otros no.
     if manage_nan == "mean":
         X = X.fillna(X.mean())
@@ -2982,6 +2985,10 @@ def explain_with_shap(
 
 
     """
+    from pharmatoxai.pyg_training import PyGRegressor
+    if isinstance(model, PyGRegressor):
+        return model.explain_embeddings(X_train, X_test)
+
     import shap
     import numpy as np
     import pandas as pd

@@ -1,0 +1,14 @@
+id,source,locator,criterion,evidence,implementation_candidate,status
+R01,OECD69,Principle 1,Defined endpoint,Protocol units transformation,manual,review_required
+R02,OECD69,Principle 2,Unambiguous algorithm,Features architecture parameters versions,model_persistence.py,unverified
+R03,OECD69,Principle 3,Defined applicability domain,Reference space thresholds coverage,evaluation.py,unverified
+R04,OECD69,Principle 4,Fit robustness predictivity,Independent splits metrics uncertainty,training.py and evaluation.py,unverified
+R05,OECD69,Principle 5,Mechanistic interpretation if possible,Mechanistic evidence and limitations,manual and evaluation.py,review_required
+R06,OECD405,Prediction assessment,Input identity and applicability,Structure identity AD flags prediction,curation and evaluation,unverified
+R07,OECD405,Result assessment,Integration of predictions,Discordance reliability rationale,manual,review_required
+R08,REACH,Annex XI 1.3,QSAR adaptation justification,Validity AD adequacy documentation,manual,review_required
+R09,M7,Section 6,Complementary methodologies,Expert rules and statistical prediction,manual,review_required
+R10,M7QA,Section 6,Model validation and out of domain assessment,Validation evidence expert assessment,manual,review_required
+R11,FDAAI,Credibility framework,Context of use and model risk,COU risk credibility plan and evidence,manual,review_required
+R12,M15,Model analysis documentation,Plan report evidence assessment,MAP MAR and assessment,manual,review_required
+R13,ECHA25,Reporting guidance,Transparent prediction documentation,QMRF QPRF and justification,manual,review_required

@@ -1555,6 +1555,15 @@ def train_qsar_regression(
         * "auto" → ejecuta analyze_target_transformations() para detectar la mejor
     """
 
+    if model_type == "pyg_gine":
+        from pharmatoxai.pyg_training import PyGRegressor
+        if tune or run_rfe or target_transform is not None:
+            raise ValueError("PyG requires tune=False, run_rfe=False and target_transform=None")
+        model = PyGRegressor(random_state=random_state, **dict(estimator_kwargs or {}))
+        model.fit(X, y)
+        return {"model": model, "model_type": model_type, "task": "regression",
+                "history": model.history_}
+
     if model_type in ("attentivefp", "dmpnn"):
         from pharmatoxai.gnn_models import GraphQSARRegressor
         if tune or run_rfe or target_transform is not None:

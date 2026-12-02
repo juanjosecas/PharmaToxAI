@@ -420,6 +420,8 @@ def train_nn_regression(
     manage_nan: str = "median",
     random_state: int = 42,
     verbose: bool = True,
+    loss: str = "mse",
+    aca_config: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     High-level neural network regression trainer.
@@ -457,6 +459,10 @@ def train_nn_regression(
     from sklearn.preprocessing import StandardScaler
     import sklearn.metrics
     
+    if loss not in ("mse", "aca"):
+        raise ValueError("loss must be mse or aca")
+    if aca_config is not None and loss != "aca":
+        raise ValueError("aca_config requires loss='aca'")
     set_seed(random_state)
     start_timer = time.time()
     
@@ -499,6 +505,7 @@ def train_nn_regression(
         epochs=epochs, learning_rate=learning_rate, weight_decay=weight_decay,
         early_stopping_patience=early_stopping_patience, min_delta=min_delta,
         device=device, use_amp=use_amp, clip_grad_norm=clip_grad_norm, verbose=verbose,
+        loss_name=loss, aca_config=aca_config,
     )
     
     training_time = time.time() - start_timer
@@ -540,6 +547,8 @@ def train_nn_regression(
             "n_samples": int(n_samples),
             "n_features": int(n_features),
             "n_epochs_run": len(history),
+            "loss": loss,
+            "aca_config": dict(aca_config or {}) if loss == "aca" else None,
             "batch_size": batch_size,
             "learning_rate": learning_rate,
             "weight_decay": weight_decay,
@@ -777,6 +786,8 @@ def _train_nn_regressor_loop(
     use_amp: bool = True,
     clip_grad_norm: Optional[float] = None,
     verbose: bool = True,
+    loss_name: str = "mse",
+    aca_config: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Any, pd.DataFrame]:
     """
     Internal training loop for neural network regression.
@@ -809,6 +820,10 @@ def _train_nn_regressor_loop(
         model.train()
         running = 0.0
         n_train = 0
+        triplet_count = 0
+        ranking_sum = 0.0
+        regression_sum = 0.0
+        empty_batches = 0
 
         for Xb, yb in train_loader:
             Xb = Xb.to(dev, non_blocking=True)
@@ -817,10 +832,22 @@ def _train_nn_regressor_loop(
             optimizer.zero_grad(set_to_none=True)
 
             with autocast(device_type=dev.type, enabled=amp_enabled):
-                pred = model(Xb)
-                if pred.ndim == 2 and pred.shape[1] == 1:
-                    pred = pred.squeeze(1)
-                loss = criterion(pred, yb)
+                if loss_name == "aca":
+                    from pharmatoxai.contrastive_learning import activity_contrastive_loss
+                    pred, embedding = model(Xb, return_embeddings=True)
+                else:
+                    pred = model(Xb)
+                    if pred.ndim == 2 and pred.shape[1] == 1:
+                        pred = pred.squeeze(1)
+                    loss = criterion(pred, yb)
+            if loss_name == "aca":
+                loss, reg, ranking, count = activity_contrastive_loss(
+                    pred, yb, embedding, **(aca_config or {})
+                )
+                triplet_count += count
+                empty_batches += int(count == 0)
+                ranking_sum += float(ranking.detach()) * count
+                regression_sum += float(reg.detach()) * len(yb)
 
             scaler.scale(loss).backward()
 
@@ -840,6 +867,10 @@ def _train_nn_regressor_loop(
         # ---- val
         row: Dict[str, float] = {"epoch": float(epoch), "train_loss": float(train_loss)}
 
+        if loss_name == "aca":
+            row.update(train_triplets=triplet_count, empty_triplet_batches=empty_batches,
+                       train_ranking_loss=ranking_sum / max(triplet_count, 1),
+                       train_regression_loss=regression_sum / max(n_train, 1))
         if val_loader is not None:
             model.eval()
             v_running = 0.0

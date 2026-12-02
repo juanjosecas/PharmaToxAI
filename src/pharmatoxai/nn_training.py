@@ -369,6 +369,7 @@ def _prepare_nn_internal_validation(X_arr, y_arr, *, manage_nan, val_split, rand
     if fill_values is None and manage_nan in {"median", "mean", "zero"}:
         fill_values = _nan_fill_values(X_arr[indices_train], manage_nan)
     nan_info["fill_values"] = fill_values
+    nan_info["indices_train"] = indices_train
 
     if indices_val is not None:
         X_val = handle_nn_feature_nans(
@@ -422,6 +423,7 @@ def train_nn_regression(
     verbose: bool = True,
     loss: str = "mse",
     aca_config: Optional[Dict[str, Any]] = None,
+    smiles: Optional[ArrayLike] = None,
 ) -> Dict[str, Any]:
     """
     High-level neural network regression trainer.
@@ -463,6 +465,12 @@ def train_nn_regression(
         raise ValueError("loss must be mse or aca")
     if aca_config is not None and loss != "aca":
         raise ValueError("aca_config requires loss='aca'")
+    if smiles is not None and loss != "aca":
+        raise ValueError("smiles requires loss='aca'")
+    config = dict(aca_config or {})
+    fp_options = {k: config.pop(k) for k in ("radius", "n_bits", "use_chirality") if k in config}
+    if smiles is None and (fp_options or "similarity_threshold" in config):
+        raise ValueError("Structural ACA options require smiles")
     set_seed(random_state)
     start_timer = time.time()
     
@@ -475,6 +483,14 @@ def train_nn_regression(
     mask = ~pd.isna(y_arr)
     if not np.any(mask):
         raise ValueError("All target values are NaN.")
+    if smiles is not None:
+        if hasattr(X, "index") and hasattr(smiles, "index") and not callable(smiles.index):
+            if not X.index.equals(smiles.index):
+                raise ValueError("SMILES and X indices differ")
+        smiles = np.asarray(smiles, dtype=object)
+        if smiles.ndim != 1 or len(smiles) != len(mask):
+            raise ValueError("SMILES must align with X and y")
+        smiles = smiles[mask]
     X_arr = X_arr[mask]
     y_arr = y_arr[mask]
     
@@ -499,13 +515,26 @@ def train_nn_regression(
         random_state=random_state, stratify=False,
     )
 
+    if smiles is not None:
+        from pharmatoxai.contrastive_learning import morgan_fingerprints
+        if manage_nan == "drop" and "row_mask" in nan_info:
+            smiles = smiles[nan_info["row_mask"]]
+        fps = morgan_fingerprints(smiles[nan_info["indices_train"]], **fp_options)
+        torch, _, _, TensorDataset, DataLoader = _check_torch()
+        x_t, y_t = train_loader.dataset.tensors
+        train_loader = DataLoader(
+            TensorDataset(x_t, y_t, torch.from_numpy(fps)),
+            batch_size=batch_size, shuffle=True,
+            pin_memory=train_loader.pin_memory,
+        )
+
     # Train model
     trained_model, history = _train_nn_regressor_loop(
         model=model, train_loader=train_loader, val_loader=val_loader,
         epochs=epochs, learning_rate=learning_rate, weight_decay=weight_decay,
         early_stopping_patience=early_stopping_patience, min_delta=min_delta,
         device=device, use_amp=use_amp, clip_grad_norm=clip_grad_norm, verbose=verbose,
-        loss_name=loss, aca_config=aca_config,
+        loss_name=loss, aca_config=config,
     )
     
     training_time = time.time() - start_timer
@@ -548,6 +577,7 @@ def train_nn_regression(
             "n_features": int(n_features),
             "n_epochs_run": len(history),
             "loss": loss,
+            "aca_structural": smiles is not None,
             "aca_config": dict(aca_config or {}) if loss == "aca" else None,
             "batch_size": batch_size,
             "learning_rate": learning_rate,
@@ -825,9 +855,11 @@ def _train_nn_regressor_loop(
         regression_sum = 0.0
         empty_batches = 0
 
-        for Xb, yb in train_loader:
+        for batch in train_loader:
+            Xb, yb = batch[:2]
+            fingerprints = batch[2] if len(batch) == 3 else None
             Xb = Xb.to(dev, non_blocking=True)
-            yb = yb.to(dev, non_blocking=True)
+            yb = yb.to(dev, non_blocking=True).float().float()
 
             optimizer.zero_grad(set_to_none=True)
 
@@ -842,7 +874,7 @@ def _train_nn_regressor_loop(
                     loss = criterion(pred, yb)
             if loss_name == "aca":
                 loss, reg, ranking, count = activity_contrastive_loss(
-                    pred, yb, embedding, **(aca_config or {})
+                    pred, yb, embedding, fingerprints=fingerprints, **(aca_config or {})
                 )
                 triplet_count += count
                 empty_batches += int(count == 0)

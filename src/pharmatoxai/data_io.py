@@ -8,10 +8,11 @@ Returns pandas DataFrames without silent failures or automatic type conversions.
 import pandas as pd
 from io import StringIO
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 import warnings
 warnings.filterwarnings("ignore", category=DeprecationWarning)
+
 
 def detect_separator(path: str, encoding: Optional[str] = None) -> str:
     """
@@ -58,7 +59,11 @@ def detect_separator(path: str, encoding: Optional[str] = None) -> str:
 
 
 def load_csv_tsv(
-    path: str, sep: Optional[str] = None, encoding: Optional[str] = None, **kwargs
+    path: str,
+    sep: Optional[str] = None,
+    encoding: Optional[str] = None,
+    pubchem_metadata: Literal["drop", "keep"] = "drop",
+    **kwargs,
 ) -> pd.DataFrame:
     """
     Load a CSV or TSV file into a pandas DataFrame.
@@ -70,6 +75,7 @@ def load_csv_tsv(
         path: Path to the CSV/TSV file
         sep: Separator character (auto-detected if None)
         encoding: File encoding (default: None uses pandas default)
+        pubchem_metadata: Drop PubChem RESULT_* metadata rows and warn, or keep them
         **kwargs: Additional arguments passed to pandas.read_csv
 
     Returns:
@@ -81,14 +87,44 @@ def load_csv_tsv(
     Example:
         df = load_csv_tsv("data.tsv")
     """
+    if pubchem_metadata not in ("drop", "keep"):
+        raise ValueError("pubchem_metadata must be either 'drop' or 'keep'")
+
     if sep is None:
         sep = detect_separator(path, encoding)
 
     try:
         df = pd.read_csv(path, sep=sep, encoding=encoding, **kwargs)
-        return df
     except Exception as e:
         raise ValueError(f"Failed to load CSV/TSV file {path}: {e}")
+
+    pubchem_tag_index = next(
+        (
+            index
+            for index, column in enumerate(df.columns)
+            if str(column).strip().lstrip("\ufeff").upper() == "PUBCHEM_RESULT_TAG"
+        ),
+        None,
+    )
+    if pubchem_tag_index is None or pubchem_metadata == "keep":
+        return df
+
+    metadata_rows = (
+        df.iloc[:, pubchem_tag_index]
+        .astype("string")
+        .str.strip()
+        .str.startswith("RESULT_", na=False)
+    )
+    metadata_count = int(metadata_rows.sum())
+    if metadata_count:
+        warnings.warn(
+            f"Detected {metadata_count} PubChem metadata rows (RESULT_*); "
+            "they were excluded. Pass pubchem_metadata='keep' to retain them.",
+            UserWarning,
+            stacklevel=2,
+        )
+        return df.loc[~metadata_rows].reset_index(drop=True)
+    return df
 
 
 def _load_parquet(path: str, **kwargs) -> pd.DataFrame:
@@ -218,7 +254,12 @@ def validate_dataframe(df: pd.DataFrame) -> None:
 
 
 def load_data(
-    path: str, sep: Optional[str] = None, encoding: Optional[str] = None, validate=True, **kwargs
+    path: str,
+    sep: Optional[str] = None,
+    encoding: Optional[str] = None,
+    validate=True,
+    pubchem_metadata: Literal["drop", "keep"] = "drop",
+    **kwargs,
 ) -> pd.DataFrame:
     """
     Load a dataset from various file formats into a pandas DataFrame.
@@ -245,7 +286,13 @@ def load_data(
     suffix = file_path.suffix.lower()
 
     if suffix in [".csv", ".tsv"]:
-        df = load_csv_tsv(path, sep=sep, encoding=encoding, **kwargs)
+        df = load_csv_tsv(
+            path,
+            sep=sep,
+            encoding=encoding,
+            pubchem_metadata=pubchem_metadata,
+            **kwargs,
+        )
     elif suffix == ".parquet":
         df = _load_parquet(path, **kwargs)
     elif suffix in [".xlsx", ".xls"]:

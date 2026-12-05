@@ -26,6 +26,7 @@ Load datasets from various file formats into a pandas DataFrame.
 - `sep` (str, optional): Separator for CSV/TSV files. If None, automatically detected
 - `encoding` (str, optional): File encoding for text files. Default is None (uses pandas default)
 - `validate` (bool): If True, validates that DataFrame is not empty. Default True
+- `pubchem_metadata` (`"drop"` or `"keep"`): For CSV/TSV files with a `PUBCHEM_RESULT_TAG` column, drop `RESULT_*` metadata rows and warn, or keep them. Default `"drop"`.
 - `**kwargs`: Additional arguments passed to pandas reader functions
 
 **Returns:**
@@ -53,6 +54,12 @@ df = load_data('data/molecules.parquet')
 
 # Pass additional pandas arguments
 df = load_data('data/molecules.csv', nrows=1000, skiprows=5)
+
+# PubChem result metadata rows are excluded by default, with a warning
+df = load_data('AID_462739_datatable_all.csv')
+
+# Retain PubChem metadata rows when inspecting the original export
+raw_df = load_data('AID_462739_datatable_all.csv', pubchem_metadata='keep')
 ```
 
 ### `save_data()`
@@ -99,6 +106,7 @@ Load CSV or TSV files with automatic separator detection.
 - `path` (str): Path to the CSV/TSV file
 - `sep` (str, optional): Separator character. If None, automatically detected
 - `encoding` (str, optional): File encoding
+- `pubchem_metadata` (`"drop"` or `"keep"`): Drop and warn about PubChem `RESULT_*` metadata rows, or retain them. Default `"drop"`.
 - `**kwargs`: Additional arguments passed to `pandas.read_csv()`
 
 **Returns:**
@@ -114,6 +122,16 @@ df = load_csv_tsv('data/molecules.txt')
 # Explicit separator
 df = load_csv_tsv('data/molecules.csv', sep=',')
 ```
+
+### PubChem CSV metadata
+
+PubChem assay exports may include rows such as `RESULT_TYPE`, `RESULT_DESCR`,
+and `RESULT_UNIT` between the column names and assay records. When the CSV has
+a `PUBCHEM_RESULT_TAG` column, `load_data()` and `load_csv_tsv()` remove rows
+whose result tag starts with `RESULT_` by default and emit a warning with the
+number removed. This behavior is limited to files with that PubChem-specific
+column; other CSV files are unchanged. Use `pubchem_metadata='keep'` to load
+the original rows for inspection.
 
 ### `detect_separator()`
 

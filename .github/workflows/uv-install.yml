@@ -1,5 +1,10 @@
 name: uv installation
 on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
   pull_request:
   push:
     branches: [main]
@@ -13,6 +18,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
       - uses: astral-sh/setup-uv@v6
       - run: uv python install 3.11
       - run: uv sync --python 3.11

@@ -173,10 +173,15 @@ def save_nn_model(
 
     # also save scaled data if available (for reproducibility and AD analysis)
     if scaler is not None and hasattr(scaler, "transform"):
-        X_train_scaled = scaler.transform(X_train_df)
-        X_test_scaled = scaler.transform(X_test_df)
-        pd.DataFrame(X_train_scaled, columns=feature_names).to_csv(os.path.join(full_path, "X_train_scaled.csv"), index=False)
-        pd.DataFrame(X_test_scaled, columns=feature_names).to_csv(os.path.join(full_path, "X_test_scaled.csv"), index=False)
+        # NN trainers fit on arrays; preserve DataFrames only for scalers
+        # actually fitted with feature names (also supports external scalers).
+        named_scaler = hasattr(scaler, "feature_names_in_")
+        X_train_scaled = scaler.transform(X_train_df if named_scaler else X_train_df.to_numpy())
+        X_test_scaled = scaler.transform(X_test_df if named_scaler else X_test_df.to_numpy())
+        # set_output(transform="pandas") may return x0/x1 column labels for
+        # array-fitted scalers. Rebuild positionally to avoid label alignment.
+        pd.DataFrame(np.asarray(X_train_scaled), columns=feature_names).to_csv(os.path.join(full_path, "X_train_scaled.csv"), index=False)
+        pd.DataFrame(np.asarray(X_test_scaled), columns=feature_names).to_csv(os.path.join(full_path, "X_test_scaled.csv"), index=False)
         saved_files.update({
             "X_train_scaled": f"{full_path}/X_train_scaled.csv",
             "X_test_scaled": f"{full_path}/X_test_scaled.csv",

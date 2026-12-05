@@ -7,7 +7,8 @@ from sklearn.base import BaseEstimator, RegressorMixin
 class PyGRegressor(RegressorMixin, BaseEstimator):
     def __init__(self, smiles_col="SMILES", hidden_dim=128, layers=3, dropout=0.2,
                  epochs=40, batch_size=32, learning_rate=0.001, random_state=42,
-                 device="cpu", loss="mse", aca_config=None, batch_strategy="random"):
+                 device="cpu", loss="mse", aca_config=None, batch_strategy="random",
+                 graph_col="graph"):
         self.smiles_col = smiles_col
         self.hidden_dim = hidden_dim
         self.layers = layers
@@ -20,6 +21,7 @@ class PyGRegressor(RegressorMixin, BaseEstimator):
         self.loss = loss
         self.aca_config = aca_config
         self.batch_strategy = batch_strategy
+        self.graph_col = graph_col
 
     def _smiles(self, X):
         if isinstance(X, pd.DataFrame):
@@ -29,6 +31,15 @@ class PyGRegressor(RegressorMixin, BaseEstimator):
         return list(X)
 
     def _graphs(self, X):
+        # Reuse externally validated graphs without mutating cached labels.
+        if isinstance(X, pd.DataFrame) and self.graph_col in X.columns:
+            from torch_geometric.data import Data
+            graphs = X[self.graph_col].tolist()
+            smiles = self._smiles(X)
+            if any(not isinstance(g, Data) or getattr(g, "smiles", None) != s
+                   for g, s in zip(graphs, smiles)):
+                raise ValueError("Cached graphs must be PyG Data aligned with SMILES")
+            return [g.clone() for g in graphs]
         from pharmatoxai.graph_featurization import featurize_pyg
         return featurize_pyg(self._smiles(X))
 

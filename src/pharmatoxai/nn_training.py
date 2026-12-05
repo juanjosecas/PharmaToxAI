@@ -299,7 +299,6 @@ def prepare_data_loaders(
 # -------------------------
 def _reduce_on_plateau(optimizer, factor=0.5, patience=5, min_lr=1e-6):
     torch, *_ = _check_torch()
-    import inspect
 
     cls = torch.optim.lr_scheduler.ReduceLROnPlateau
     kwargs = dict(
@@ -309,8 +308,6 @@ def _reduce_on_plateau(optimizer, factor=0.5, patience=5, min_lr=1e-6):
         patience=int(patience),
         min_lr=float(min_lr),
     )
-    if "verbose" in inspect.signature(cls.__init__).parameters:
-        kwargs["verbose"] = False
     return cls(**kwargs)
 
 def nn_scaler(X_train, X_test, manage_nan="median"):

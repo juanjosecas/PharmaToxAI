@@ -12,7 +12,8 @@
           "type": "generic",
           "path": "CITATION.cff"
         }
-      ]
+      ],
+      "release-as": "0.4.1"
     }
   }
 }

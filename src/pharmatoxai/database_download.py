@@ -863,6 +863,8 @@ def list_tdc_datasets() -> list:
     Returns:
         List of dicts, each with keys 'name', 'category', and 'description'.
     """
+    import warnings
+    warnings.warn("The local TDC catalog is deprecated; browse https://tdcommons.ai/ for current datasets.", FutureWarning, stacklevel=2)
     return [
         {"name": name, "category": meta["category"], "description": meta["description"]}
         for name, meta in TDC_DATASET_CATALOG.items()
@@ -873,77 +875,16 @@ def fetch_tdc_dataset(
     dataset_name: str,
     split: Optional[str] = None,
 ) -> pd.DataFrame:
-    """
-    Download a dataset from the Therapeutics Data Commons (TDC).
+    """Deprecated: download TDC datasets from https://tdcommons.ai/ and load locally."""
+    import warnings
 
-    Requires the PyTDC package.  Install it with:
-        pip install PyTDC
-
-    Use list_tdc_datasets() to see all recognized dataset names.
-
-    Args:
-        dataset_name: TDC dataset identifier (case-insensitive).
-                      Examples: 'caco2_wang', 'ames', 'herg', 'ld50_zhu'.
-        split: Optional data partition to return ('train', 'valid', 'test').
-               Returns the full dataset when None.
-
-    Returns:
-        DataFrame with at least a 'Drug' column (SMILES strings) and a 'Y'
-        column (numeric or binary endpoint values).  Additional metadata
-        columns depend on the specific dataset.
-
-    Raises:
-        ImportError: If the PyTDC package is not installed.
-        ValueError: If dataset_name is not in the catalog, the split label is
-                    not found, or loading fails for any other reason.
-    """
-    try:
-        from tdc.single_pred import ADME, Tox  # noqa: F401
-    except ImportError as exc:
-        raise ImportError(
-            "The PyTDC package is required to download TDC datasets. "
-            "Install it with:  pip install PyTDC"
-        ) from exc
-
-    dataset_name_lower = dataset_name.lower()
-
-    if dataset_name_lower not in TDC_DATASET_CATALOG:
-        available = sorted(TDC_DATASET_CATALOG.keys())
-        raise ValueError(
-            f"Dataset '{dataset_name}' is not in the catalog. "
-            f"Call list_tdc_datasets() to see available names. "
-            f"Available: {available}"
-        )
-
-    category = TDC_DATASET_CATALOG[dataset_name_lower]["category"]
-
-    try:
-        if category == "ADME":
-            from tdc.single_pred import ADME as _ADME
-            loader = _ADME(name=dataset_name_lower)
-        elif category == "Toxicity":
-            from tdc.single_pred import Tox as _Tox
-            loader = _Tox(name=dataset_name_lower)
-        else:
-            raise ValueError(f"Unsupported TDC task category: {category}")
-
-        if split is not None:
-            splits = loader.get_split()
-            if split not in splits:
-                raise ValueError(
-                    f"Split '{split}' not found. "
-                    f"Available splits: {sorted(splits.keys())}"
-                )
-            return splits[split].reset_index(drop=True)
-
-        return loader.get_data().reset_index(drop=True)
-
-    except (ValueError, ImportError):
-        raise
-    except Exception as exc:
-        raise ValueError(
-            f"Failed to load TDC dataset '{dataset_name}': {exc}"
-        ) from exc
+    message = (
+        "fetch_tdc_dataset is deprecated. Download datasets from "
+        "https://tdcommons.ai/ or https://doi.org/10.7910/DVN/21LKWG, "
+        "load them with PharmaToxAI data_io, and use its native splitting functions."
+    )
+    warnings.warn(message, FutureWarning, stacklevel=2)
+    raise NotImplementedError(message)
 
 
 # ─── ZINC ─────────────────────────────────────────────────────────────────────

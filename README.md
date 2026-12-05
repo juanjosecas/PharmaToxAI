@@ -9,7 +9,7 @@ It provides practical utilities for dataset ingestion, chemical curation, molecu
 PharmaToxAI helps researchers and model developers:
 
 - Load datasets from CSV, TSV, Parquet, Excel, Pickle, and HDF5 files.
-- Download or assemble public datasets from PubChem, ChEMBL, TDC, ZINC, and EPA DSSTox sources.
+- Download or assemble public datasets from PubChem, ChEMBL, ZINC, and EPA DSSTox sources.
 - Curate SMILES with RDKit-based validation, standardization, salt handling, tautomer handling, deduplication, and mixture checks.
 - Generate RDKit descriptors, custom derived descriptors, fingerprints, Mordred descriptors, PaDEL descriptors, and xTB-based quantum features.
 - Detect structural alerts, drug-likeness violations, charge alerts, reactive groups, covalent warheads, and selected nitrosamine patterns.
@@ -25,7 +25,7 @@ PharmaToxAI helps researchers and model developers:
 ### Data And Database Access
 
 - `data_io`: robust file loading and saving for tabular datasets.
-- `database_download`: helpers for PubChem properties and bioassays, ChEMBL assay/activity workflows, TDC datasets, ZINC subsets, and EPA DSSTox records.
+- `database_download`: helpers for PubChem properties and bioassays, ChEMBL assay/activity workflows, ZINC subsets, and EPA DSSTox records.
 
 ### Chemical Curation
 
@@ -424,3 +424,7 @@ license unless independently documented and licensed. See
 The GPL-3.0 `smogn` library is not installed by default; the augmentation
 implementation includes a scikit-learn fallback. Open Babel is not part of
 the default Conda environment.
+
+### TDC datasets (deprecated integration)
+
+PyTDC is no longer required. `fetch_tdc_dataset()` is deprecated and directs users to [TDC](https://tdcommons.ai/) or [Harvard Dataverse](https://doi.org/10.7910/DVN/21LKWG). Download the dataset, load it with `data_io`, and use PharmaToxAI's native splitting functions. `list_tdc_datasets()` retains the historical catalog with a deprecation warning.

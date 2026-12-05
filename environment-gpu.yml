@@ -68,6 +68,5 @@ dependencies:
       - mordredcommunity[full]>=2.0.6
       - padelpy>=0.1.16
       - chembl_webresource_client>=0.10.9
-      - PyTDC>=1.0
       - python-docx>=1.1
       - qmdesc>=1.0.4

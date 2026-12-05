@@ -65,6 +65,58 @@ PharmaToxAI helps researchers and model developers:
 
 ## Installation
 
+### uv (Linux, Windows and macOS)
+
+Install uv using the official installer: https://docs.astral.sh/uv/getting-started/installation/
+
+On Windows (PowerShell), install Git and uv:
+
+```powershell
+winget install --id Git.Git -e
+winget install --id astral-sh.uv -e
+```
+
+On macOS, with Homebrew:
+
+```bash
+brew install git uv
+```
+
+On Linux, install Git using your distribution package manager and uv using the official installer.
+
+Restart the terminal after installation if needed. The following commands work on all three platforms:
+
+```bash
+git clone https://github.com/juanjosecas/PharmaToxAI.git
+cd PharmaToxAI
+uv python install 3.11
+uv sync --python 3.11
+uv run python -c "import pharmatoxai; from rdkit import Chem; print(Chem.MolFromSmiles('CCO') is not None)"
+uv pip check
+```
+
+uv sync installs the local project in editable mode by default. For optional features:
+
+```bash
+uv sync --extra notebooks --extra pyg
+uv sync --extra deepchem
+```
+
+Specify all desired extras in each sync command. To install without cloning, in a separate directory:
+
+```bash
+uv venv --python 3.11
+uv pip install "git+https://github.com/juanjosecas/PharmaToxAI.git"
+```
+
+The first project sync resolves dependencies and generates uv.lock if absent. Once a lockfile is generated and validated, use uv sync --locked to reproduce it. Cross-platform resolution and all extras are not yet certified.
+
+Windows: use 64-bit Python and PowerShell; Java is required for PaDEL and xTB requires a compatible executable on PATH. WSL2 is an alternative for Linux-oriented external tools.
+
+macOS: use native ARM64 Python on Apple Silicon and x86_64 Python on Intel. Avoid mixing architectures. CUDA is not available on macOS; PyTorch MPS availability and PharmaToxAI backend support must be checked separately. Java and xTB must match the host architecture. Homebrew can supply Java and libomp when needed.
+
+On Linux and Windows, NVIDIA GPU use requires compatible drivers and PyTorch CUDA builds; uv alone does not guarantee GPU compatibility. The default installation does not certify CUDA, Java or xTB functionality.
+
 ### Standard Install
 
 ```bash

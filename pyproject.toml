@@ -1,0 +1,8 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pharmatoxai"
+requires-python = ">=3.11,<3.13"
+dynamic = ["version", "description", "readme", "authors", "license", "classifiers", "keywords", "urls", "dependencies", "optional-dependencies"]

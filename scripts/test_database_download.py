@@ -240,21 +240,12 @@ class TestListTdcDatasets(unittest.TestCase):
 
 class TestFetchTdcDataset(unittest.TestCase):
 
-    def test_raises_import_error_when_pytdc_missing(self):
+    def test_deprecated_download_redirects(self):
         from pharmatoxai.database_download import fetch_tdc_dataset
 
-        with patch.dict("sys.modules", {"tdc": None, "tdc.single_pred": None}):
-            with self.assertRaises(ImportError):
+        with self.assertWarnsRegex(FutureWarning, "https://tdcommons.ai/"):
+            with self.assertRaisesRegex(NotImplementedError, "https://tdcommons.ai/"):
                 fetch_tdc_dataset("ames")
-
-    def test_raises_value_error_for_unknown_dataset(self):
-        from pharmatoxai.database_download import fetch_tdc_dataset
-
-        # Patch the import so it succeeds, but use an unknown dataset name.
-        mock_tdc = MagicMock()
-        with patch.dict("sys.modules", {"tdc": mock_tdc, "tdc.single_pred": mock_tdc}):
-            with self.assertRaises(ValueError):
-                fetch_tdc_dataset("does_not_exist_xyz")
 
 
 # ── ZINC tests ────────────────────────────────────────────────────────────────

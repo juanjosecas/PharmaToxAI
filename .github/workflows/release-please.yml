@@ -1,0 +1,94 @@
+name: Automated releases
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: pharmatoxai-release
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      number: ${{ steps.candidate.outputs.number }}
+      sha: ${{ steps.candidate.outputs.sha }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          target-branch: main
+          skip-github-release: true
+      - id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          pr=$(gh pr list --base main --head release-please--branches--main --state open --json number,headRefOid,author,isCrossRepository --jq '[.[] | select(.isCrossRepository == false and .author.login == "app/github-actions")] | first // empty')
+          if [ -n "$pr" ]; then
+            echo "number=$(jq -r .number <<< "$pr")" >> "$GITHUB_OUTPUT"
+            echo "sha=$(jq -r .headRefOid <<< "$pr")" >> "$GITHUB_OUTPUT"
+          fi
+  validate:
+    needs: prepare
+    if: needs.prepare.outputs.sha != ''
+    uses: ./.github/workflows/validate.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+  install:
+    needs: prepare
+    if: needs.prepare.outputs.sha != ''
+    uses: ./.github/workflows/uv-install.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+  merge:
+    needs: [prepare, validate, install]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ needs.prepare.outputs.number }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: gh pr merge "$PR" --squash --match-head-commit "$SHA"
+  publish:
+    needs: [prepare, merge]
+    if: always() && needs.prepare.result == 'success' && (needs.merge.result == 'success' || needs.merge.result == 'skipped') && (needs.prepare.outputs.sha == '' || needs.merge.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          target-branch: main
+          skip-github-pull-request: true
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r '."."' .release-please-manifest.json)
+          tag="v$version"
+          if ! gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          git checkout "$tag"
+          python -m pip install build twine
+          test "$(python setup.py --version)" = "$version"
+          python -m build
+          python -m twine check dist/*
+          gh release upload "$tag" dist/* --clobber

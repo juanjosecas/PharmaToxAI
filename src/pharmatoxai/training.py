@@ -276,7 +276,7 @@ def _get_regression_param_grid(model_type: str) -> Dict[str, list]:
             "max_depth": [3, 5, 7],
             "learning_rate": [0.01, 0.05, 0.1],
             "l2_regularization": [0.5, 1.0, 2.0, 5.0],
-            "max_bins": [64, 128, 256],
+            "max_bins": [64, 128, 255],
         }
     
     # ===================================================================
@@ -397,7 +397,7 @@ def _get_classification_param_grid(model_type: str) -> Dict[str, list]:
         - svc: C, kernel, gamma
         - mlp: hidden_layer_sizes, alpha, learning_rate, activation
         - lda: shrinkage, solver
-        - qda: reg_covar
+        - qda: reg_param
 
     Example:
         >>> grid = _get_classification_param_grid('xgboost')
@@ -534,7 +534,7 @@ def _get_classification_param_grid(model_type: str) -> Dict[str, list]:
     
     if mt == "qda":
         return {
-            "reg_covar": [0.0, 0.001, 0.01, 0.1],
+            "reg_param": [0.0, 0.001, 0.01, 0.1],
         }
     
     if mt == "knn":
@@ -915,7 +915,7 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int, regulariza
             max_depth=5,
             learning_rate=0.1,
             l2_regularization=2.0,
-            max_bins=256,
+            max_bins=255,
             random_state=random_state,
         )
         return _apply_regularization_to_classifier(model, model_type, regularization_strength)
@@ -966,7 +966,7 @@ def _make_classifier(model_type: str, random_state: int, n_jobs: int, regulariza
 
     elif mt == "qda":
         from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
-        return QuadraticDiscriminantAnalysis(reg_covar=0.01)
+        return QuadraticDiscriminantAnalysis(reg_param=0.01)
 
     # --- Ridge / Lasso / ElasticNet (as classifiers) ---
     elif mt == "ridge":

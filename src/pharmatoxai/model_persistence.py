@@ -41,6 +41,77 @@ def _feature_names_from_fitted_model(model: Any) -> list:
     return []
 
 
+def _ordered_features(value):
+    """Only accept explicit, unique, ordered strings (including numpy arrays)."""
+    if hasattr(value, "tolist"):
+        value = value.tolist()
+    if not isinstance(value, (list, tuple)) or not value:
+        return None
+    if any(not isinstance(name, str) or not name for name in value) or len(set(value)) != len(value):
+        return None
+    return list(value)
+
+
+def fitted_predictor(model):
+    """Unwrap a fitted search or target-transform wrapper, never a selector's estimator."""
+    while True:
+        fitted = getattr(model, "best_estimator_", None)
+        if fitted is None:
+            fitted = getattr(model, "regressor_", None)
+        if fitted is None or fitted is model:
+            return model
+        model = fitted
+
+
+def fitted_feature_schema(model, input_features):
+    """Trace fitted selectors in order, without fitting or transforming any records."""
+    original = _ordered_features(input_features)
+    if original is None:
+        raise ValueError("Invalid ordered model input feature names.")
+    steps = []
+
+    def trace(estimator, names, prefix=""):
+        estimator = fitted_predictor(estimator)
+        if getattr(estimator, "steps", None):
+            final = estimator
+            for name, step in estimator.steps:
+                if step is None or isinstance(step, str) and step == "passthrough":
+                    continue
+                names, final = trace(step, names, prefix + name + ".")
+                if names is None:
+                    return None, final
+            return names, final
+        if not hasattr(estimator, "transform") and not hasattr(estimator, "fit_resample"):
+            width = getattr(estimator, "n_features_in_", None)
+            return (names if width is None or len(names) == width else None), estimator
+        if hasattr(estimator, "fit_resample") and not hasattr(estimator, "transform"):
+            return names, estimator
+        output = None
+        try:
+            if hasattr(estimator, "get_support"):
+                mask = list(estimator.get_support())
+                if len(mask) == len(names):
+                    output = [name for name, keep in zip(names, mask) if keep]
+            elif hasattr(estimator, "get_feature_names_out"):
+                output = _ordered_features(estimator.get_feature_names_out(names))
+        except (AttributeError, ValueError, TypeError, RuntimeError):
+            pass
+        if output is None or any(name not in names for name in output):
+            # No positional guesses for transformations with untraceable names.
+            steps.append({"step": prefix.rstrip("."), "kind": type(estimator).__name__,
+                          "inputFeatures": names, "outputFeatures": None, "removedFeatures": None})
+            return None, estimator
+        steps.append({"step": prefix.rstrip("."), "kind": type(estimator).__name__,
+                      "inputFeatures": names, "outputFeatures": output,
+                      "removedFeatures": [name for name in names if name not in output]})
+        return output, estimator
+
+    selected, final = trace(model, original)
+    return {"version": 1, "inputFeatures": original, "selectedFeatures": selected,
+            "removedFeatures": None if selected is None else [name for name in original if name not in selected],
+            "steps": steps}, final
+
+
 def save_model(
     model: Any,
     X_train: pd.DataFrame,
@@ -154,6 +225,7 @@ def save_model(
         X_test_df = X_test_df[final_feature_names]
 
     input_feature_names = X_train_df.columns.tolist()
+    feature_schema = fitted_feature_schema(model, input_feature_names)[0] if _ordered_features(input_feature_names) else None
 
     onnx_info = None
 
@@ -257,7 +329,10 @@ def save_model(
         "n_test_samples": len(X_test),
         "feature_names": input_feature_names,
         "input_features_required_by_pipeline": input_feature_names,
-        "output_features_after_selection": input_feature_names,
+        "output_features_after_selection": feature_schema["selectedFeatures"] if feature_schema is not None else None,
+        "removed_features_after_selection": feature_schema["removedFeatures"] if feature_schema is not None else None,
+        "features_not_required_by_pipeline": [name for name in original_input_feature_names if name not in input_feature_names],
+        "featureSchema": feature_schema,
         "features_available_before_selection": original_input_feature_names,
         "timestamp": datetime.now().isoformat(),
         "sklearn_version": sklearn.__version__,
@@ -289,7 +364,10 @@ def save_model(
         "n_features": X_train_df.shape[1],
         "feature_names": input_feature_names,
         "input_features_required_by_pipeline": input_feature_names,
-        "output_features_after_selection": input_feature_names,
+        "output_features_after_selection": feature_schema["selectedFeatures"] if feature_schema is not None else None,
+        "removed_features_after_selection": feature_schema["removedFeatures"] if feature_schema is not None else None,
+        "features_not_required_by_pipeline": [name for name in original_input_feature_names if name not in input_feature_names],
+        "featureSchema": feature_schema,
         "features_available_before_selection": original_input_feature_names,
     })
     
@@ -328,6 +406,10 @@ def save_model(
             model_path=full_path,
             package_path=package_path,
             verbose=False,
+            data_components={"X_train": X_train_df, "X_test": X_test_df,
+                             "y_train": pd.Series(y_train), "y_test": pd.Series(y_test),
+                             **({"train_df": train_df} if train_df is not None else {}),
+                             **({"test_df": test_df} if test_df is not None else {})},
         )
         saved_files["portable_package"] = package_file
 
@@ -430,6 +512,7 @@ def save_model_package(
     model_path: str,
     package_path: str = None,
     verbose: bool = True,
+    data_components: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Save a complete saved-model directory as one portable pickle package.
@@ -442,6 +525,7 @@ def save_model_package(
         model_path: Directory produced by save_model().
         package_path: Output .pkl path. Defaults to '<model_path>.pkl'.
         verbose: If True, print package information.
+        data_components: Optional original fitted data objects (preserves dtypes and indexes).
 
     Returns:
         Path to the portable package.
@@ -466,6 +550,11 @@ def save_model_package(
         verbose=False,
     )
 
+    if data_components is not None:
+        allowed = {"X_train", "X_test", "y_train", "y_test", "train_df", "test_df"}
+        if not isinstance(data_components, dict) or set(data_components) - allowed:
+            raise ValueError("Invalid original data components.")
+        loaded.update(data_components)
     metadata = _portable_metadata(loaded.get("metadata", {}), model_path)
     loaded["metadata"] = metadata
 
@@ -1021,7 +1110,7 @@ def _relative_to_model_path(path: Any, model_path: str) -> Any:
     if not isinstance(path, str):
         return path
     try:
-        return os.path.relpath(path, model_path)
+        return os.path.relpath(path, model_path).replace(os.sep, "/")
     except ValueError:
         return path
 
@@ -1031,7 +1120,7 @@ def _collect_relative_file_bytes(model_path: str) -> Dict[str, bytes]:
     for root, _, filenames in os.walk(model_path):
         for filename in filenames:
             file_path = os.path.join(root, filename)
-            rel_path = os.path.relpath(file_path, model_path)
+            rel_path = os.path.relpath(file_path, model_path).replace(os.sep, "/")
             with open(file_path, "rb") as f:
                 files[rel_path] = f.read()
     return files
@@ -1040,7 +1129,12 @@ def _collect_relative_file_bytes(model_path: str) -> Dict[str, bytes]:
 def _extract_relative_file_bytes(files: Dict[str, bytes], extract_to: str) -> None:
     os.makedirs(extract_to, exist_ok=True)
     for rel_path, payload in files.items():
-        normalized = os.path.normpath(rel_path)
+        # Older Windows packages may have backslash-separated paths.
+        from pathlib import PureWindowsPath, PurePosixPath
+        portable = PurePosixPath(rel_path.replace("\\", "/"))
+        if portable.is_absolute() or PureWindowsPath(rel_path).drive or ".." in portable.parts or not portable.parts:
+            raise ValueError(f"Unsafe path inside portable package: {rel_path}")
+        normalized = os.path.join(*portable.parts)
         if normalized.startswith("..") or os.path.isabs(normalized):
             raise ValueError(f"Unsafe path inside portable package: {rel_path}")
         output_path = os.path.join(extract_to, normalized)

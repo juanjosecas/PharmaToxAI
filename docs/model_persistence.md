@@ -184,7 +184,7 @@ model = loaded["model"]
 metadata = loaded["metadata"]
 ```
 
-The package stores the model components plus the saved files using relative paths, so it can be moved between machines more safely than a directory whose metadata contains machine-specific paths.
+The package stores the model components plus the saved files using relative paths, so it can be moved between machines more safely than a directory whose metadata contains machine-specific paths. For a new experiment, prefer `save_model(..., portable_package=True, package_path="experiment.pkl", train_df=train_df, test_df=test_df, cv_results=cv_results, metrics=metrics)` (with the fitted model and X/y arguments). This stores the original X/y and optional full train/test tables with their dtypes and indexes, not just the CSV representations. `metadata["featureSchema"]` records the ordered external pipeline inputs, the final estimator inputs, removed columns and each fitted preprocessing stage. `input_features_required_by_pipeline` is the input to `predict`; never pass just the post-RFE columns to a pipeline. If a mapping cannot be verified, selected or removed features are null. Load with `load_model_package(path, load_data=True, load_cv_results=True, load_ad_info=True)`. Source identifiers, SMILES and other columns are included when full train/test tables are supplied. A portable pickle is executable: only load trusted packages in compatible Python/library environments.
 
 To restore the original saved files as a directory:
 

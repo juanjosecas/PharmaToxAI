@@ -107,3 +107,37 @@ def test_save_model_rejects_unknown_output_format(tmp_path):
             task_type="regression",
             output_format="js",
         )
+
+def test_portable_model_retains_full_input_and_rfe_lineage(tmp_path):
+    from sklearn.feature_selection import RFE, VarianceThreshold
+    from sklearn.linear_model import Ridge
+    from sklearn.pipeline import Pipeline
+    from pharmatoxai.model_persistence import load_model_package
+
+    rng = np.random.default_rng(42)
+    X = pd.DataFrame(rng.normal(size=(32, 17)), columns=[f"d{i}" for i in range(17)])
+    X["d0"] = 1
+    y = X["d1"] + X["d2"]
+    model = Pipeline([("variance", VarianceThreshold()),
+                      ("rfe", RFE(Ridge(), n_features_to_select=10)),
+                      ("estimator", Ridge())]).fit(X.iloc[:24], y.iloc[:24])
+    package = tmp_path / "rfe.pkl"
+    source = X.assign(identifier=[f"{i:04d}" for i in range(len(X))], endpoint=y)
+    save_model(model, X.iloc[:24], X.iloc[24:], y.iloc[:24], y.iloc[24:],
+               train_df=source.iloc[:24], test_df=source.iloc[24:],
+               output_path=str(tmp_path), model_name="rfe", feature_names=list(X),
+               task_type="regression", portable_package=True, package_path=package)
+    restored = load_model_package(str(package), verbose=False)
+    metadata = restored["metadata"]
+    expected = X.columns[model.named_steps["variance"].get_support()][model.named_steps["rfe"].get_support()].tolist()
+    assert metadata["input_features_required_by_pipeline"] == list(X)
+    assert metadata["output_features_after_selection"] == expected
+    assert metadata["removed_features_after_selection"] == [name for name in X if name not in expected]
+    assert metadata["featureSchema"]["steps"][0]["removedFeatures"] == ["d0"]
+    assert metadata["featureSchema"]["steps"][1]["kind"] == "RFE"
+    assert len(metadata["featureSchema"]["selectedFeatures"]) == 10
+    pd.testing.assert_frame_equal(restored["train_df"], source.iloc[:24])
+    pd.testing.assert_frame_equal(restored["test_df"], source.iloc[24:])
+    pd.testing.assert_frame_equal(restored["X_test"], X.iloc[24:])
+    pd.testing.assert_series_equal(restored["y_train"], y.iloc[:24])
+    np.testing.assert_allclose(restored["model"].predict(X.iloc[24:]), model.predict(X.iloc[24:]))

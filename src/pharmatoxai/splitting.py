@@ -929,7 +929,8 @@ def split_dataset(
 
     elif method in {"scaffold", "scaffold_bemis_murcko"}:
         return scaffold_split(
-            df, scaffold_col=scaffold_col, test_size=test_size, random_state=random_state
+            df, scaffold_col=scaffold_col, test_size=test_size, random_state=random_state,
+            smiles_col=smiles_col,
         )
 
     elif method == "scaffold_stratified":

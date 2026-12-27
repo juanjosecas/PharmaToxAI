@@ -103,7 +103,7 @@ def quick_qsar_workflow(
     from pharmatoxai.curation import standard_smiles
     from pharmatoxai.training import train_qsar_model
     from pharmatoxai.evaluation import evaluate_model
-    from pharmatoxai.splitting import stratified_split, scaffold_split
+    from pharmatoxai.splitting import stratified_split, scaffold_split, scaffold_group_keys
     from pharmatoxai.featurization import generate_fingerprints_dataframe
     
     # Step 1: SMILES Standardization
@@ -143,6 +143,7 @@ def quick_qsar_workflow(
     if verbose:
         print(f"\n[3/5] Splitting data ({split_method} split)...")
     
+    groups_train = None
     if split_method == "stratified":
         train_idx, test_idx, train_df, test_df = stratified_split(
             df_feat,
@@ -152,19 +153,26 @@ def quick_qsar_workflow(
             random_state=random_state,
         )
     elif split_method == "scaffold":
-        df_clean = df_clean.copy()
+        df_clean = df_clean.loc[df_feat.index].copy()
         df_clean["_workflow_scaffold"] = df_clean[clean_smiles_col].apply(
             lambda s: MurckoScaffold.MurckoScaffoldSmilesFromSmiles(s)
         )
         train_idx, test_idx, train_df, test_df = scaffold_split(
             df_clean,
             scaffold_col="_workflow_scaffold",
+            smiles_col=clean_smiles_col,
             test_size=test_size,
             random_state=random_state,
         )
         # Re-index feature matrix
         train_df = df_feat.loc[train_idx]
         test_df = df_feat.loc[test_idx]
+        if tune:
+            groups_train = scaffold_group_keys(
+                df_clean, "_workflow_scaffold", smiles_col=clean_smiles_col
+            ).loc[train_idx]
+            if groups_train.nunique() < 2:
+                raise ValueError("Scaffold tuning needs at least two training groups; use tune=False or review the split")
     else:
         raise ValueError(f"Unknown split_method: {split_method}")
     
@@ -183,6 +191,8 @@ def quick_qsar_workflow(
     if verbose:
         print(f"\n[4/5] Training {model_type} model...")
     
+    group_kwargs = ({"groups": groups_train, "cv": min(5, groups_train.nunique())}
+                    if groups_train is not None else {})
     train_result = train_qsar_model(
         X=X_train,
         y=y_train,
@@ -191,6 +201,7 @@ def quick_qsar_workflow(
         target_transform=transform_method if transform_target else None,
         run_rfe=False,
         random_state=random_state,
+        **group_kwargs,
     )
     model = train_result["model"] if isinstance(train_result, dict) else train_result
     

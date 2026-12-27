@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 import warnings
+from contextlib import nullcontext
 
 from scipy.stats import norm
 from datetime import datetime
@@ -581,6 +582,53 @@ def _extract_cv_params(cv_obj: Any) -> Dict[str, Any]:
         cv_params["type"] = type(cv_obj).__name__
     
     return cv_params
+
+
+def _validated_groups(X, groups, y=None):
+    """Return positional group labels, rejecting silently misaligned inputs."""
+    if groups is None:
+        return None
+    if isinstance(X, pd.DataFrame) and isinstance(groups, pd.Series):
+        if not X.index.equals(groups.index):
+            raise ValueError("groups and X must have identical indexes and order")
+    if isinstance(X, pd.DataFrame) and isinstance(y, pd.Series) and not X.index.equals(y.index):
+        raise ValueError("y and X must have identical indexes when groups is provided")
+    values = np.asarray(groups)
+    if values.ndim != 1 or len(values) != len(X):
+        raise ValueError("groups must be one-dimensional and aligned with X")
+    if pd.isna(values).any():
+        raise ValueError("groups must not contain missing values")
+    return values
+
+
+def _group_cv(cv, *, classification=False, random_state=42, shuffle=True,
+              repeats=1):
+    """Grouped CV for the optional groups= path (sklearn >= 1.4)."""
+    from sklearn.model_selection import GroupKFold, StratifiedGroupKFold
+
+    if repeats != 1:
+        raise ValueError("Grouped CV requires cv_repeats=1")
+    if isinstance(cv, (int, np.integer)):
+        if classification:
+            return StratifiedGroupKFold(
+                n_splits=cv, shuffle=shuffle,
+                random_state=random_state if shuffle else None,
+            )
+        return GroupKFold(n_splits=cv)
+    if not isinstance(cv, (GroupKFold, StratifiedGroupKFold)):
+        raise ValueError("With groups, cv must be an integer, GroupKFold or StratifiedGroupKFold")
+    return cv
+
+
+def _group_folds(cv, X, y, groups):
+    """Materialize and explicitly audit group-disjoint folds."""
+    folds = list(cv.split(X, y, groups))
+    if not folds:
+        raise ValueError("No validation folds generated")
+    for train, valid in folds:
+        if set(groups[train]).intersection(groups[valid]):
+            raise ValueError("CV split contains overlapping groups")
+    return folds
 
 
 def _make_regressor(model_type: str, random_state: int, n_jobs: int, regularization_strength: float | None = None):
@@ -1543,10 +1591,14 @@ def train_qsar_regression(
     # --- extensibilidad ---
     estimator_kwargs: dict | None = None,
     search_kwargs: dict | None = None,
+    groups=None,
 ):
     """
     Wrapper único para regresión QSAR.
     RFE externo (estable), pipeline simple y target transform opcional o automático.
+
+    groups: optional aligned chemical group labels; uses GroupKFold for integer cv.
+    Grouped tuning requires cv_repeats=1 and no early stopping.
 
     - target_transform puede ser:
         * None → sin transformación
@@ -1554,6 +1606,13 @@ def train_qsar_regression(
         * sklearn Transformer (fitted o no)
         * "auto" → ejecuta analyze_target_transformations() para detectar la mejor
     """
+
+    if groups is not None and model_type in {"pyg_gine", "attentivefp", "dmpnn"}:
+        raise ValueError("groups is supported by classical trainers; manage graph splits externally")
+    if groups is not None and early_stopping_rounds is not None:
+        raise ValueError("Grouped CV does not support internal early stopping yet")
+    if groups is not None and isinstance(target_transform, str) and target_transform.lower() == "auto":
+        raise ValueError("Grouped CV requires an explicit target_transform; auto selection is not fold-safe")
 
     if model_type == "pyg_gine":
         from pharmatoxai.pyg_training import PyGRegressor
@@ -1598,8 +1657,13 @@ def train_qsar_regression(
     # saneo target
     # ------------------------------------------------------------------
     y = pd.Series(y)
+    if groups is not None and not X.index.equals(y.index):
+        raise ValueError("y and X must have identical indexes when groups is provided")
     mask = y.notna()
     Xc, yc = X.loc[mask], y.loc[mask]
+    groups = _validated_groups(X, groups, y)
+    if groups is not None:
+        groups = groups[mask.to_numpy()]
 
     if yc.empty:
         raise ValueError("All target values are NaN.")
@@ -1619,6 +1683,10 @@ def train_qsar_regression(
         regularization_strength=regularization_strength,
         **estimator_kwargs,
     )
+
+    if groups is not None and model_type.lower() in {"hist_gradient_boosting", "mlp"}:
+        # Their built-in early stopping makes an ungrouped validation split.
+        base_estimator.set_params(early_stopping=False)
 
     if early_stopping_rounds is not None:
         if model_type not in {"xgboost", "lgbm"}:
@@ -1737,7 +1805,10 @@ def train_qsar_regression(
     # ------------------------------------------------------------------
     # CV object
     # ------------------------------------------------------------------
-    if cv_repeats > 1:
+    if groups is not None:
+        cv_obj = _group_cv(cv, repeats=cv_repeats)
+        cv_folds = _group_folds(cv_obj, Xc, yc, groups)
+    elif cv_repeats > 1:
         cv_obj = RepeatedKFold(
             n_splits=cv,
             n_repeats=cv_repeats,
@@ -1785,7 +1856,7 @@ def train_qsar_regression(
                 n_iter=n_iter,
                 scoring=scoring,
                 refit=refit_metric,
-                cv=cv_obj,
+                cv=cv_folds if groups is not None else cv_obj,
                 n_jobs=n_jobs,
                 random_state=random_state,
                 **search_kwargs,
@@ -1796,7 +1867,7 @@ def train_qsar_regression(
                 param_grid=param_grid,
                 scoring=scoring,
                 refit=refit_metric,
-                cv=cv_obj,
+                cv=cv_folds if groups is not None else cv_obj,
                 n_jobs=n_jobs,
                 **search_kwargs,
             )
@@ -1933,6 +2004,9 @@ def train_qsar_regression(
         "performance_warning": "In-sample metrics; use an untouched holdout or outer CV for generalization.",
     }
 
+    if groups is not None:
+        artifact["training"]["n_groups"] = int(pd.Series(groups).nunique())
+        artifact["fold_indices"] = cv_folds
     return artifact
 
 
@@ -2132,6 +2206,7 @@ def cross_validate_model(
     manage_nan: str = "median",  # "mean", "median", "drop" or None
     return_estimator: bool = True,
     random_state: int = 42,  # NEW: Random state for reproducibility
+    groups=None,
 ) -> Dict[str, pd.DataFrame]:
     """
     Cross-validate a regression model and return detailed metrics.
@@ -2154,6 +2229,7 @@ def cross_validate_model(
         manage_nan: How to handle NaN values in the feature matrix
                    ("mean", "median", "mode", or None)
         return_estimator: If True, return fitted estimators
+        groups: Optional aligned chemical groups for grouped cross-validation.
         random_state: Seed for reproducibility (default: 42)
     
     Returns:
@@ -2189,7 +2265,11 @@ def cross_validate_model(
 
     print("\nStarting cross-validation...")
 
-    from sklearn.model_selection import KFold, StratifiedKFold, cross_validate
+    from sklearn.model_selection import KFold, StratifiedKFold, cross_validate, GridSearchCV, RandomizedSearchCV
+
+    groups = _validated_groups(X, groups, y)
+    if groups is not None and isinstance(model, (GridSearchCV, RandomizedSearchCV)):
+        raise ValueError("Use validate_qsar_external_cv for grouped nested searches")
 
     # Each CV clone fits its imputer on the training fold only.
     # Never compute imputation statistics on the full CV dataset.
@@ -2233,7 +2313,9 @@ def cross_validate_model(
             print(f"Using cv={cv}-fold CV (standard k-fold)")
         
         # Create appropriate cross-validator
-        if stratify:
+        if groups is not None:
+            cv = _group_cv(n_splits)
+        elif stratify:
             cv = StratifiedKFold(
                 n_splits=n_splits, 
                 shuffle=kfold_shuffle, 
@@ -2254,11 +2336,12 @@ def cross_validate_model(
             print("Warning: test_size/train_size ignored when custom cv object provided")
         print(f"Using custom cross-validator: {type(cv).__name__}")
 
+    cv_folds = _group_folds(_group_cv(cv), X, y, groups) if groups is not None else None
     cv_results = cross_validate(
         model,
         X,
         y,
-        cv=cv,
+        cv=cv_folds if cv_folds is not None else cv,
         scoring=scoring,
         n_jobs=-1,
         return_train_score=return_train_score,
@@ -2266,7 +2349,6 @@ def cross_validate_model(
         verbose=verbose,
         pre_dispatch="2*n_jobs",
         error_score='raise',  # QSAR: detect model failures early
-        groups=None,  # Allow GroupKFold if dataset has chemical families/congeneric series
     )
 
     results = {}
@@ -2275,7 +2357,7 @@ def cross_validate_model(
     time_elapsed = time.time() - start_time
     print(f"\nCross-validation {cv} completed in {time_elapsed:.2f} seconds.\n")
     # aprox time per fold
-    n_folds = cv.get_n_splits() if hasattr(cv, "get_n_splits") else cv
+    n_folds = len(cv_folds) if cv_folds is not None else (cv.get_n_splits() if hasattr(cv, "get_n_splits") else cv)
     print(f"Approx. time per fold: {time_elapsed / n_folds:.2f} seconds.")
 
     for metric in metrics:
@@ -2293,7 +2375,7 @@ def cross_validate_model(
             else cv_results[f"train_{metric}"]
         )
 
-        n_folds = cv.get_n_splits() if hasattr(cv, "get_n_splits") else cv
+        n_folds = len(cv_folds) if cv_folds is not None else (cv.get_n_splits() if hasattr(cv, "get_n_splits") else cv)
 
         df_metric = pd.DataFrame(
             {
@@ -2361,6 +2443,7 @@ def cross_validate_model(
         "summary": summary,
         "detailed": results,
         "cv_objects": cv_results,
+        **({"fold_indices": cv_folds} if cv_folds is not None else {}),
     }
 
 
@@ -2373,6 +2456,7 @@ def cross_validate_classification_model(
     return_train_score: bool = True,
     verbose: int = 1,
     return_estimator: bool = True,
+    groups=None,
 ) -> Dict[str, Any]:
     """
     Cross-validate a QSAR classification model and return detailed metrics including per-class metrics.
@@ -2386,6 +2470,7 @@ def cross_validate_classification_model(
         return_train_score: Include train scores in output
         verbose: Verbosity level
         return_estimator: Return fitted estimators per fold
+        groups: Optional aligned chemical groups for grouped cross-validation.
 
     Returns:
         Dict with 'summary', 'detailed' (per-metric DataFrames), 'cv_objects', 
@@ -2395,7 +2480,11 @@ def cross_validate_classification_model(
     import time
     import pandas as pd
     from sklearn.preprocessing import LabelEncoder
-    from sklearn.model_selection import StratifiedKFold, cross_validate
+    from sklearn.model_selection import StratifiedKFold, cross_validate, GridSearchCV, RandomizedSearchCV
+
+    groups = _validated_groups(X, groups, y)
+    if groups is not None and isinstance(model, (GridSearchCV, RandomizedSearchCV)):
+        raise ValueError("Use validate_qsar_external_cv for grouped nested searches")
 
     # --- Encode labels if necessary ---
     y = pd.Series(y)
@@ -2424,12 +2513,18 @@ def cross_validate_classification_model(
     }
 
     # --- Cross-validation setup ---
-    if isinstance(cv, int):
+    if groups is not None:
+        cv = _group_cv(cv, classification=True, shuffle=kfold_shuffle)
+    elif isinstance(cv, int):
         cv = StratifiedKFold(n_splits=cv, shuffle=kfold_shuffle, random_state=42 if kfold_shuffle else None)
 
     # Materialize splits once so aggregate CV metrics and per-class metrics
     # use the exact same folds.
-    cv_splits = list(cv.split(X, y_fit))
+    cv_splits = _group_folds(cv, X, y_fit, groups) if groups is not None else list(cv.split(X, y_fit))
+    if groups is not None:
+        for train, valid in cv_splits:
+            if len(np.unique(y_fit[train])) != n_classes or len(np.unique(y_fit[valid])) != n_classes:
+                raise ValueError("Grouped classification CV requires all classes in every fold; reduce cv or review groups")
     n_splits = len(cv_splits)
 
     start_time = time.time()
@@ -2558,6 +2653,7 @@ def cross_validate_classification_model(
         "summary": summary,
         "detailed": results,
         "cv_objects": cv_results,
+        **({"fold_indices": cv_splits} if groups is not None else {}),
         "label_encoder": le,
         "n_classes": n_classes,
         "class_names": class_names,
@@ -3082,10 +3178,15 @@ def train_qsar_classification(
     impute_nan: str | None = None, # Strategy for handling NaN values in features ('median', 'mean', 'drop', or None)
     early_stopping_rounds: int | None = None, # For tree-based models, number of rounds for early stopping based on validation set
     verbose: bool = True,
+    groups=None,
 ):
     """
     Train and cross-validate a QSAR classification model (stable RFE version).
     Handles SMOTE, external RFE, class weights, and CV metrics.
+
+    groups: optional aligned chemical group labels; uses StratifiedGroupKFold
+    for integer cv. Nested tuning propagates groups to every inner search.
+    Grouped CV requires cv_repeats=1 and no early stopping.
 
     Example usage:
         Minimal training with default settings:
@@ -3115,8 +3216,15 @@ def train_qsar_classification(
 
     # --- Clean target ---
     y = pd.Series(y)
+    if groups is not None and not X.index.equals(y.index):
+        raise ValueError("y and X must have identical indexes when groups is provided")
     mask = y.notna()
     Xc, yc = X.loc[mask], y.loc[mask]
+    groups = _validated_groups(X, groups, y)
+    if groups is not None:
+        if early_stopping_rounds is not None:
+            raise ValueError("Grouped CV does not support internal early stopping yet")
+        groups = groups[mask.to_numpy()]
 
     if yc.nunique() < 2:
         raise ValueError("Need at least two classes for classification.")
@@ -3128,6 +3236,8 @@ def train_qsar_classification(
         mask_feat = Xc.notna().all(axis=1)
         Xc = Xc.loc[mask_feat]
         yc = yc.loc[mask_feat]
+        if groups is not None:
+            groups = groups[mask_feat.to_numpy()]
 
     # --- Label encoding ---
     le = LabelEncoder()
@@ -3140,6 +3250,10 @@ def train_qsar_classification(
     # --- Base estimator ---
     estimator = _make_classifier(model_type, random_state, n_jobs, regularization_strength)
     
+    # Binary XGBoost derives scale_pos_weight from all provided labels.
+    # Reject this option in grouped mode rather than leaking fold labels.
+    if groups is not None and model_type.lower() == "xgboost" and balance_classes and n_classes == 2:
+        raise ValueError("Grouped binary XGBoost requires balance_classes=False (fold-local weights not implemented)")
     # --- Apply imbalance handling (QSAR-specific for class balance) ---
     imbalance_params, imbalance_info = _calculate_imbalance_params(
         y_fit, model_type, balance_classes=balance_classes
@@ -3196,7 +3310,24 @@ def train_qsar_classification(
 
     # --- Grid search or direct fit ---
     grid = _get_classification_param_grid(model_type)
-    if cv_repeats > 1:
+    if groups is not None:
+        cv_obj = _group_cv(cv, classification=True, random_state=random_state,
+                           shuffle=cv_shuffle, repeats=cv_repeats)
+        cv_folds = _group_folds(cv_obj, Xc, y_fit, groups)
+        # The existing metrics require every class to be represented per fold.
+        for train, valid in cv_folds:
+            if len(np.unique(y_fit[train])) != n_classes or len(np.unique(y_fit[valid])) != n_classes:
+                raise ValueError("Grouped classification CV requires all classes in every fold; reduce cv or review groups")
+        if tune and grid:
+            # The existing classifier evaluates nested searches, so verify that
+            # another grouped CV can be run within each outer training fold.
+            for train, _ in cv_folds:
+                inner = _group_folds(cv_obj, Xc.iloc[train], y_fit[train], groups[train])
+                for inner_train, inner_valid in inner:
+                    if (len(np.unique(y_fit[train][inner_train])) != n_classes or
+                            len(np.unique(y_fit[train][inner_valid])) != n_classes):
+                        raise ValueError("Nested grouped classification CV requires all classes in every inner fold; reduce cv")
+    elif cv_repeats > 1:
         from sklearn.model_selection import RepeatedStratifiedKFold
         cv_obj = RepeatedStratifiedKFold(n_splits=cv, n_repeats=cv_repeats, random_state=random_state)
     else:
@@ -3228,6 +3359,11 @@ def train_qsar_classification(
             )
         except (TypeError, ValueError):
             pipe.fit(Xc, y_fit)
+    elif groups is not None and tune and grid:
+        # With explicit sklearn metadata routing disabled, groups are passed
+        # directly to the search splitter; no groups reach the predictor.
+        with sklearn.config_context(enable_metadata_routing=False):
+            pipe.fit(Xc, y_fit, groups=groups)
     else:
         pipe.fit(Xc, y_fit)
 
@@ -3242,19 +3378,22 @@ def train_qsar_classification(
         "roc_auc": "roc_auc_ovr_weighted",
     }
 
-    cv_results = cross_validate(
-        pipe,
-        Xc,
-        y_fit,
-        cv=cv_obj,
-        scoring=scoring_dict,
-        n_jobs=n_jobs,
-        return_train_score=True,
-        return_estimator=True,  # QSAR: keep fold-wise estimators for AD/SHAP analysis
-        verbose=0,             # QSAR: quiet by default
-        pre_dispatch="2*n_jobs",  # QSAR: efficient job dispatch
-        error_score='raise',   # QSAR: fail fast on model errors
-    )
+    cv_kwargs = {"params": {"groups": groups}} if groups is not None and tune and grid else {}
+    with (sklearn.config_context(enable_metadata_routing=False) if groups is not None else nullcontext()):
+        cv_results = cross_validate(
+            pipe,
+            Xc,
+            y_fit,
+            cv=cv_folds if groups is not None else cv_obj,
+            scoring=scoring_dict,
+            n_jobs=n_jobs,
+            return_train_score=True,
+            return_estimator=True,
+            verbose=0,
+            pre_dispatch="2*n_jobs",
+            error_score="raise",
+            **cv_kwargs,
+        )
 
     summary = pd.DataFrame({
         "Metric": list(scoring_dict.keys()),
@@ -3411,6 +3550,9 @@ def train_qsar_classification(
         "cv_details": cv_results,
     }
 
+    if groups is not None:
+        artifact["training"]["n_groups"] = int(pd.Series(groups).nunique())
+        artifact["fold_indices"] = cv_folds
     return artifact
 
 
@@ -4233,7 +4375,9 @@ def validate_qsar_external_cv(
     When estimator is GridSearchCV/RandomizedSearchCV, each outer training
     fold independently performs its inner search (nested CV). With groups,
     a group-aware outer splitter and, for nested searches, group-aware
-    inner splitting must be configured by the caller.
+    inner splitting is enforced for direct search estimators (integer/None cv
+    is converted to grouped CV). Nested searches wrapped inside other estimators
+    are not automatically routed.
 
     Guidance:
         OECD QSAR Validation Guidance, Series on Testing and Assessment 69.
@@ -4248,11 +4392,13 @@ def validate_qsar_external_cv(
     from sklearn.base import clone
     from sklearn.model_selection import KFold, StratifiedKFold, cross_validate
     from sklearn.utils.multiclass import type_of_target
+    from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
 
     if not hasattr(estimator, "fit") or not hasattr(estimator, "get_params"):
         raise TypeError("estimator must be an sklearn-compatible estimator")
     if len(X) != len(y):
         raise ValueError("X and y must have the same number of rows")
+    groups = _validated_groups(X, groups, y)
     if isinstance(cv, int):
         if cv < 2:
             raise ValueError("cv must be at least 2")
@@ -4266,9 +4412,23 @@ def validate_qsar_external_cv(
     elif not hasattr(cv, "split"):
         raise TypeError("cv must be an integer or a cross-validation splitter")
 
-    folds = list(cv.split(X, y, groups))
+    folds = _group_folds(cv, X, y, groups) if groups is not None else list(cv.split(X, y))
     if not folds:
         raise ValueError("No validation folds generated")
+    fit_kwargs = {}
+    if groups is not None and isinstance(estimator, (GridSearchCV, RandomizedSearchCV)):
+        estimator = clone(estimator)
+        inner_cv = _group_cv(
+            5 if estimator.cv is None else estimator.cv,
+            classification=type_of_target(y) in {"binary", "multiclass"},
+            random_state=random_state,
+        )
+        estimator.set_params(cv=inner_cv)
+        # cross_validate slices this array to each outer training fold.
+        fit_kwargs["params"] = {"groups": groups}
+    elif groups is not None and any(isinstance(value, (GridSearchCV, RandomizedSearchCV))
+                                    for value in estimator.get_params(deep=True).values()):
+        raise ValueError("Pass the hyperparameter search as the top-level estimator for grouped nested CV")
     if scoring is None:
         scoring = (
             "balanced_accuracy"
@@ -4278,16 +4438,18 @@ def validate_qsar_external_cv(
 
     # Passing explicit indices ensures the returned scores correspond to
     # the exact recorded outer folds, even for random CV splitters.
-    result = cross_validate(
-        clone(estimator),
-        X,
-        y,
-        cv=folds,
-        scoring=scoring,
-        n_jobs=n_jobs,
-        return_estimator=return_estimator,
-        error_score="raise",
-    )
+    with (sklearn.config_context(enable_metadata_routing=False) if groups is not None else nullcontext()):
+        result = cross_validate(
+            clone(estimator),
+            X,
+            y,
+            cv=folds,
+            scoring=scoring,
+            n_jobs=n_jobs,
+            return_estimator=return_estimator,
+            error_score="raise",
+            **fit_kwargs,
+        )
     scores = {
         k: {"mean": float(np.mean(v)), "std": float(np.std(v, ddof=1)) if len(v) > 1 else 0.0}
         for k, v in result.items()

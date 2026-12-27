@@ -104,3 +104,41 @@ a joblib artifact separately from existing `save_model()` packages;
 `inference.predict()` does not automatically route these artifacts.
 Use `ScaffoldAwareQSAR.load(...).predict(..., smiles)`. Load joblib files
 only from trusted sources.
+
+## Group-aware classical training
+
+The optional `groups` argument to the existing regression and classification
+trainers keeps each chemical group together during internal cross-validation.
+Use the existing split helper to compute the same grouping for cyclic and
+acyclic molecules, and keep group labels separate from numeric features.
+
+```python
+from pharmatoxai.splitting import scaffold_group_keys, split_dataset
+from pharmatoxai.training import train_qsar_regression, train_qsar_classification
+
+groups = scaffold_group_keys(df, "Scaffold", smiles_col="SMILES_clean")
+train_idx, test_idx, _, _ = split_dataset(
+    df, target_col="Activity", scaffold_col="Scaffold",
+    smiles_col="SMILES_clean", method="scaffold",
+)
+result = train_qsar_regression(
+    X.loc[train_idx], df.loc[train_idx, "Activity"],
+    model_type="random_forest", groups=groups.loc[train_idx], cv=3,
+    tune=True, random_state=42,
+)
+```
+
+For classification, `groups` selects StratifiedGroupKFold when `cv` is an
+integer. Explicit GroupKFold/StratifiedGroupKFold objects are supported.
+The groups must align with X, and cannot contain missing values. Fold indices
+are returned in `result["fold_indices"]` and refer to rows after missing-target
+(and classification missing-feature) filtering.
+
+Grouped CV currently requires `cv_repeats=1`, no internal early stopping,
+and adequate group/class coverage. Binary XGBoost requires
+`balance_classes=False` in grouped mode until fold-fitted weights are
+implemented. For nested group validation, use `validate_qsar_external_cv`
+with the search estimator at the top level. The existing
+`cross_validate_model` and `cross_validate_classification_model` also
+accept groups for ordinary estimators. The default behavior without groups
+is unchanged. This option does not by itself establish predictive validity.

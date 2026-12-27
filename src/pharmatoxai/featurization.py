@@ -1042,6 +1042,244 @@ def calculate_molfeat_dataframe(
     )
     
     return result
+
+# ==========================================================
+# Public entry point for molecular features
+# ==========================================================
+
+def generate_features(
+    data,
+    backends="rdkit2d",
+    *,
+    smiles_col="SMILES",
+    backend_options=None,
+    include_input=False,
+    output="dataframe",
+):
+    """Calculate one or more molecular representations using existing featurizers.
+
+    Parameters
+    ----------
+    data : DataFrame, Series, iterable of str, or str
+        Molecular SMILES. DataFrames can also carry xTB charge, UHF and
+        solvent columns. A single string is treated as one molecule.
+    backends : str or iterable of str
+        Choose any of: rdkit2d, rdkit_full, rdkit_custom, morgan, maccs,
+        mordred, padel, ecfp, fcfp, molfeat_maccs, molfeat_rdkit2d,
+        pharmacophore_2d, chemberta, molfeat_chemberta, graphormer,
+        transformer, xtb, alerts, opera_pka, morgan_chiral, deepchem_graph,
+        pyg_graph, nitrosamine.
+        ChemBERTa and transformer use Hugging Face directly; ecfp, fcfp,
+        and the molfeat-prefixed backends use Molfeat, as do Graphormer
+        and pharmacophore_2d.
+    smiles_col : str
+        SMILES column when data is a DataFrame.
+    backend_options : dict, optional
+        Keyword arguments for each backend, keyed by its name.
+        For example {"morgan": {"radius": 3, "n_bits": 1024},
+        "chemberta": {"device": "cuda", "batch_size": 16}}.
+    include_input : bool
+        Append features to the original data instead of returning just
+        the numerical matrix. Only applies to dataframe output.
+    output : {"dataframe", "blocks"}
+        Dataframe concatenates numerical features in the requested order.
+        Blocks returns a dictionary of separate numerical DataFrames,
+        lists of graphs, or (token embeddings, attention mask) tuples
+        for transformers with output="tokens", or the site-specific analysis
+        records of the nitrosamine backend.
+
+    Notes
+    -----
+    Original row order and index (even duplicate labels) are preserved.
+    Invalid SMILES, missing dependencies and incomplete backend results
+    raise errors rather than silently removing molecules or feature blocks.
+    Descriptor-level missing values remain NaN for downstream cleaning.
+    No scaling, imputation, feature selection or model fitting is performed.
+    Optional packages/models are loaded only when their backend is selected.
+    """
+    from scipy import sparse
+
+    supported = (
+        "rdkit2d", "rdkit_full", "rdkit_custom", "morgan", "maccs",
+        "mordred", "padel", "ecfp", "fcfp", "molfeat_maccs",
+        "molfeat_rdkit2d", "pharmacophore_2d", "chemberta",
+        "molfeat_chemberta", "graphormer", "transformer", "xtb",
+        "deepchem_graph", "pyg_graph", "alerts", "opera_pka", "morgan_chiral",
+        "nitrosamine",
+    )
+    names = [backends] if isinstance(backends, str) else list(backends)
+    if not names or any(name not in supported for name in names):
+        raise ValueError(f"Choose backends from: {', '.join(supported)}")
+    if len(set(names)) != len(names):
+        raise ValueError("Each backend may only be requested once.")
+    options = {} if backend_options is None else backend_options
+    if not isinstance(options, dict) or any(not isinstance(v, dict) for v in options.values()):
+        raise ValueError("backend_options must map backend names to dictionaries.")
+    if set(options) - set(names):
+        raise ValueError("backend_options contains a backend that was not requested.")
+    if output not in ("dataframe", "blocks"):
+        raise ValueError("output must be 'dataframe' or 'blocks'.")
+    if output == "blocks" and include_input:
+        raise ValueError("include_input is only supported with dataframe output.")
+    if output == "dataframe" and any(
+        name in ("deepchem_graph", "pyg_graph", "nitrosamine")
+        or (name in ("chemberta", "transformer")
+            and options.get(name, {}).get("output") == "tokens")
+        for name in names
+    ):
+        raise ValueError("Graphs, token tensors and nitrosamine records require output='blocks'.")
+
+    if isinstance(data, pd.DataFrame):
+        if not data.columns.is_unique:
+            raise ValueError("Input DataFrame column names must be unique.")
+        original = data.copy()
+        smiles = original[smiles_col]
+    elif isinstance(data, pd.Series):
+        smiles = data.copy()
+        original = smiles.to_frame(name=smiles_col)
+    else:
+        smiles = pd.Series([data] if isinstance(data, str) else list(data), dtype=object)
+        original = smiles.to_frame(name=smiles_col)
+    if smiles.empty:
+        raise ValueError("Provide at least one SMILES.")
+
+    # Legacy backends use pandas indices to join their results. A temporary
+    # positional index keeps repeated compound IDs from multiplying rows.
+    items = smiles.reset_index(drop=True).map(
+        lambda value: value.strip() if isinstance(value, str) else None
+    )
+    mols = smiles_to_mols(items)
+    invalid = [i for i, mol in enumerate(mols) if mol is None or not mol.GetNumAtoms()]
+    if invalid:
+        raise ValueError(f"Invalid or empty SMILES at row positions {invalid}.")
+    source = items.to_frame(name="__input_smiles__")
+    blocks = {}
+
+    molfeat_names = {
+        "ecfp": "ecfp",
+        "fcfp": "fcfp",
+        "molfeat_maccs": "maccs",
+        "molfeat_rdkit2d": "rdkit_2d",
+        "pharmacophore_2d": "pharm2d",
+        "molfeat_chemberta": "chemberta",
+        "graphormer": "graphormer",
+    }
+
+    for name in names:
+        kwargs = dict(options.get(name, {}))
+        try:
+            if name in ("rdkit2d", "rdkit_full"):
+                result = calculate_descriptors_dataframe(
+                    source, "__input_smiles__", rdkit_all=name == "rdkit_full", **kwargs
+                )
+            elif name == "rdkit_custom":
+                result = calculate_custom_descriptors_dataframe(source, "__input_smiles__", **kwargs)
+            elif name in ("morgan", "maccs"):
+                result = generate_fingerprints_dataframe(
+                    source, "__input_smiles__", fp_type=name, **kwargs
+                )
+            elif name == "mordred":
+                result = calculate_mordred_dataframe(source, "__input_smiles__", **kwargs)
+            elif name == "padel":
+                result = calculate_padel_dataframe(source, "__input_smiles__", **kwargs)
+            elif name in molfeat_names:
+                from pharmatoxai.molfeat_featurization import run_featurization
+                result = run_featurization(items, molfeat_names[name], **kwargs)
+            elif name in ("chemberta", "transformer"):
+                from pharmatoxai.transformer_featurization import MolecularTransformer
+                encoder = MolecularTransformer(**kwargs)
+                if encoder.output == "tokens":
+                    tokens, mask = encoder.transform_with_mask(items)
+                    if tokens.ndim != 3 or mask.shape != tokens.shape[:2] or len(tokens) != len(items):
+                        raise ValueError("Token embeddings or attention mask are misaligned.")
+                    blocks[name] = (tokens, mask)
+                    continue
+                result = pd.DataFrame(
+                    encoder.transform(items), columns=encoder.get_feature_names_out()
+                )
+            elif name == "xtb":
+                from pharmatoxai.qm_featurization import calculate_xtb_features_dataframe
+
+                # Only pass molecular inputs to xTB, not unrelated endpoints
+                # or pre-existing features from the user's dataset.
+                source_xtb = source.copy()
+                for key in ("charge_col", "uhf_col", "solvent_col"):
+                    col = kwargs.get(key)
+                    if col is not None:
+                        internal_col = f"__input_{key}__"
+                        source_xtb[internal_col] = original[col].to_numpy()
+                        kwargs[key] = internal_col
+                kwargs.setdefault("keep_failed", True)
+                result = calculate_xtb_features_dataframe(source_xtb, "__input_smiles__", **kwargs)
+                if "xtb_status" in result and not result["xtb_status"].eq("ok").all():
+                    failed = result.index[result["xtb_status"].ne("ok")].tolist()
+                    raise ValueError(f"xTB failed at row positions {failed}; use its own function for diagnostics.")
+                result = result.iloc[:, len(source_xtb.columns):].drop(
+                    columns=["xtb_status", "xtb_error"], errors="ignore"
+                )
+            elif name == "alerts":
+                from pharmatoxai.alerts import calculate_alerts_dataframe
+                result = calculate_alerts_dataframe(source, "__input_smiles__", **kwargs)
+            elif name == "opera_pka":
+                from pharmatoxai.pka import add_opera_pka_features
+                result = add_opera_pka_features(source, smiles_col="__input_smiles__", **kwargs)
+                result = result.iloc[:, len(source.columns):].drop(
+                    columns=["pka_status"], errors="ignore"
+                )
+            elif name == "morgan_chiral":
+                from pharmatoxai.contrastive_learning import morgan_fingerprints
+                arr = morgan_fingerprints(items, **kwargs)
+                result = pd.DataFrame(arr, columns=[f"MorganFP_{i}" for i in range(arr.shape[1])])
+            elif name == "nitrosamine":
+                from pharmatoxai.nitrosamine import analyze_nitrosamine_list
+                records = analyze_nitrosamine_list(items.tolist(), **kwargs)
+                if len(records) != len(items) or any(not record["valid"] for record in records):
+                    raise ValueError("Nitrosamine analysis failed or returned misaligned records.")
+                blocks[name] = records
+                continue
+            elif name in ("deepchem_graph", "pyg_graph"):
+                from pharmatoxai.graph_featurization import featurize_graphs, featurize_pyg
+                fn = featurize_graphs if name == "deepchem_graph" else featurize_pyg
+                graphs = fn(items, **kwargs)
+                if len(graphs) != len(items):
+                    raise ValueError("Graph output is misaligned.")
+                blocks[name] = graphs
+                continue
+
+            if name in ("rdkit2d", "rdkit_full", "rdkit_custom", "morgan",
+                        "maccs", "mordred", "padel"):
+                result = result.iloc[:, len(source.columns):]
+
+            if sparse.issparse(result):
+                result = pd.DataFrame.sparse.from_spmatrix(result)
+            if not isinstance(result, pd.DataFrame) or not result.shape[1]:
+                raise ValueError("No features were generated; check backend dependencies and inputs.")
+            if not result.index.equals(items.index):
+                raise ValueError("Backend did not return one row per molecule in input order.")
+
+            # PaDEL returns numeric values as strings. Other backends may
+            # return None for unavailable descriptors (e.g. xTB).
+            if name == "padel":
+                result = result.replace({"NaN": np.nan, "nan": np.nan, "": np.nan})
+            result = result.apply(pd.to_numeric, errors="raise")
+            result.columns = [f"{name}__{col}" for col in result.columns]
+            if not result.columns.is_unique:
+                raise ValueError("Backend returned duplicate feature names.")
+            result.index = original.index
+            blocks[name] = result
+        except Exception as exc:
+            raise RuntimeError(f"Feature backend '{name}' failed: {exc}") from exc
+
+    if output == "blocks":
+        return blocks
+    features = pd.concat(list(blocks.values()), axis=1)
+    if include_input:
+        collisions = original.columns.intersection(features.columns)
+        if len(collisions):
+            raise ValueError(f"Input already contains feature columns: {collisions.tolist()}")
+        return pd.concat([original, features], axis=1)
+    return features
+
 # ==========================================================
 # Metrics
 # ==========================================================

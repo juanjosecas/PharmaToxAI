@@ -42,6 +42,7 @@ _EXPORTS: Dict[str, str] = {
     "stdsmi": "pharmatoxai.curation",
     "deduplicate_smiles": "pharmatoxai.curation",
     "remove_outliers": "pharmatoxai.curation",
+    "generate_features": "pharmatoxai.featurization",
     "calculate_custom_descriptors": "pharmatoxai.featurization",
     "smiles_to_mols": "pharmatoxai.featurization",
     "calculate_2d_descriptors": "pharmatoxai.featurization",

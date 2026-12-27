@@ -4,6 +4,74 @@
 
 The `featurization` module provides tools for converting molecular structures (SMILES) into numerical features suitable for machine learning. It supports multiple types of molecular representations including fingerprints and physicochemical descriptors from RDKit, Mordred, and PaDEL.
 
+## One entry point for all molecular feature generators
+
+Use `generate_features()` when you want to combine several molecular
+representations. The individual functions and previous wrappers are unchanged.
+
+```python
+from pharmatoxai import generate_features
+
+X = generate_features(
+    df,
+    backends=["rdkit2d", "morgan", "chemberta"],
+    smiles_col="SMILES",
+    backend_options={
+        "morgan": {"radius": 2, "n_bits": 1024},
+        "chemberta": {"device": "cuda", "batch_size": 16, "canonicalize": True},
+    },
+)
+```
+
+The result contains numeric columns only, ready for the usual cleaning and ML
+workflow. Use `include_input=True` to keep SMILES, endpoints and metadata alongside
+the features (do not pass those extra columns to the estimator). A list, Series
+or single SMILES is also accepted.
+
+| Backend names | What they calculate |
+| --- | --- |
+| `rdkit2d`, `rdkit_full`, `rdkit_custom` | Curated, full and custom RDKit descriptors |
+| `morgan`, `maccs`, `morgan_chiral` | RDKit fingerprints |
+| `mordred`, `padel` | Molecular descriptor sets |
+| `ecfp`, `fcfp`, `molfeat_maccs`, `molfeat_rdkit2d`, `pharmacophore_2d` | Molfeat fingerprint and descriptor blocks |
+| `chemberta`, `transformer` | Hugging Face frozen embeddings; set `model_name` for compatible checkpoints |
+| `molfeat_chemberta`, `graphormer` | Molfeat pretrained embeddings |
+| `xtb`, `opera_pka`, `alerts` | Electronic, ionization and structural-alert features |
+| `deepchem_graph`, `pyg_graph`, `nitrosamine` | Graphs or variable-length, site-specific records; blocks only |
+
+For example, set `backend_options={"xtb": {"work_root": "xtb_runs", "gfn_level": 2}}`
+or `backend_options={"opera_pka": {"opera_executable": "/path/to/OPERA"}}` when
+selecting those installed external programs. See their individual documentation
+for backend-specific parameters. OPERA may report missing values for molecules
+that are not ionizable or for failed predictions; use the original pKa API for
+diagnostics. Do not assume predictions are experimental measurements.
+
+`output="blocks"` is useful for graph or token-level models, or to inspect
+feature families separately:
+
+```python
+blocks = generate_features(
+    ["CCO", "CC(=O)O", "c1ccccc1"],
+    ["morgan", "transformer"],
+    backend_options={"transformer": {"output": "tokens"}},
+    output="blocks",
+)
+X_fp = blocks["morgan"]
+tokens, mask = blocks["transformer"]
+```
+
+Columns have a backend prefix (e.g. `morgan__MorganFP_0`) to prevent ambiguity.
+The input index and order are retained, including repeated labels. Invalid
+SMILES, absent optional dependencies, and incomplete backend outputs raise an
+error rather than silently dropping rows. Individual missing descriptor values
+are not imputed. Some backends, especially xTB, can produce different descriptor
+columns depending on which properties are available; check the training feature
+schema at inference, and use the same backend options and model revision.
+Keep scaling, imputation and feature selection inside the training pipeline.
+Token embeddings and graphs are aligned positionally and are never flattened
+implicitly. Optional dependencies and first-time model downloads are required
+only for the requested backends.
+
 ## Theory
 
 **Why Molecular Featurization?**

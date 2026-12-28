@@ -369,6 +369,71 @@ If `uv run python -m pip check` reports `No module named pip`, run `uv pip check
 For a full QSAR workflow, continue with [Quick Start](#quick-start) and the [API reference](docs/API_REFERENCE.md).
 
 
+### 7. Audit all local PharmaToxAI installations
+
+If you have installed PharmaToxAI in several Python environments, run the standalone
+diagnostic from the repository root. The launcher needs only Python 3.11 or 3.12
+and the standard library; PharmaToxAI does not need to be installed in the
+launching interpreter. No packages or models are downloaded or installed by the
+script.
+
+```bash
+python scripts/check_installations.py
+# Include a dependency consistency check (pip check) in each installation:
+python scripts/check_installations.py --pip-check
+# Save a machine-readable report:
+python scripts/check_installations.py --json > pharmatoxai-installations.json
+```
+
+The script discovers the current Python, Python executables on PATH, Conda/Mamba/
+micromamba environments, local venv/uv project environments, uv-managed Python
+and tool environments, and Jupyter kernels with absolute Python paths. On
+Windows, the Python launcher is also queried when present. It groups interpreter
+aliases belonging to the same environment and runs each check in a separate
+process.
+
+To include environments stored elsewhere, add a project directory (searched
+one level deep) or an explicit interpreter. Both options can be repeated:
+
+```bash
+python scripts/check_installations.py --root ~/Documents --root ~/projects
+python scripts/check_installations.py --python /path/to/env/bin/python
+```
+
+Windows PowerShell example:
+
+```powershell
+python scripts/check_installations.py --root "$HOME\Documents" --python "C:\path\to\env\Scripts\python.exe"
+```
+
+Each report includes the interpreter, package location and version, Python
+compatibility, core scientific imports (NumPy, pandas, RDKit, SciPy, scikit-learn,
+PyTorch), and a functional PharmaToxAI descriptor calculation using ethanol
+(`CCO`, molecular weight approximately 46.07 g/mol). Additional package
+discoverability, Java/xTB on PATH and PyTorch CUDA availability are reported
+separately; their presence does not guarantee that every feature works.
+
+| Status | Meaning |
+| --- | --- |
+| `OK` | Installed and passed the basic functional checks |
+| `BROKEN` | Installed, but a required check failed |
+| `NOT_INSTALLED` | No PharmaToxAI module or distribution detected |
+| `PROBE_ERROR` | Interpreter could not be executed or checked (including timeout) |
+
+Exit codes: `0` = at least one working installation and no failures; `1` =
+broken installation or probe error; `2` = no installation detected. Use
+`--timeout 180` to allow more time per probe on slower machines. Discovery warnings
+are reported separately; `--pip-check` can also flag unrelated dependency
+conflicts in the environment.
+
+Only run this script against trusted local environments: it executes discovered
+Python interpreters and imports packages. It does not search the entire disk,
+activate Conda hooks, or inspect Docker/remote environments automatically.
+Run it inside the container or remote machine to audit those installations.
+For kernels launched through wrappers or using relative Python paths, give
+the real interpreter with `--python`. The checks are smoke tests rather than
+a replacement for the full test suite.
+
 ## Quick Start
 
 ```python

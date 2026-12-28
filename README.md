@@ -210,7 +210,9 @@ mkdir qsar-project
 cd qsar-project
 uv venv --python 3.11
 uv pip install --python .venv/bin/python "pharmatoxai[notebooks] @ git+https://github.com/juanjosecas/PharmaToxAI.git"
-uv run --no-project --python .venv/bin/python jupyter lab
+uv pip install --python .venv/bin/python jupyterlab ipykernel
+.venv/bin/python -m ipykernel install --user --name pharmatoxai-uv --display-name "Python (PharmaToxAI · uv)"
+.venv/bin/python -m jupyter lab
 ```
 
 On Windows PowerShell, replace `.venv/bin/python` with `.venv\Scripts\python.exe`. If a direct Git dependency fails to resolve, use the cloned-checkout procedure above.
@@ -336,7 +338,7 @@ In **VS Code / Positron**, open the project folder, run **Python: Select Interpr
 # uv (from the checkout; retain desired extras):
 git pull --ff-only
 uv sync --python 3.11 --extra notebooks
-uv run python -m pip check  # requires pip installed in the uv environment
+uv pip check --python .venv/bin/python
 
 # Conda/Mamba (from the checkout, after activating the environment):
 git pull --ff-only

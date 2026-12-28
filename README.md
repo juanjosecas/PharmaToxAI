@@ -174,6 +174,199 @@ python -m pip install -e .
 Some quantum workflows also expect an external `xtb` executable on `PATH`.
 PaDEL descriptor generation requires Java.
 
+## Using PharmaToxAI in JupyterLab, Jupyter Notebook, scripts and IDEs
+
+PharmaToxAI is a **Python library**, not a separate executable. After installing it, import it from a Python process that uses the **same environment**. The commands below assume you already cloned the repository and installed PharmaToxAI using one of the methods in [Installation](#installation).
+
+**Pick one environment manager** (uv, Conda/Mamba, or venv/pip) for a project. Do not install different versions of RDKit, NumPy or PyTorch in the same environment using multiple managers without checking compatibility.
+
+| Where you want to work | Recommended way to start |
+| --- | --- |
+| **JupyterLab** | Install the `notebooks` extra, register an `ipykernel` from your environment, select that kernel |
+| **Classic Jupyter Notebook** | Start `jupyter notebook` in the environment and select the same kernel |
+| **Python script** | `uv run python analysis.py`, `conda run -n pharmatoxai python analysis.py`, or the venv Python |
+| **VS Code / Positron** | Select the exact environment interpreter (and matching notebook kernel) |
+| **Interactive Python terminal** | Start `uv run python`, `conda run -n pharmatoxai python` or the venv Python |
+
+### 1. JupyterLab with uv (recommended for a repository checkout)
+
+From the root of the PharmaToxAI checkout:
+
+```bash
+uv python install 3.11
+uv sync --python 3.11 --extra notebooks
+uv run python -m ipykernel install --user --name pharmatoxai-uv --display-name "Python (PharmaToxAI · uv)"
+uv run jupyter lab
+```
+
+Open the URL printed by JupyterLab. In a notebook, choose **Kernel → Change Kernel → Python (PharmaToxAI · uv)**. JupyterLab and the kernel are both installed in the local `.venv/` created by uv; the kernel can also be selected from another Jupyter server on the same computer.
+
+Use `uv sync --python 3.11 --extra notebooks --extra pyg` if you also need the optional PyTorch Geometric integration. Each `uv sync` should include all extras you intend to retain in the synchronized environment.
+
+**Without cloning the source**, create your own project folder and install PharmaToxAI from GitHub into a uv-managed environment:
+
+```bash
+mkdir qsar-project
+cd qsar-project
+uv venv --python 3.11
+uv pip install --python .venv/bin/python "pharmatoxai[notebooks] @ git+https://github.com/juanjosecas/PharmaToxAI.git"
+uv run --no-project --python .venv/bin/python jupyter lab
+```
+
+On Windows PowerShell, replace `.venv/bin/python` with `.venv\Scripts\python.exe`. If a direct Git dependency fails to resolve, use the cloned-checkout procedure above.
+
+### 2. JupyterLab with Conda, Mamba or micromamba
+
+If you cloned the repository and use its CPU environment file:
+
+```bash
+# Choose one manager; conda can also manage an environment created by mamba.
+mamba env create -f environment.yml
+# Or: conda env create -f environment.yml
+
+conda activate pharmatoxai
+python -m pip install -e .
+python -m pip install ipykernel jupyterlab
+python -m ipykernel install --user --name pharmatoxai-conda --display-name "Python (PharmaToxAI · Conda)"
+jupyter lab
+```
+
+The existing `environment.yml` already installs Jupyter and `ipykernel`; the explicit `jupyterlab` installation ensures the JupyterLab interface is available. For GPU use, use `environment-gpu.yml` and `conda activate pharmatoxai-gpu` instead, and give its kernel a distinct name such as `pharmatoxai-gpu`. Check `torch.cuda.is_available()` before assuming CUDA works.
+
+For a small, manually managed environment instead of the full YAML:
+
+```bash
+mamba create -n pharmatoxai python=3.11 -y
+conda activate pharmatoxai
+python -m pip install -e ".[notebooks]"
+python -m ipykernel install --user --name pharmatoxai-conda --display-name "Python (PharmaToxAI · Conda)"
+jupyter lab
+```
+
+Run these commands inside the cloned PharmaToxAI directory. If using only `conda`, replace `mamba create` with `conda create`. With micromamba, use `micromamba create` and `micromamba activate`, then run the same Python commands.
+
+### 3. JupyterLab with venv and pip
+
+From the cloned repository on Linux/macOS:
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[notebooks]"
+python -m ipykernel install --user --name pharmatoxai-venv --display-name "Python (PharmaToxAI · venv)"
+python -m jupyter lab
+```
+
+Windows PowerShell:
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -e ".[notebooks]"
+.\.venv\Scripts\python.exe -m ipykernel install --user --name pharmatoxai-venv --display-name "Python (PharmaToxAI - venv)"
+.\.venv\Scripts\python.exe -m jupyter lab
+```
+
+**Jupyter Notebook (classic interface):** from the same environment, install `notebook` if needed, then run `python -m jupyter notebook` (or `uv run jupyter notebook` after installing the `notebook` package in the uv environment). JupyterLab is the recommended default.
+
+### 4. Verify imports inside a notebook
+
+Run this in the **first cell** of your `.ipynb` file, regardless of the environment manager:
+
+```python
+import sys
+import importlib.metadata as metadata
+from rdkit import Chem
+from pharmatoxai.featurization import calculate_2d_descriptors
+
+print("Python:", sys.executable)
+print("PharmaToxAI:", metadata.version("pharmatoxai"))
+print("RDKit:", metadata.version("rdkit"))
+
+smiles = "CCO"  # Ethanol; minimal smoke test
+assert Chem.MolFromSmiles(smiles) is not None
+properties = calculate_2d_descriptors(smiles)
+assert isinstance(properties, dict) and properties
+print("Descriptor count:", len(properties))
+print("Example:", list(properties.items())[:5])
+```
+
+The `sys.executable` path must point to the expected `.venv` or Conda environment. The kernel can differ from the Python interpreter used to launch the Jupyter server. **If an import fails in a notebook but works in a terminal, first check the selected kernel.** Restart the kernel after installing or upgrading packages.
+
+### 5. Running a Python script (terminal, VS Code or scheduler)
+
+Create `analysis.py` in your own working directory:
+
+```python
+from pathlib import Path
+import pandas as pd
+from pharmatoxai.featurization import calculate_2d_descriptors
+
+smiles = ["CCO", "CC(=O)O", "c1ccccc1"]
+rows = [{"SMILES": smi, **calculate_2d_descriptors(smi)} for smi in smiles]
+table = pd.DataFrame(rows)
+table.to_csv(Path("descriptors.csv"), index=False)
+print(f"Saved {len(table)} molecules and {len(table.columns) - 1} descriptors")
+```
+
+This smoke example does not require downloading a dataset and writes `descriptors.csv` to the **current working directory**. Run it with your chosen environment (assuming the script is in the directory you run the command from):
+
+```bash
+# uv project (inside the PharmaToxAI checkout):
+uv run python analysis.py
+
+# Conda/Mamba environment, from any directory:
+conda run -n pharmatoxai python analysis.py
+
+# venv, on Linux/macOS:
+.venv/bin/python analysis.py
+
+# venv, on Windows PowerShell:
+# .\.venv\Scripts\python.exe analysis.py
+```
+
+For Conda, `conda activate pharmatoxai` followed by `python analysis.py` is equivalent. On Windows, the Conda or uv launch methods work from PowerShell as well; use the appropriate environment Python rather than whichever `python` happens to be on `PATH`.
+
+In **VS Code / Positron**, open the project folder, run **Python: Select Interpreter** and choose `.venv/bin/python` (Linux/macOS), `.venv\Scripts\python.exe` (Windows), or the Python executable inside your Conda environment. For notebooks, select the matching kernel separately. A VS Code terminal and a notebook can use different environments.
+
+### 6. Updating, reproducing and troubleshooting an environment
+
+```bash
+# uv (from the checkout; retain desired extras):
+git pull --ff-only
+uv sync --python 3.11 --extra notebooks
+uv run python -m pip check  # requires pip installed in the uv environment
+
+# Conda/Mamba (from the checkout, after activating the environment):
+git pull --ff-only
+python -m pip install -e ".[notebooks]"
+python -m pip check
+
+# venv/pip (from the checkout, after activating the environment):
+git pull --ff-only
+python -m pip install -e ".[notebooks]"
+python -m pip check
+```
+
+If `uv run python -m pip check` reports `No module named pip`, run `uv pip check --python .venv/bin/python` instead (on Windows: `.venv\Scripts\python.exe`). `uv sync` can alter installed packages to match the project's specified extras. For reproducible projects, commit and use a tested `uv.lock` or export an explicit environment specification; package version ranges alone do not fix a unique environment.
+
+**Common problems:**
+
+| Symptom | Likely cause and check |
+| --- | --- |
+| `ModuleNotFoundError: pharmatoxai` | Wrong Python/kernel, or package not installed in that environment. Check `sys.executable` and `python -m pip show pharmatoxai` (or `uv pip list`). |
+| Jupyter uses another Python | Select the named kernel; check `jupyter kernelspec list` and reinstall `ipykernel` from the intended interpreter. |
+| `No module named ipykernel` | Install the `notebooks` extra in the selected environment. |
+| NumPy / RDKit ABI errors | Avoid unmanaged upgrades to NumPy 2 with older RDKit wheels. The supplied Conda YAML uses NumPy 1.x; verify versions. |
+| PaDEL does not start | Install a supported Java runtime and check `java -version`. |
+| xTB calculations fail | Install the external `xtb` binary and check `xtb --version`. |
+| CUDA not available | Check drivers, PyTorch build, and `python -c "import torch; print(torch.cuda.is_available())"`. |
+| Notebook uses outdated source after editing | Restart the kernel; editable installs expose source changes but do not automatically reload imported modules. |
+
+For a full QSAR workflow, continue with [Quick Start](#quick-start) and the [API reference](docs/API_REFERENCE.md).
+
+
 ## Quick Start
 
 ```python

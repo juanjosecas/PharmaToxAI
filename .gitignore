@@ -10,6 +10,9 @@ src/pharmatoxai/__pycache__/*.pyc  # compiled python in src subdirs
 
 # === Build/packaging outputs (generated) ===
 build/                  # build artifacts
+build/lib
+build/lib/pharmatoxai
+build/bdist.linux-x86_64
 _dist/                  # custom dist folder if used
 # egg-info: also excluded via pattern below for robustness
 src/*.egg-info/

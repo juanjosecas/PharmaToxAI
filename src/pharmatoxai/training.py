@@ -4011,6 +4011,7 @@ def nested_cv_evaluate(
     task: str = "regression",
     cv_outer: int = 5,
     cv_inner: int = 3,
+    groups: Any = None,
     scoring: Optional[str] = None,
     random_state: int = 42,
     n_jobs: int = -1,
@@ -4057,7 +4058,7 @@ def nested_cv_evaluate(
         ... )
         >>> print(f"Mean R²: {results['mean_score']:.4f} ± {results['std_score']:.4f}")
     """
-    from sklearn.model_selection import KFold, StratifiedKFold
+    from sklearn.model_selection import KFold, StratifiedKFold, GroupKFold, StratifiedGroupKFold
 
     if cv_outer < 2 or cv_inner < 2:
         raise ValueError("cv_outer and cv_inner must be >= 2")
@@ -4065,8 +4066,15 @@ def nested_cv_evaluate(
     if task not in ["regression", "classification"]:
         raise ValueError("task must be 'regression' or 'classification'")
 
+    groups_arr = _validated_groups(X, groups, y)
+
     # Prepare outer CV splitter
-    if task == "regression":
+    if groups_arr is not None:
+        if task == "regression":
+            outer_cv = GroupKFold(n_splits=cv_outer)
+        else:
+            outer_cv = StratifiedGroupKFold(n_splits=cv_outer, shuffle=True, random_state=random_state)
+    elif task == "regression":
         outer_cv = KFold(n_splits=cv_outer, shuffle=True, random_state=random_state)
     else:
         outer_cv = StratifiedKFold(n_splits=cv_outer, shuffle=True, random_state=random_state)
@@ -4077,11 +4085,18 @@ def nested_cv_evaluate(
     X_array = np.asarray(X)
     y_array = np.asarray(y).ravel()
 
-    for fold_idx, (train_idx, test_idx) in enumerate(outer_cv.split(X_array, y_array)):
+    outer_splits = (
+        outer_cv.split(X_array, y_array, groups_arr)
+        if groups_arr is not None
+        else outer_cv.split(X_array, y_array)
+    )
+
+    for fold_idx, (train_idx, test_idx) in enumerate(outer_splits):
         X_train_fold = X_array[train_idx]
         y_train_fold = y_array[train_idx]
         X_test_fold = X_array[test_idx]
         y_test_fold = y_array[test_idx]
+        groups_train_fold = groups_arr.iloc[train_idx] if groups_arr is not None else None
 
         # Inner CV for hyperparameter tuning
         result = train_qsar_model(
@@ -4091,6 +4106,7 @@ def nested_cv_evaluate(
             task=task,
             tune=True,
             cv=cv_inner,
+            groups=groups_train_fold,
             scoring=scoring,
             random_state=random_state,
             n_jobs=n_jobs,

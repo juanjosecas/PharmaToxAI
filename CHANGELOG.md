@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.1](https://github.com/juanjosecas/PharmaToxAI/compare/pharmatoxai-v0.4.0...pharmatoxai-v0.4.1) (2027-01-01)
+
+
+### Documentation
+
+* correct uv environment verification and direct Jupyter launch ([8f97f9d](https://github.com/juanjosecas/PharmaToxAI/commit/8f97f9de7acf0c5043a9811f220c978a252079fb))
+* explain uv, Conda and pip environments for Jupyter and Python scripts ([e3fd032](https://github.com/juanjosecas/PharmaToxAI/commit/e3fd032895d3f5770a7843e751f1c06be0845b3f))
+
 ## [0.4.0](https://github.com/juanjosecas/PharmaToxAI/compare/pharmatoxai-v0.3.0...pharmatoxai-v0.4.0) (2026-12-05)
 
 
